@@ -33,6 +33,8 @@ node test-simplified.mjs
 node test-draw.mjs
 node test-wordbook-phrases.mjs
 node test-weakness.mjs
+node test-article-upgrade.mjs
+node test-root-filter.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -45,6 +47,7 @@ node test-simplified-ui.mjs
 node test-wordbook-phrases-ui.mjs
 node test-rwd-ui.mjs
 node test-weakness-ui.mjs
+node test-f1-f2-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -92,7 +95,9 @@ boshiamy-practice/
 │   ├── wordbookLogic.ts        # 生字本（上限 500 字）驗證、增刪與合併（純函式）
 │   ├── weaknessLogic.ts        # 弱點消退（decayMissMap）與 26 鍵弱點熱區圖計算（純函式）
 │   ├── phraseLogic.ts          # 詞彙連打題庫（日常詞／成語／科技職場）與對表解析（純函式）
-│   ├── articleText.ts          # 維基百科文章擷取 URL、純文本清理與分字切段（純函式）
+│   ├── rootFilterLogic.ts      # 字根分類篩選與反向選擇題全體干擾選項抽樣（純函式）
+│   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與選篇 helper
+│   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
 │   ├── historyLogic.ts         # 每日紀錄、連勝天數、熱圖、個人最佳與 JSON 備份驗證（純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
@@ -166,12 +171,12 @@ boshiamy-practice/
 ### 已實作功能
 
 1. **六大練習模式**：
-   - **字根練習（`roots`）**：正反雙向字根測驗、分類篩選與錯題加權復習。
+   - **字根練習（`roots`）**：正反雙向字根測驗、分類篩選專攻（全部／硬背／搖擺／形／音／義／數字）與錯題加權復習。
    - **常用字練習（`chars`）**：前 100／300／600／1000 常用字分級、洗牌袋加權抽題（避免短時間重複）、錯字複習、逐鍵鍵帽拆解與簡體拆碼提示。
    - **簡碼練習（`short`）**：一碼／二碼前 100／二碼前 300／全部簡碼分級，嚴格判定簡碼並對誤打全碼或選字碼給予教練回饋。
    - **詞彙連打（`phrases`）**：內建日常雙字詞、四字成語、科技與職場詞庫（lazy chunk）。
    - **限時挑戰（`timed`）**：限時記分、難度分級與個人最佳／近期紀錄。
-   - **文章練習（`article`）**：擷取繁體維基百科隨機條目引言，自動清理雜訊並逐字跟打計算 CPM 與正確率（lazy chunk）。
+   - **文章練習（`article`）**：支援維基隨機條目、12 篇離線精選短文與自訂貼上文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。
@@ -189,6 +194,6 @@ boshiamy-practice/
 ### 已知限制
 
 - **無雲端同步**：所有進度僅存於單一裝置瀏覽器的 `localStorage`，跨裝置需透過「紀錄 → 匯出／匯入 JSON」手動轉移。
-- **文章練習需網路連線**：隨機維基文章仰賴 `https://zh.wikipedia.org` API，離線環境下無法載入新文章（其餘所有練習與查碼模式皆可完全離線使用）。
+- **隨機維基文章需網路連線**：文章模式的「維基隨機」仰賴 `https://zh.wikipedia.org` API，離線時可一鍵改用內建「離線精選」12 篇短文或「自訂貼上」（其餘所有練習與查碼模式皆可完全離線使用）。
 - **單檔結構偏大**：`src/App.tsx` 目前同時承載內建千字資料與多個核心練習模式（約 177 KB），重構拆分時須留意相依測試腳本（如 `test-short.mjs`、`test-draw.mjs`、`test-simplified.mjs` 會直接讀取 `src/App.tsx` 中的 `CHARS`）。
 - **CSP 限制內聯腳本與外部連線**：`index.html` 採嚴格 meta CSP，不可引入外部字型／CDN／第三方腳本，新增任何外部 API 連線前必先評估並更新 CSP 與 `test-csp.mjs`。

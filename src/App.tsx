@@ -59,7 +59,14 @@ import {
 import { getSimplifiedHints } from "./simplifiedLogic";
 import { SimpHintBar } from "./SimpHintBar";
 import { KeycapBreakdown } from "./KeycapBreakdown";
-import { createBag, drawFromBag, shuffle, type DrawBag } from "./drawLogic";
+import { createBag, drawFromBag, type DrawBag } from "./drawLogic";
+import {
+  ROOT_FILTER_CATS,
+  type RootFilterCat,
+  filterRootsByCategory,
+  pickReverseChoices,
+  rootFilterCatLabel,
+} from "./rootFilterLogic";
 import { decayMissMap } from "./weaknessLogic";
 import {
   addWordbookChars,
@@ -692,6 +699,7 @@ export default function App(): JSX.Element {
 
   const [mode, setMode] = useState<Mode>("roots");
   const [rootDir, setRootDir] = useState<RootDir>("forward");
+  const [rootCat, setRootCat] = useState<RootFilterCat>("all");
   const [diff, setDiff] = useState<Diff>(100);
   const [shortTier, setShortTier] = useState<ShortTier>("one");
   const [review, setReview] = useState<boolean>(false);
@@ -804,10 +812,19 @@ export default function App(): JSX.Element {
   }, [baseShortPool, review, missChars]);
   const allShortSet = useMemo(() => new Set(CHARS.filter(isShortCodeChar).map((x) => x.c)), []);
 
+  const rootCatCounts = useMemo(() => {
+    const counts = {} as Record<RootFilterCat, number>;
+    for (const c of ROOT_FILTER_CATS) {
+      counts[c] = filterRootsByCategory(ROOTS, c).length;
+    }
+    return counts;
+  }, []);
+
+  const baseRootPool = useMemo(() => filterRootsByCategory(ROOTS, rootCat), [rootCat]);
   const rootPool = useMemo(() => {
-    if (!review) return ROOTS;
-    return ROOTS.filter((x) => (missRoots[rootId(x)] ?? 0) > 0);
-  }, [review, missRoots]);
+    if (!review) return baseRootPool;
+    return baseRootPool.filter((x) => (missRoots[rootId(x)] ?? 0) > 0);
+  }, [baseRootPool, review, missRoots]);
 
   const poolRef = useRef(pool);
   poolRef.current = pool;
@@ -856,8 +873,7 @@ export default function App(): JSX.Element {
     setVerdict("idle");
     qStartedAt.current = Date.now();
     if (item && rootDir === "reverse") {
-      const others = shuffle(ROOTS.filter((x) => x.key !== item.key)).slice(0, 3);
-      setChoices(shuffle([item, ...others]));
+      setChoices(pickReverseChoices(item, ROOTS, 4));
     } else {
       setChoices([]);
     }
@@ -915,7 +931,7 @@ export default function App(): JSX.Element {
     }
     setHintOn(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, rootDir, diff, shortTier, review]);
+  }, [mode, rootDir, rootCat, diff, shortTier, review]);
 
   useEffect(() => {
     if (isMobile || themeOpen || shortcutsOpen) return;
@@ -1585,8 +1601,11 @@ export default function App(): JSX.Element {
   }
 
   const curTimedBest = bests.timedBestByDiff[String(diff)] ?? null;
+  const isRootCatEmpty =
+    mode === "roots" && review && rootCat !== "all" && !rootQ && rootPool.length === 0;
   const isReviewCleared =
     review &&
+    !isRootCatEmpty &&
     ((mode === "roots" && !rootQ && rootPool.length === 0) ||
       (mode === "short" && !charQ && shortPool.length === 0) ||
       (mode === "chars" && !charQ && pool.length === 0));
@@ -1622,6 +1641,31 @@ export default function App(): JSX.Element {
       </div>
     );
   };
+  const rootCatEmptyEl = (
+    <div className="review-cleared-state" data-testid="root-cat-empty">
+      <p style={{ ...theme.font.body1, color: theme.text.secondary, fontWeight: theme.weight.semibold, margin: 0 }}>
+        「{rootCat}」分類目前沒有待複習的弱點字根。
+      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+        <button
+          type="button"
+          className="ui-btn ui-btn-primary"
+          data-testid="root-cat-reset-all"
+          onClick={() => setRootCat("all")}
+        >
+          切換回全部
+        </button>
+        <button
+          type="button"
+          className="ui-btn"
+          data-testid="root-cat-exit-review"
+          onClick={() => setReview(false)}
+        >
+          退出複習錯字
+        </button>
+      </div>
+    </div>
+  );
   const reviewClearedEl = (
     <div className="review-cleared-state" data-testid="review-cleared-state">
       <p style={{ ...theme.font.body1, color: theme.text.success, fontWeight: theme.weight.semibold, margin: 0 }}>
@@ -1700,7 +1744,9 @@ export default function App(): JSX.Element {
       "mobile-glyph" + (verdict === "ok" ? " flash-ok" : verdict === "bad" ? " flash-bad" : "") + (extra ? " " + extra : "");
 
     let stageInner: JSX.Element;
-    if (isReviewCleared) {
+    if (isRootCatEmpty) {
+      stageInner = <div className="mobile-q">{rootCatEmptyEl}</div>;
+    } else if (isReviewCleared) {
       stageInner = <div className="mobile-q">{reviewClearedEl}</div>;
     } else if (mode === "roots" && rootQ && rootDir === "forward") {
       stageInner = (
@@ -2110,6 +2156,25 @@ export default function App(): JSX.Element {
           </div>
         </div>
         )}
+        {mode === "roots" ? (
+        <div className="settings-block">
+          <p className="settings-label">字根分類</p>
+          <div className="settings-seg root-cat-mobile-seg" data-testid="root-cat-bar">
+            {ROOT_FILTER_CATS.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                data-testid={"root-cat-" + cat}
+                aria-pressed={rootCat === cat}
+                className={"settings-chip" + (rootCat === cat ? " is-on" : "")}
+                onClick={() => setRootCat(cat)}
+              >
+                {rootFilterCatLabel(cat)} ({rootCatCounts[cat]})
+              </button>
+            ))}
+          </div>
+        </div>
+        ) : null}
         <div className="settings-block">
           {mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history" ? null : (
           <button
@@ -2649,6 +2714,23 @@ export default function App(): JSX.Element {
           </button>
         </div>
 
+        {mode === "roots" ? (
+          <div className="root-cat-bar" data-testid="root-cat-bar" role="group" aria-label="字根分類篩選">
+            {ROOT_FILTER_CATS.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                data-testid={"root-cat-" + cat}
+                aria-pressed={rootCat === cat}
+                className={"ui-pill root-cat-pill" + (rootCat === cat ? " is-on" : "")}
+                onClick={() => setRootCat(cat)}
+              >
+                {rootFilterCatLabel(cat)} ({rootCatCounts[cat]})
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {mode === "short" && showShortTable ? (
           <section className="stage-card">
             <h2 style={{ ...theme.font.heading3, margin: "0 0 12px", fontWeight: theme.weight.semibold }}>簡碼速查表</h2>
@@ -2784,6 +2866,8 @@ export default function App(): JSX.Element {
                   ) : null}
                 </div>
               )
+            ) : isRootCatEmpty ? (
+              rootCatEmptyEl
             ) : review && rootPool.length === 0 ? (
               reviewClearedEl
             ) : (

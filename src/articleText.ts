@@ -3,6 +3,12 @@
 export type Seg = { c: string; k?: string[]; a?: string[] };
 export type Article = { title: string; url: string; segs: Seg[]; codable: number };
 export type Table = Record<string, string>;
+export type CustomArticleResult = {
+  text: string;
+  truncated: boolean;
+  originalLength: number;
+  codable: number;
+};
 
 const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]|[\ud840-\ud87f][\udc00-\udfff]/;
 const MIN_CODABLE = 30;
@@ -71,6 +77,64 @@ export function toSegs(text: string, table: Table): Seg[] {
     const e = lookup(table, c);
     return e ? { c, ...e } : { c };
   });
+}
+
+/** Build an Article record from plain text using the loaded code table. */
+export function buildArticleFromText(title: string, text: string, table: Table, url = ""): Article {
+  const segs = toSegs(text, table);
+  const codable = segs.filter((s) => !!s.k).length;
+  return { title, url, segs, codable };
+}
+
+/**
+ * Clean user-pasted text (strip URLs, control chars, extra whitespace/newlines)
+ * and truncate safely at code-point boundaries to `maxChars`.
+ */
+export function prepareCustomArticle(
+  raw: string,
+  maxChars = 600,
+  table?: Table,
+): CustomArticleResult {
+  if (!raw) return { text: "", truncated: false, originalLength: 0, codable: 0 };
+  let t = raw
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t\u00a0\u3000\n]+/g, " ")
+    .trim();
+
+  // Drop spaces adjacent to CJK chars or Chinese punctuation (preserve spaces between Latin/digits).
+  const tChars = Array.from(t);
+  const joined: string[] = [];
+  for (let i = 0; i < tChars.length; i++) {
+    const ch = tChars[i];
+    if (ch === " ") {
+      const prev = joined[joined.length - 1] ?? "";
+      const next = tChars[i + 1] ?? "";
+      if (isCjk(prev) || isCjk(next) || "，。、；：！？「」『』（）".includes(next) || "「『（".includes(prev)) {
+        continue;
+      }
+    }
+    joined.push(ch);
+  }
+  t = joined.join("").trim();
+
+  const chars = Array.from(t);
+  const originalLength = chars.length;
+  const limit = Math.max(1, Math.floor(maxChars));
+  const truncated = originalLength > limit;
+  const out = (truncated ? chars.slice(0, limit).join("") : t).trim();
+
+  const hasPracticeChar = table
+    ? toSegs(out, table).some((s) => !!s.k)
+    : Array.from(out).some(isCjk);
+  if (!hasPracticeChar) {
+    return { text: "", truncated, originalLength, codable: 0 };
+  }
+  const codable = table
+    ? toSegs(out, table).filter((s) => !!s.k).length
+    : Array.from(out).filter(isCjk).length;
+  return { text: out, truncated, originalLength, codable };
 }
 
 type WikiPage = {

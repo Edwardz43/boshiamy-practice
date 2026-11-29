@@ -3547,3 +3547,140 @@ html.mobile-practice #root {
     font-size: 9px;
   }
 }
+
+/* F1 文章來源切換、離線精選與自訂貼上 */
+.article-source-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  max-width: 100%;
+}
+.article-source-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.article-source-btn:hover {
+  color: var(--text-primary);
+}
+.article-source-btn.is-on {
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.article-offline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+}
+.article-offline-select {
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 200px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+}
+.article-offline-next-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.article-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.article-custom-panel {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.article-custom-textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.article-custom-textarea:focus {
+  outline: 2px solid var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+.article-custom-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.article-custom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* F2 字根分類專攻 */
+.root-cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.root-cat-pill {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.root-cat-mobile-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.root-cat-mobile-seg .settings-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}

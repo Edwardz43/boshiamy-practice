@@ -3,7 +3,15 @@ import type { GrokTheme } from "./theme";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { IconGearButton, MobileShell } from "./MobileChrome";
 import { BrandMark } from "./ThemePicker";
-import { WIKI_URL, pickArticle, type Article, type Table } from "./articleText";
+import {
+  WIKI_URL,
+  buildArticleFromText,
+  pickArticle,
+  prepareCustomArticle,
+  type Article,
+  type Table,
+} from "./articleText";
+import { OFFLINE_ARTICLES, pickNextOfflineArticle } from "./offlineArticles";
 import type { Variants } from "./lookupLogic";
 import { loadTable, loadVariants } from "./tableLoader";
 import { getSimplifiedHints } from "./simplifiedLogic";
@@ -13,6 +21,9 @@ import { useIsTouch } from "./useIsMobile";
 
 type Status = "loading" | "error" | "ready" | "done";
 type Mark = "ok" | "bad" | "skip";
+export type ArticleSource = "wiki" | "offline" | "custom";
+
+const CUSTOM_MAX_CHARS = 600;
 
 async function fetchArticle(table: Table): Promise<Article> {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -64,6 +75,11 @@ export default function ArticleMode(props: {
   const { theme, isMobile } = props;
   const isTouch = useIsTouch();
   const wordbookSet = useMemo(() => new Set(props.wordbook ?? []), [props.wordbook]);
+  const [source, setSource] = useState<ArticleSource>("wiki");
+  const [offlineId, setOfflineId] = useState<string>(OFFLINE_ARTICLES[0].id);
+  const [customRaw, setCustomRaw] = useState<string>("");
+  const [customEditing, setCustomEditing] = useState<boolean>(false);
+  const [customErr, setCustomErr] = useState<string>("");
   const [status, setStatus] = useState<Status>("loading");
   const [errMsg, setErrMsg] = useState<string>("");
   const [art, setArt] = useState<Article | null>(null);
@@ -84,6 +100,12 @@ export default function ArticleMode(props: {
   const lastMarkAt = useRef<number | null>(null);
   const finishedRef = useRef(false);
   const [isNewBest, setIsNewBest] = useState(false);
+
+  const customPreview = useMemo(() => prepareCustomArticle(customRaw, CUSTOM_MAX_CHARS), [customRaw]);
+  const offlineArt = useMemo(
+    () => OFFLINE_ARTICLES.find((a) => a.id === offlineId) ?? OFFLINE_ARTICLES[0],
+    [offlineId],
+  );
 
   function firstCodable(a: Article, from: number): number {
     for (let i = from; i < a.segs.length; i++) if (a.segs[i].k) return i;
@@ -106,17 +128,23 @@ export default function ArticleMode(props: {
     setStatus(i < 0 ? "done" : "ready");
   }
 
-  async function load(): Promise<void> {
-    const id = ++reqId.current;
-    setStatus("loading");
-    setErrMsg("");
+  async function ensureTable(): Promise<Table> {
     void loadVariants().then((v) => {
       if (v) setVars(v);
     });
+    if (tableRef.current) return tableRef.current;
+    const table = await loadTable();
+    tableRef.current = table;
+    return table;
+  }
+
+  async function loadWiki(): Promise<void> {
+    const id = ++reqId.current;
+    setStatus("loading");
+    setErrMsg("");
     let table: Table;
     try {
-      table = await loadTable();
-      tableRef.current = table;
+      table = await ensureTable();
     } catch {
       if (id !== reqId.current) return;
       setErrMsg("碼表載入失敗。請確認網路後重試；載入過一次之後離線也能查碼。");
@@ -141,15 +169,77 @@ export default function ArticleMode(props: {
     }
   }
 
+  async function loadOffline(targetId: string): Promise<void> {
+    const id = ++reqId.current;
+    setOfflineId(targetId);
+    setErrMsg("");
+    let table: Table;
+    try {
+      table = await ensureTable();
+    } catch {
+      if (id !== reqId.current) return;
+      setErrMsg("碼表載入失敗。請確認網路後重試；載入過一次之後離線也能查碼。");
+      setStatus("error");
+      return;
+    }
+    if (id !== reqId.current) return;
+    const found = OFFLINE_ARTICLES.find((a) => a.id === targetId) ?? OFFLINE_ARTICLES[0];
+    begin(buildArticleFromText(found.title, found.text, table));
+  }
+
+  function handleOfflineNext(): void {
+    const next = pickNextOfflineArticle(offlineId);
+    void loadOffline(next.id);
+  }
+
+  async function handleCustomStart(): Promise<void> {
+    const id = ++reqId.current;
+    setCustomErr("");
+    let table: Table;
+    try {
+      table = await ensureTable();
+    } catch {
+      if (id !== reqId.current) return;
+      setCustomErr("碼表尚未載入完成，請稍後再試。");
+      return;
+    }
+    if (id !== reqId.current) return;
+    const prep = prepareCustomArticle(customRaw, CUSTOM_MAX_CHARS, table);
+    if (!prep.text) {
+      setCustomErr("請貼上包含可練習中文字的內容（網址與純符號會自動略過）。");
+      return;
+    }
+    setCustomEditing(false);
+    begin(buildArticleFromText("自訂文章", prep.text, table));
+  }
+
+  function switchSource(next: ArticleSource): void {
+    reqId.current++;
+    setSource(next);
+    setErrMsg("");
+    setCustomErr("");
+    if (next === "wiki") {
+      setCustomEditing(false);
+      void loadWiki();
+    } else if (next === "offline") {
+      setCustomEditing(false);
+      void loadOffline(offlineId);
+    } else {
+      setCustomEditing(true);
+      void ensureTable().catch(() => {});
+    }
+  }
+
   useEffect(() => {
-    void load();
+    void loadWiki();
     return () => {
       reqId.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const cur = art && idx >= 0 ? art.segs[idx] : null;
+  const isCustomEditorOpen = source === "custom" && customEditing;
+  const cur = !isCustomEditorOpen && art && idx >= 0 ? art.segs[idx] : null;
   const curSimpHints = useMemo(() => (cur ? getSimplifiedHints(cur.c, tableRef.current, vars) : []), [cur, vars]);
 
   useEffect(() => {
@@ -193,10 +283,10 @@ export default function ArticleMode(props: {
   }, [idx, status]);
 
   useEffect(() => {
-    if (isMobile || status !== "ready") return;
+    if (isMobile || status !== "ready" || isCustomEditorOpen) return;
     const t = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => window.clearTimeout(t);
-  }, [isMobile, status, idx, bad]);
+  }, [isMobile, status, idx, bad, isCustomEditorOpen]);
 
   function startClock(): void {
     if (t0 == null) {
@@ -261,6 +351,12 @@ export default function ArticleMode(props: {
     if (art) begin(art);
   }
 
+  function reloadCurrentSource(): void {
+    if (source === "wiki") void loadWiki();
+    else if (source === "offline") handleOfflineNext();
+    else setCustomEditing(true);
+  }
+
   function typeLetter(l: string): void {
     if (bad || status !== "ready") return;
     startClock();
@@ -270,10 +366,17 @@ export default function ArticleMode(props: {
   useEffect(() => {
     const h = (ev: globalThis.KeyboardEvent): void => {
       if (ev.isComposing || props.sheetOpen) return;
+      if (
+        ev.target instanceof HTMLTextAreaElement ||
+        ev.target instanceof HTMLSelectElement ||
+        isCustomEditorOpen
+      ) {
+        return;
+      }
       if (ev.altKey) {
         if (ev.code === "KeyN") {
           ev.preventDefault();
-          void load();
+          reloadCurrentSource();
         }
         return;
       }
@@ -284,14 +387,15 @@ export default function ArticleMode(props: {
       if (status === "error") {
         if (go) {
           ev.preventDefault();
-          void load();
+          reloadCurrentSource();
         }
         return;
       }
       if (status === "done") {
         if (go) {
           ev.preventDefault();
-          void load();
+          if (source === "custom") retype();
+          else reloadCurrentSource();
         } else if (k === "r" || k === "R") {
           ev.preventDefault();
           retype();
@@ -333,8 +437,113 @@ export default function ArticleMode(props: {
   const acc = total > 0 ? Math.round((stats.okN / total) * 100) + "%" : "—";
   const mmss = Math.floor(secs / 60) + " 分 " + (secs % 60) + " 秒";
 
+  const sourceBar = (
+    <div className="article-source-bar" role="tablist" aria-label="文章來源">
+      {(
+        [
+          ["wiki", "維基隨機"],
+          ["offline", "離線精選"],
+          ["custom", "自訂貼上"],
+        ] as [ArticleSource, string][]
+      ).map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={source === v}
+          data-testid={"article-src-" + v}
+          className={"article-source-btn" + (source === v ? " is-on" : "")}
+          onClick={() => switchSource(v)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const offlineBar =
+    source === "offline" && !isCustomEditorOpen && (status === "ready" || status === "done") ? (
+      <div className="article-offline-bar">
+        <select
+          data-testid="article-offline-select"
+          aria-label="選擇離線短文"
+          className="article-offline-select"
+          value={offlineId}
+          onChange={(e) => void loadOffline(e.target.value)}
+        >
+          {OFFLINE_ARTICLES.map((a) => (
+            <option key={a.id} value={a.id}>
+              [{a.category}] {a.title}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="ui-btn article-offline-next-btn"
+          data-testid="article-offline-next"
+          onClick={handleOfflineNext}
+        >
+          換一篇
+        </button>
+      </div>
+    ) : null;
+
+  const customPanel = isCustomEditorOpen ? (
+    <div className="article-custom-panel" data-testid="article-custom-panel">
+      <textarea
+        data-testid="article-custom-textarea"
+        className="article-custom-textarea"
+        aria-label="自訂文章內容"
+        rows={isMobile ? 5 : 6}
+        value={customRaw}
+        onChange={(e) => {
+          setCustomRaw(e.target.value);
+          if (customErr) setCustomErr("");
+        }}
+        placeholder="貼上新聞、信件或筆記（將自動清除網址與多餘空白，上限 600 字）"
+      />
+      <div className="article-custom-meta">
+        <span>
+          清理後 {Math.min(customPreview.originalLength, CUSTOM_MAX_CHARS)} / {CUSTOM_MAX_CHARS} 字
+          {customPreview.codable > 0 ? `（含 ${customPreview.codable} 個中文字）` : ""}
+        </span>
+        {customPreview.truncated ? (
+          <span style={{ color: theme.text.accent, fontWeight: theme.weight.semibold }}>
+            超過 {CUSTOM_MAX_CHARS} 字，開始練習時將截斷至前 {CUSTOM_MAX_CHARS} 字
+          </span>
+        ) : null}
+      </div>
+      {customErr ? (
+        <p className="mobile-msg" style={{ color: theme.text.danger, margin: 0 }}>
+          {customErr}
+        </p>
+      ) : null}
+      <div className="article-custom-actions">
+        <button
+          type="button"
+          className="ui-btn ui-btn-primary"
+          data-testid="article-custom-start"
+          onClick={() => void handleCustomStart()}
+        >
+          開始練習
+        </button>
+        <button
+          type="button"
+          className="ui-btn"
+          data-testid="article-custom-clear"
+          onClick={() => {
+            setCustomRaw("");
+            setCustomErr("");
+          }}
+        >
+          清除
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const passage =
-    art != null ? (
+    !isCustomEditorOpen && art != null ? (
       <div
         className="article-passage"
         data-testid="article-passage"
@@ -382,14 +591,25 @@ export default function ArticleMode(props: {
       </div>
     ) : null;
 
-  const titleRow = art ? (
-    <p className="article-title" style={{ color: theme.text.secondary }}>
-      維基百科：
-      <a href={art.url} target="_blank" rel="noopener noreferrer" style={{ color: theme.text.accent }}>
-        {art.title}
-      </a>
-    </p>
-  ) : null;
+  const titleRow =
+    !isCustomEditorOpen && art ? (
+      source === "wiki" ? (
+        <p className="article-title" style={{ color: theme.text.secondary }}>
+          維基百科：
+          <a href={art.url} target="_blank" rel="noopener noreferrer" style={{ color: theme.text.accent }}>
+            {art.title}
+          </a>
+        </p>
+      ) : source === "offline" ? (
+        <p className="article-title" style={{ color: theme.text.secondary }}>
+          離線精選 · {offlineArt.category}：<strong style={{ color: theme.text.primary }}>{art.title}</strong>
+        </p>
+      ) : (
+        <p className="article-title" style={{ color: theme.text.secondary }}>
+          自訂貼上（共 {art.codable} 字）
+        </p>
+      )
+    ) : null;
 
   useEffect(() => {
     if (!isMobile || !bad) return;
@@ -469,16 +689,18 @@ export default function ArticleMode(props: {
     ) : null;
 
   const progress =
-    art && status === "ready"
-      ? "第 " + (stats.done + 1) + " / " + art.codable + " 字 · 答對 " + stats.okN
-      : art && status === "done"
-        ? "完成 · 正確率 " + acc
-        : "文章練習";
+    isCustomEditorOpen
+      ? "自訂貼上"
+      : art && status === "ready"
+        ? "第 " + (stats.done + 1) + " / " + art.codable + " 字 · 答對 " + stats.okN
+        : art && status === "done"
+          ? "完成 · 正確率 " + acc
+          : "文章練習";
 
   const progressPct = art && art.codable > 0 ? Math.min(100, Math.round((stats.done / art.codable) * 100)) : 0;
 
   const progressBar =
-    art && (status === "ready" || status === "done") ? (
+    !isCustomEditorOpen && art && (status === "ready" || status === "done") ? (
       <div className="article-progress-track" aria-hidden="true">
         <div
           className="article-progress-fill"
@@ -508,7 +730,7 @@ export default function ArticleMode(props: {
           : "繼續累積";
 
   const result =
-    status === "done" && art ? (
+    !isCustomEditorOpen && status === "done" && art ? (
       <div className="article-result" data-testid="article-result">
         <div className="article-result-head">
           <span className={"article-badge" + (accNum >= 92 ? " is-great" : "")}>{resultTier}</span>
@@ -595,16 +817,26 @@ export default function ArticleMode(props: {
     ) : null;
 
   const loadingEl =
-    status === "loading" ? (
+    !isCustomEditorOpen && status === "loading" ? (
       <p className="mobile-msg" style={{ color: theme.text.secondary }} data-testid="article-loading">
-        正在從維基百科抓一篇文章…
+        {source === "wiki" ? "正在從維基百科抓一篇文章…" : "正在載入字碼表…"}
       </p>
     ) : null;
 
   const errorEl =
-    status === "error" ? (
+    !isCustomEditorOpen && status === "error" ? (
       <div className="article-result" data-testid="article-error">
         <p style={{ ...theme.font.body1, color: theme.text.accent, margin: 0 }}>{errMsg}</p>
+        {source === "wiki" ? (
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            data-testid="article-fallback-offline"
+            onClick={() => switchSource("offline")}
+          >
+            改練離線精選
+          </button>
+        ) : null}
       </div>
     ) : null;
 
@@ -625,12 +857,29 @@ export default function ArticleMode(props: {
     );
     const stage = (
       <div className={"mobile-q article-q" + (bad ? " is-bad" : "")}>
+        {sourceBar}
+        {customPanel}
+        {offlineBar}
         {loadingEl}
         {errorEl}
-        {status === "ready" || status === "done" ? titleRow : null}
-        {status === "ready" ? progressBar : null}
-        {status === "ready" ? passage : null}
-        {status === "ready" && cur ? (
+        {!isCustomEditorOpen && (status === "ready" || status === "done") ? (
+          <div className="article-title-row">
+            {titleRow}
+            {source === "custom" && status === "ready" ? (
+              <button
+                type="button"
+                className="lookup-copy-btn"
+                data-testid="article-custom-edit"
+                onClick={() => setCustomEditing(true)}
+              >
+                重新貼上文字
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {!isCustomEditorOpen && status === "ready" ? progressBar : null}
+        {!isCustomEditorOpen && status === "ready" ? passage : null}
+        {!isCustomEditorOpen && status === "ready" && cur ? (
           <div className="article-cur-row">
             <div className="article-cur-glyph" style={{ borderColor: bad ? theme.text.danger : theme.brand.primary }}>
               {cur.c}
@@ -644,12 +893,20 @@ export default function ArticleMode(props: {
             </div>
           </div>
         ) : null}
-        {status === "ready" ? curMsg : null}
+        {!isCustomEditorOpen && status === "ready" ? curMsg : null}
         {result}
       </div>
     );
     let footer: JSX.Element;
-    if (status === "ready") {
+    if (isCustomEditorOpen) {
+      footer = (
+        <div className="os-actions">
+          <p className="mobile-caption" style={{ margin: 0, textAlign: "center", width: "100%" }}>
+            貼上文字後點「開始練習」，即可開始跟打。
+          </p>
+        </div>
+      );
+    } else if (status === "ready") {
       footer = (
         <OnScreenKeyboard
           theme={theme}
@@ -675,15 +932,27 @@ export default function ArticleMode(props: {
               重打這篇
             </button>
           ) : null}
-          <button
-            type="button"
-            className="os-action is-primary"
-            disabled={status === "loading"}
-            onClick={() => void load()}
-            style={{ minHeight: 52 }}
-          >
-            {status === "error" ? "重試" : status === "loading" ? "載入中…" : "再一篇"}
-          </button>
+          {source === "custom" ? (
+            <button
+              type="button"
+              className="os-action is-primary"
+              data-testid="article-custom-edit"
+              onClick={() => setCustomEditing(true)}
+              style={{ minHeight: 52 }}
+            >
+              重新貼上文字
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="os-action is-primary"
+              disabled={status === "loading"}
+              onClick={reloadCurrentSource}
+              style={{ minHeight: 52 }}
+            >
+              {status === "error" ? "重試" : status === "loading" ? "載入中…" : "再一篇"}
+            </button>
+          )}
         </div>
       );
     }
@@ -725,12 +994,15 @@ export default function ArticleMode(props: {
       }}
     >
       <div className="stage-meta">{progress}</div>
+      {sourceBar}
+      {customPanel}
+      {offlineBar}
       {progressBar}
       {loadingEl}
       {errorEl}
-      {status === "ready" || status === "done" ? titleRow : null}
-      {status === "ready" ? passage : null}
-      {status === "ready" && cur ? (
+      {!isCustomEditorOpen && (status === "ready" || status === "done") ? titleRow : null}
+      {!isCustomEditorOpen && status === "ready" ? passage : null}
+      {!isCustomEditorOpen && status === "ready" && cur ? (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", justifyContent: "center" }}>
             <div
@@ -763,22 +1035,53 @@ export default function ArticleMode(props: {
             {btn(bad ? "下一字" : "送出", "Enter", submit, true, !bad && typed.trim() === "")}
             {btn("提示", "/", () => setHintOn(true), false, bad)}
             {btn("跳過此字", "Esc", skip)}
-            {btn("換一篇", "⌥N", () => void load())}
+            {source === "custom" ? (
+              <button
+                type="button"
+                className="ui-btn"
+                data-testid="article-custom-edit"
+                onClick={() => setCustomEditing(true)}
+              >
+                <span>重新貼上文字</span>
+              </button>
+            ) : (
+              btn("換一篇", "⌥N", reloadCurrentSource)
+            )}
           </div>
           <div style={{ textAlign: "center", maxWidth: 560 }}>{curMsg}</div>
         </>
       ) : null}
       {result}
-      {status === "done" ? (
+      {!isCustomEditorOpen && status === "done" ? (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-          {btn("再一篇", "Enter", () => void load(), true)}
-          {btn("重打這篇", "R", retype)}
+          {source === "custom" ? (
+            <>
+              <button
+                type="button"
+                className="ui-btn ui-btn-primary"
+                data-testid="article-custom-edit"
+                onClick={() => setCustomEditing(true)}
+              >
+                <span>重新貼上文字</span>
+              </button>
+              {btn("重打這篇", "R", retype)}
+            </>
+          ) : (
+            <>
+              {btn("再一篇", "Enter", reloadCurrentSource, true)}
+              {btn("重打這篇", "R", retype)}
+            </>
+          )}
         </div>
       ) : null}
-      {status === "error" ? btn("重試", "Enter", () => void load(), true) : null}
+      {!isCustomEditorOpen && status === "error" ? btn("重試", "Enter", reloadCurrentSource, true) : null}
       <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: 0, textAlign: "center" }}>
-        文章取自中文維基百科隨機條目的開頭（台灣正體），內容依 CC BY-SA 授權。快捷鍵：空白鍵／Enter 送出，/ 提示，Esc
-        跳過此字，⌥N 換一篇。
+        {source === "wiki"
+          ? "文章取自中文維基百科隨機條目的開頭（台灣正體），內容依 CC BY-SA 授權。"
+          : source === "offline"
+            ? "內建 12 篇台灣正體短文，完全離線秒開。"
+            : "貼上自己的文字（上限 600 字），僅在本機瀏覽器處理，不上傳任何資料。"}
+        {isCustomEditorOpen ? "" : "快捷鍵：空白鍵／Enter 送出，/ 提示，Esc 跳過此字，⌥N 換一篇。"}
       </p>
     </section>
   );
