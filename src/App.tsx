@@ -59,7 +59,16 @@ import {
 import { getSimplifiedHints } from "./simplifiedLogic";
 import { SimpHintBar } from "./SimpHintBar";
 import { KeycapBreakdown } from "./KeycapBreakdown";
-import { createBag, drawFromBag, type DrawBag } from "./drawLogic";
+import {
+  DRAW_BAGS_KEY,
+  DRAW_ORDER_KEY,
+  type DrawBag,
+  type DrawOrder,
+  createBag,
+  drawFromBag,
+  loadBagFromStorage,
+  saveBagToStorage,
+} from "./drawLogic";
 import {
   ROOT_FILTER_CATS,
   type RootFilterCat,
@@ -107,6 +116,26 @@ function loadDailyGoal(): number {
   } catch {
     return DEFAULT_DAILY_GOAL;
   }
+}
+
+function safeGetItem(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(k: string, v: string): void {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function loadDrawOrder(): DrawOrder {
+  return safeGetItem(DRAW_ORDER_KEY) === "weighted" ? "weighted" : "random";
 }
 
 function loadSoundOn(): boolean {
@@ -713,14 +742,16 @@ export default function App(): JSX.Element {
   );
   const [dailyGoal, setDailyGoal] = useState<number>(() => loadDailyGoal());
   const [soundOn, setSoundOn] = useState<boolean>(() => loadSoundOn());
+  const [drawOrder, setDrawOrder] = useState<DrawOrder>(() => loadDrawOrder());
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [comboBurst, setComboBurst] = useState<{ value: number; tick: number } | null>(null);
   const comboTimerRef = useRef<number | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const autoNextRef = useRef<number | null>(null);
-  const charBag = useRef<DrawBag>(createBag());
-  const shortBag = useRef<DrawBag>(createBag());
-  const rootBag = useRef<DrawBag>(createBag());
+  const charBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "chars"));
+  const shortBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "short"));
+  const rootBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "roots"));
+  const prevFilterRef = useRef({ rootCat, diff, shortTier, review, drawOrder });
 
   const [rootQ, setRootQ] = useState<RootItem | null>(null);
   const [choices, setChoices] = useState<RootItem[]>([]);
@@ -867,6 +898,7 @@ export default function App(): JSX.Element {
     setGraduatedBanner(null);
     setPickedId(null);
     const item = drawFromBag(rootBag.current, rootPoolRef.current, rootId);
+    saveBagToStorage(safeSetItem, safeGetItem, "roots", rootBag.current);
     setRootQ(item);
     setTyped("");
     setHintOn(false);
@@ -882,13 +914,14 @@ export default function App(): JSX.Element {
   function nextChar(): void {
     clearAutoNext();
     setGraduatedBanner(null);
-    // Review mode stays a plain shuffle-bag; normal practice / timed use weighted shuffle-bag.
+    // Review mode and default random mode use plain shuffle-bag; weighted mode prioritizes frequent chars.
     const item = drawFromBag(
       charBag.current,
       poolRef.current,
       (x) => x.c,
-      review ? undefined : { weightOf: charWeight },
+      review || drawOrder === "random" ? undefined : { weightOf: charWeight },
     );
+    saveBagToStorage(safeSetItem, safeGetItem, "chars", charBag.current);
     setCharQ(item);
     setTyped("");
     setHintOn(false);
@@ -900,13 +933,14 @@ export default function App(): JSX.Element {
   function nextShort(): void {
     clearAutoNext();
     setGraduatedBanner(null);
-    // Drill every 1-key short code once per round; higher tiers and normal practice use weighted shuffle-bag.
+    // 1-key short codes, review mode, and random mode use plain shuffle-bag; higher tiers in weighted mode use charWeight.
     const item = drawFromBag(
       shortBag.current,
       shortPoolRef.current,
       (x) => x.c,
-      review || shortTier === "one" ? undefined : { weightOf: charWeight },
+      review || shortTier === "one" || drawOrder === "random" ? undefined : { weightOf: charWeight },
     );
+    saveBagToStorage(safeSetItem, safeGetItem, "short", shortBag.current);
     setCharQ(item);
     setTyped("");
     setHintOn(false);
@@ -917,9 +951,17 @@ export default function App(): JSX.Element {
   }
 
   useEffect(() => {
-    charBag.current.ids = [];
-    shortBag.current.ids = [];
-    rootBag.current.ids = [];
+    const prev = prevFilterRef.current;
+    if (prev.rootCat !== rootCat || prev.review !== review) {
+      rootBag.current.ids = [];
+    }
+    if (prev.diff !== diff || prev.review !== review || prev.drawOrder !== drawOrder) {
+      charBag.current.ids = [];
+    }
+    if (prev.shortTier !== shortTier || prev.review !== review || prev.drawOrder !== drawOrder) {
+      shortBag.current.ids = [];
+    }
+    prevFilterRef.current = { rootCat, diff, shortTier, review, drawOrder };
     if (mode === "roots") nextRoot();
     else if (mode === "chars") nextChar();
     else if (mode === "short") nextShort();
@@ -931,7 +973,7 @@ export default function App(): JSX.Element {
     }
     setHintOn(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, rootDir, rootCat, diff, shortTier, review]);
+  }, [mode, rootDir, rootCat, diff, shortTier, review, drawOrder]);
 
   useEffect(() => {
     if (isMobile || themeOpen || shortcutsOpen) return;
@@ -967,6 +1009,10 @@ export default function App(): JSX.Element {
       /* ignore quota / private mode */
     }
   }, [soundOn]);
+
+  useEffect(() => {
+    safeSetItem(DRAW_ORDER_KEY, drawOrder);
+  }, [drawOrder]);
 
   useEffect(() => {
     try {
@@ -1034,10 +1080,14 @@ export default function App(): JSX.Element {
     setBests(emptyBests());
     setTimedRunSummary(null);
     setReview(false);
+    charBag.current = createBag();
+    shortBag.current = createBag();
+    rootBag.current = createBag();
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(HISTORY_KEY);
       localStorage.removeItem(BESTS_KEY);
+      localStorage.removeItem(DRAW_BAGS_KEY);
     } catch {
       /* ignore */
     }
@@ -1055,7 +1105,7 @@ export default function App(): JSX.Element {
       {
         stats: { ok, tried, streak, missChars, missRoots },
         history,
-        settings: { autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn },
+        settings: { autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder },
         bests,
         wordbook,
       },
@@ -1077,6 +1127,9 @@ export default function App(): JSX.Element {
       const g = sanitizeDailyGoal(next.settings.dailyGoal);
       if (g != null) setDailyGoal(g);
       if (typeof next.settings.sound === "boolean") setSoundOn(next.settings.sound);
+      if (next.settings.drawOrder === "random" || next.settings.drawOrder === "weighted") {
+        setDrawOrder(next.settings.drawOrder);
+      }
     }
   }
 
@@ -2230,6 +2283,17 @@ export default function App(): JSX.Element {
           </button>
           <button
             type="button"
+            className={"settings-chip" + (drawOrder === "weighted" ? " is-on" : "")}
+            data-testid="mobile-draw-order-toggle"
+            aria-pressed={drawOrder === "weighted"}
+            disabled={busyTimed}
+            style={{ width: "100%" }}
+            onClick={() => setDrawOrder((d) => (d === "random" ? "weighted" : "random"))}
+          >
+            {drawOrder === "random" ? "🎲 出題順序：完全隨機" : "📊 出題順序：字頻優先"}
+          </button>
+          <button
+            type="button"
             className="settings-chip"
             style={{ width: "100%", color: theme.text.danger }}
             onClick={clearRecords}
@@ -2296,7 +2360,7 @@ export default function App(): JSX.Element {
             <p className="sources-body">
               字根對照行易官網字根總表 boshiamy.com/image/root_all.jpg（並參考 boshiamy.then.tw/radical）。
               字碼取自 OpenVanilla 社群碼表 liu7.cin（github.com/rwu823/liu），並以 chinese-opendesktop/cin-tables 的 boshiamy.cin（liu57a）與維基百科「嘸蝦米輸入法」範例交叉核對。
-              常用字依教育部《常用語詞調查報告書》「字頻總表」BIAU1（language.moe.gov.tw/001/Upload/files/SITE_CONTENT/M0001/PIN/biau1.htm）前 1000 字；出題依字頻加權（權重＝出現頻次的平方根），越常用的字越常出現，最近 5 題不重複。這不是行易官方商業碼表，少數字可能和官蝦版本不同；簡碼以空白鍵可直接出字的最短碼為準。查碼的繁簡對照取自 OpenCC（github.com/BYVoid/OpenCC）的 TSCharacters／STCharacters 字表，Apache-2.0 授權。
+              常用字依教育部《常用語詞調查報告書》「字頻總表」BIAU1（language.moe.gov.tw/001/Upload/files/SITE_CONTENT/M0001/PIN/biau1.htm）前 1000 字；預設完全隨機出題，並支援切換字頻加權模式（洗牌袋機制確保短時間內不重複，重開頁面可延續進度）。這不是行易官方商業碼表，少數字可能和官蝦版本不同；簡碼以空白鍵可直接出字的最短碼為準。查碼的繁簡對照取自 OpenCC（github.com/BYVoid/OpenCC）的 TSCharacters／STCharacters 字表，Apache-2.0 授權。
             </p>
           </details>
         </div>
@@ -2343,7 +2407,7 @@ export default function App(): JSX.Element {
             isMobile
             history={history}
             stats={{ ok, tried, streak, missChars, missRoots }}
-            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn }}
+            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder }}
             bests={bests}
             wordbook={wordbook}
             reps={KEY_REPS}
@@ -2684,6 +2748,20 @@ export default function App(): JSX.Element {
                 onClick={() => setReview(!review)}
               />
             )}
+            {mode === "chars" || mode === "short" || mode === "timed" ? (
+              <Pill
+                testId="draw-order-toggle"
+                label={drawOrder === "random" ? "完全隨機" : "字頻優先"}
+                title={
+                  drawOrder === "random"
+                    ? "目前：完全隨機（均勻洗牌不重複，點擊改為字頻優先）"
+                    : "目前：字頻優先（常用字較早出現，點擊改為完全隨機）"
+                }
+                on={drawOrder === "weighted"}
+                disabled={busyTimed}
+                onClick={() => setDrawOrder((d) => (d === "random" ? "weighted" : "random"))}
+              />
+            ) : null}
             {mode === "short" ? (
               <Pill
                 testId="short-table-toggle"
@@ -3124,7 +3202,7 @@ export default function App(): JSX.Element {
               isMobile={false}
               history={history}
               stats={{ ok, tried, streak, missChars, missRoots }}
-              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn }}
+              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder }}
               bests={bests}
               wordbook={wordbook}
               reps={KEY_REPS}
@@ -3494,7 +3572,7 @@ export default function App(): JSX.Element {
             <p className="sources-body">
               字根對照行易官網字根總表 boshiamy.com/image/root_all.jpg（並參考 boshiamy.then.tw/radical）。
               字碼取自 OpenVanilla 社群碼表 liu7.cin（github.com/rwu823/liu），並以 chinese-opendesktop/cin-tables 的 boshiamy.cin（liu57a）與維基百科「嘸蝦米輸入法」範例交叉核對。
-              常用字依教育部《常用語詞調查報告書》「字頻總表」BIAU1（language.moe.gov.tw/001/Upload/files/SITE_CONTENT/M0001/PIN/biau1.htm）前 1000 字；出題依字頻加權（權重＝出現頻次的平方根），越常用的字越常出現，最近 5 題不重複。這不是行易官方商業碼表，少數字可能和官蝦版本不同；簡碼以空白鍵可直接出字的最短碼為準。查碼的繁簡對照取自 OpenCC（github.com/BYVoid/OpenCC）的 TSCharacters／STCharacters 字表，Apache-2.0 授權。
+              常用字依教育部《常用語詞調查報告書》「字頻總表」BIAU1（language.moe.gov.tw/001/Upload/files/SITE_CONTENT/M0001/PIN/biau1.htm）前 1000 字；預設完全隨機出題，並支援切換字頻加權模式（洗牌袋機制確保短時間內不重複，重開頁面可延續進度）。這不是行易官方商業碼表，少數字可能和官蝦版本不同；簡碼以空白鍵可直接出字的最短碼為準。查碼的繁簡對照取自 OpenCC（github.com/BYVoid/OpenCC）的 TSCharacters／STCharacters 字表，Apache-2.0 授權。
             </p>
           </details>
           <button type="button" className="ui-btn ui-btn-ghost" onClick={clearRecords}>

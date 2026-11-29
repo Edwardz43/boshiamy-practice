@@ -18,11 +18,27 @@ import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { IconGearButton, MobileShell } from "./MobileChrome";
 import { BrandMark } from "./ThemePicker";
 import { useIsTouch } from "./useIsMobile";
-import { createBag, drawFromBag, type DrawBag } from "./drawLogic";
+import { drawFromBag, loadBagFromStorage, saveBagToStorage, type DrawBag } from "./drawLogic";
 import { playKeySound } from "./sound";
 
 type Status = "loading" | "error" | "ready";
 type CharMark = "ok" | "skip";
+
+function safeGetItem(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(k: string, v: string): void {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 
 function up(s: string): string {
   return s.toUpperCase();
@@ -73,7 +89,8 @@ export default function PhraseMode(props: {
   const [sessionStart, setSessionStart] = useState<number | null>(null);
   const [pulseTick, setPulseTick] = useState(0);
 
-  const bagRef = useRef<DrawBag>(createBag());
+  const bagRef = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "phrases"));
+  const prevCatRef = useRef<PhraseCategory>(cat);
   const lastCharAt = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -95,12 +112,17 @@ export default function PhraseMode(props: {
   const pool = useMemo(() => (table ? buildPhrasePool(cat, table) : []), [table, cat]);
 
   function drawOne(list: ResolvedPhrase[]): ResolvedPhrase | null {
-    return drawFromBag(bagRef.current, list, (p) => p.text);
+    const picked = drawFromBag(bagRef.current, list, (p) => p.text);
+    saveBagToStorage(safeSetItem, safeGetItem, "phrases", bagRef.current);
+    return picked;
   }
 
   useEffect(() => {
     if (status !== "ready" || pool.length === 0) return;
-    bagRef.current = createBag();
+    if (prevCatRef.current !== cat) {
+      prevCatRef.current = cat;
+      bagRef.current.ids = [];
+    }
     const first = drawOne(pool);
     const second = drawOne(pool);
     setCur(first);

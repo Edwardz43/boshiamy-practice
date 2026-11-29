@@ -11,7 +11,8 @@ import {
   type Article,
   type Table,
 } from "./articleText";
-import { OFFLINE_ARTICLES, pickNextOfflineArticle } from "./offlineArticles";
+import { OFFLINE_ARTICLES, drawOfflineArticle } from "./offlineArticles";
+import { MAX_COOLDOWN, loadBagFromStorage, saveBagToStorage, type DrawBag } from "./drawLogic";
 import type { Variants } from "./lookupLogic";
 import { loadTable, loadVariants } from "./tableLoader";
 import { getSimplifiedHints } from "./simplifiedLogic";
@@ -24,6 +25,22 @@ type Mark = "ok" | "bad" | "skip";
 export type ArticleSource = "wiki" | "offline" | "custom";
 
 const CUSTOM_MAX_CHARS = 600;
+
+function safeGetItem(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(k: string, v: string): void {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 
 async function fetchArticle(table: Table): Promise<Article> {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -100,6 +117,8 @@ export default function ArticleMode(props: {
   const lastMarkAt = useRef<number | null>(null);
   const finishedRef = useRef(false);
   const [isNewBest, setIsNewBest] = useState(false);
+  const offlineBagRef = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "offlineArticles"));
+  const offlinePickedRef = useRef<boolean>(false);
 
   const customPreview = useMemo(() => prepareCustomArticle(customRaw, CUSTOM_MAX_CHARS), [customRaw]);
   const offlineArt = useMemo(
@@ -188,8 +207,22 @@ export default function ArticleMode(props: {
   }
 
   function handleOfflineNext(): void {
-    const next = pickNextOfflineArticle(offlineId);
+    offlinePickedRef.current = true;
+    let next = drawOfflineArticle(offlineBagRef.current);
+    if (next.id === offlineId && OFFLINE_ARTICLES.length > 1) {
+      next = drawOfflineArticle(offlineBagRef.current);
+    }
+    saveBagToStorage(safeSetItem, safeGetItem, "offlineArticles", offlineBagRef.current);
     void loadOffline(next.id);
+  }
+
+  function handleOfflineSelect(targetId: string): void {
+    offlinePickedRef.current = true;
+    const bag = offlineBagRef.current;
+    bag.ids = bag.ids.filter((id) => id !== targetId);
+    bag.recent = [...bag.recent, targetId].slice(-MAX_COOLDOWN);
+    saveBagToStorage(safeSetItem, safeGetItem, "offlineArticles", bag);
+    void loadOffline(targetId);
   }
 
   async function handleCustomStart(): Promise<void> {
@@ -223,7 +256,14 @@ export default function ArticleMode(props: {
       void loadWiki();
     } else if (next === "offline") {
       setCustomEditing(false);
-      void loadOffline(offlineId);
+      if (!offlinePickedRef.current) {
+        offlinePickedRef.current = true;
+        const first = drawOfflineArticle(offlineBagRef.current);
+        saveBagToStorage(safeSetItem, safeGetItem, "offlineArticles", offlineBagRef.current);
+        void loadOffline(first.id);
+      } else {
+        void loadOffline(offlineId);
+      }
     } else {
       setCustomEditing(true);
       void ensureTable().catch(() => {});
@@ -469,7 +509,7 @@ export default function ArticleMode(props: {
           aria-label="選擇離線短文"
           className="article-offline-select"
           value={offlineId}
-          onChange={(e) => void loadOffline(e.target.value)}
+          onChange={(e) => handleOfflineSelect(e.target.value)}
         >
           {OFFLINE_ARTICLES.map((a) => (
             <option key={a.id} value={a.id}>

@@ -1,5 +1,7 @@
 // Built-in offline Traditional Chinese (Taiwan) short passages for 文章練習.
 
+import { drawFromBag, type DrawBag } from "./drawLogic";
+
 export type OfflineArticleCategory = "生活" | "散文" | "科技";
 
 export type OfflineArticle = {
@@ -99,4 +101,16 @@ export function pickNextOfflineArticle(
   const pool = candidates.length ? candidates : OFFLINE_ARTICLES;
   const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rand() * pool.length)));
   return pool[idx];
+}
+
+/** Draw an offline article from a shuffle-bag (cycles through all articles before repeating). */
+export function drawOfflineArticle(
+  bag: DrawBag,
+  rand: () => number = Math.random,
+): OfflineArticle {
+  if (OFFLINE_ARTICLES.length === 0) {
+    throw new Error("OFFLINE_ARTICLES is empty");
+  }
+  const picked = drawFromBag(bag, OFFLINE_ARTICLES, (a) => a.id, { rand });
+  return picked ?? OFFLINE_ARTICLES[0];
 }

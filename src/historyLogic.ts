@@ -64,6 +64,7 @@ export type BackupSettings = {
   colorMode?: string;
   dailyGoal?: number;
   sound?: boolean;
+  drawOrder?: "random" | "weighted";
 };
 
 export type TimedRecord = {
@@ -88,6 +89,7 @@ export type PersonalBests = {
 const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
 const VALID_COLOR_MODES = new Set(["system", "light", "dark"]);
 const VALID_DIFFS = new Set(["100", "300", "600", "1000"]);
+const VALID_DRAW_ORDERS = new Set(["random", "weighted"]);
 
 export function sanitizeDailyGoal(raw: unknown): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
@@ -104,6 +106,9 @@ export function sanitizeSettings(raw: unknown): BackupSettings {
   const g = sanitizeDailyGoal(r.dailyGoal);
   if (g != null) out.dailyGoal = g;
   if (typeof r.sound === "boolean") out.sound = r.sound;
+  if (typeof r.drawOrder === "string" && VALID_DRAW_ORDERS.has(r.drawOrder)) {
+    out.drawOrder = r.drawOrder as "random" | "weighted";
+  }
   return out;
 }
 

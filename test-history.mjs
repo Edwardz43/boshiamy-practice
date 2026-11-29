@@ -297,6 +297,9 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.deepEqual(H.sanitizeSettings({ autoNext: false, dailyGoal: 3 }), { autoNext: false });
   assert.deepEqual(H.sanitizeSettings({ autoNext: false, dailyGoal: 9999 }), { autoNext: false });
   assert.deepEqual(H.sanitizeSettings({ autoNext: false, sound: true }), { autoNext: false, sound: true });
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, drawOrder: "random" }), { autoNext: false, drawOrder: "random" });
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, drawOrder: "weighted" }), { autoNext: false, drawOrder: "weighted" });
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, drawOrder: "invalid" }), { autoNext: false });
 }
 
 // P3: heatmapWeeks, topWeakItems, periodDelta, personal bests & backup round-trip

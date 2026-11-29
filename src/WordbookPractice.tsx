@@ -10,11 +10,27 @@ import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { IconGearButton, MobileShell } from "./MobileChrome";
 import { BrandMark } from "./ThemePicker";
 import { useIsTouch } from "./useIsMobile";
-import { createBag, drawFromBag, type DrawBag } from "./drawLogic";
+import { drawFromBag, loadBagFromStorage, saveBagToStorage, type DrawBag } from "./drawLogic";
 import { playKeySound } from "./sound";
 
 type WordItem = { c: string; k: string[]; a?: string[] };
 type Verdict = "idle" | "ok" | "bad";
+
+function safeGetItem(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(k: string, v: string): void {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 
 function up(s: string): string {
   return s.toUpperCase();
@@ -57,7 +73,7 @@ export function WordbookPractice(props: {
     return out;
   }, [wordbook, table]);
 
-  const bagRef = useRef<DrawBag>(createBag());
+  const bagRef = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "wordbook"));
   const [cur, setCur] = useState<WordItem | null>(null);
   const [typed, setTyped] = useState("");
   const [hintOn, setHintOn] = useState(false);
@@ -80,6 +96,7 @@ export function WordbookPractice(props: {
   function nextWord(list: WordItem[] = pool): void {
     clearAutoNext();
     const item = drawFromBag(bagRef.current, list, (x) => x.c);
+    saveBagToStorage(safeSetItem, safeGetItem, "wordbook", bagRef.current);
     setCur(item);
     setTyped("");
     setHintOn(false);

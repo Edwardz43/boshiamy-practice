@@ -48,6 +48,7 @@ node test-wordbook-phrases-ui.mjs
 node test-rwd-ui.mjs
 node test-weakness-ui.mjs
 node test-f1-f2-ui.mjs
+node test-random-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -88,7 +89,7 @@ boshiamy-practice/
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
-│   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）加權抽題與跨輪冷卻演算法
+│   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）均勻／加權抽題、跨輪冷卻與持久化工具
 │   ├── shortLogic.ts           # 簡碼練習分級、計分與不劇透提示（純函式）
 │   ├── simplifiedData.ts       # 常用千字精選簡體拆碼對照表
 │   ├── simplifiedLogic.ts      # 簡體取碼提示查詢與字根拆解格式化（純函式）
@@ -96,7 +97,7 @@ boshiamy-practice/
 │   ├── weaknessLogic.ts        # 弱點消退（decayMissMap）與 26 鍵弱點熱區圖計算（純函式）
 │   ├── phraseLogic.ts          # 詞彙連打題庫（日常詞／成語／科技職場）與對表解析（純函式）
 │   ├── rootFilterLogic.ts      # 字根分類篩選與反向選擇題全體干擾選項抽樣（純函式）
-│   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與選篇 helper
+│   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
 │   ├── historyLogic.ts         # 每日紀錄、連勝天數、熱圖、個人最佳與 JSON 備份驗證（純函式）
@@ -153,6 +154,8 @@ boshiamy-practice/
 | `boshiamy-sound-v1` | `"1"` \| `"0"` | Web Audio 音效開關 |
 | `boshiamy-theme-v1` | `"ink"` \| `"studio"` \| `"playful"` \| `"minimal"` | 外觀主題 ID |
 | `boshiamy-color-mode-v1` | `"system"` \| `"light"` \| `"dark"` | 淺色／深色／跟隨系統模式 |
+| `boshiamy-draw-order-v1` | `"random"` \| `"weighted"` | 常用字／簡碼／限時之出題順序（預設 `"random"` 完全隨機，可切換為 `"weighted"` 字頻優先） |
+| `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`）洗牌袋剩餘題目與冷卻紀錄持久化 |
 
 - **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook? }`。
 - **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染。
@@ -172,11 +175,11 @@ boshiamy-practice/
 
 1. **六大練習模式**：
    - **字根練習（`roots`）**：正反雙向字根測驗、分類篩選專攻（全部／硬背／搖擺／形／音／義／數字）與錯題加權復習。
-   - **常用字練習（`chars`）**：前 100／300／600／1000 常用字分級、洗牌袋加權抽題（避免短時間重複）、錯字複習、逐鍵鍵帽拆解與簡體拆碼提示。
-   - **簡碼練習（`short`）**：一碼／二碼前 100／二碼前 300／全部簡碼分級，嚴格判定簡碼並對誤打全碼或選字碼給予教練回饋。
-   - **詞彙連打（`phrases`）**：內建日常雙字詞、四字成語、科技與職場詞庫（lazy chunk）。
-   - **限時挑戰（`timed`）**：限時記分、難度分級與個人最佳／近期紀錄。
-   - **文章練習（`article`）**：支援維基隨機條目、12 篇離線精選短文與自訂貼上文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
+   - **常用字練習（`chars`）**：前 100／300／600／1000 常用字分級、預設完全隨機洗牌袋抽題（支援切換字頻加權、跨重載延續進度與冷卻不重複）、錯字複習、逐鍵鍵帽拆解與簡體拆碼提示。
+   - **簡碼練習（`short`）**：一碼／二碼前 100／二碼前 300／全部簡碼分級（預設完全隨機洗牌袋，支援切換字頻加權），嚴格判定簡碼並對誤打全碼或選字碼給予教練回饋。
+   - **詞彙連打（`phrases`）**：內建日常雙字詞、四字成語、科技與職場詞庫（lazy chunk），洗牌袋跨重載延續不重複。
+   - **限時挑戰（`timed`）**：限時記分、難度分級（預設完全隨機洗牌袋，支援切換字頻加權）與個人最佳／近期紀錄。
+   - **文章練習（`article`）**：支援維基隨機條目、12 篇離線精選短文（洗牌袋隨機選篇與「換一篇」12 篇不重複循環）與自訂貼上文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。

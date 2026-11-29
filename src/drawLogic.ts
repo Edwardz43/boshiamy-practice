@@ -12,9 +12,78 @@ export type DrawOptions<T> = {
 };
 
 export const MAX_COOLDOWN = 20;
+export const DRAW_BAGS_KEY = "boshiamy-draw-bags-v1";
+export const DRAW_ORDER_KEY = "boshiamy-draw-order-v1";
+export type DrawOrder = "random" | "weighted";
+const MAX_BAG_IDS = 2000;
+const DANGEROUS_BAG_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export function createBag(): DrawBag {
   return { ids: [], recent: [] };
+}
+
+function isSafeBagName(bagName: string): boolean {
+  return typeof bagName === "string" && bagName.length > 0 && !DANGEROUS_BAG_KEYS.has(bagName);
+}
+
+export function sanitizeBag(raw: unknown): DrawBag {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return createBag();
+  const r = raw as { ids?: unknown; recent?: unknown };
+  const ids = Array.isArray(r.ids)
+    ? r.ids.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, MAX_BAG_IDS)
+    : [];
+  const recent = Array.isArray(r.recent)
+    ? r.recent.filter((x): x is string => typeof x === "string" && x.length > 0).slice(-MAX_COOLDOWN)
+    : [];
+  return { ids, recent };
+}
+
+export function loadBagFromStorage(
+  getItem: (k: string) => string | null,
+  bagName: string,
+): DrawBag {
+  if (!isSafeBagName(bagName)) return createBag();
+  try {
+    const raw = getItem(DRAW_BAGS_KEY);
+    if (!raw) return createBag();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return createBag();
+    if (!Object.prototype.hasOwnProperty.call(parsed, bagName)) return createBag();
+    return sanitizeBag((parsed as Record<string, unknown>)[bagName]);
+  } catch {
+    return createBag();
+  }
+}
+
+export function saveBagToStorage(
+  setItem: (k: string, v: string) => void,
+  getItem: (k: string) => string | null,
+  bagName: string,
+  bag: DrawBag,
+): void {
+  if (!isSafeBagName(bagName)) return;
+  try {
+    const store: Record<string, DrawBag> = Object.create(null) as Record<string, DrawBag>;
+    try {
+      const raw = getItem(DRAW_BAGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+            if (isSafeBagName(k)) {
+              store[k] = sanitizeBag(v);
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore corrupt existing storage */
+    }
+    store[bagName] = sanitizeBag(bag);
+    setItem(DRAW_BAGS_KEY, JSON.stringify(store));
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
 export function cooldownSize(n: number, maxCooldown = MAX_COOLDOWN): number {

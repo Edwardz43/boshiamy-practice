@@ -12,6 +12,15 @@ await build({
 });
 const D = await import("/tmp/drawLogic.mjs");
 
+await build({
+  entryPoints: ["src/offlineArticles.ts"],
+  bundle: true,
+  format: "esm",
+  outfile: "/tmp/offlineArticlesForDraw.mjs",
+  logLevel: "error",
+});
+const O = await import("/tmp/offlineArticlesForDraw.mjs");
+
 const appSrc = readFileSync("src/App.tsx", "utf8");
 const m = appSrc.match(/const CHARS: CharItem\[\] = (\[.*?\]);/);
 assert.ok(m, "CHARS array not found in src/App.tsx");
@@ -145,6 +154,73 @@ for (const [diff, minRatio] of [[100, 1.2], [1000, 2.5]]) {
     assert.ok(valid20.has(p.id));
     assert.ok(!avoidExpected.has(p.id), `cool-down violated after filter reset at step ${i}: ${p.id}`);
   }
+}
+
+// 6. sanitizeBag validation & caps
+{
+  assert.deepEqual(D.sanitizeBag(null), { ids: [], recent: [] });
+  assert.deepEqual(D.sanitizeBag([]), { ids: [], recent: [] });
+  assert.deepEqual(D.sanitizeBag({ ids: "bad", recent: 123 }), { ids: [], recent: [] });
+
+  const manyIds = Array.from({ length: 2500 }, (_, i) => `id${i}`);
+  const manyRecent = Array.from({ length: 50 }, (_, i) => `r${i}`);
+  const clean = D.sanitizeBag({
+    ids: ["", 123, ...manyIds],
+    recent: ["", null, ...manyRecent],
+  });
+  assert.equal(clean.ids.length, 2000);
+  assert.equal(clean.ids[0], "id0");
+  assert.equal(clean.recent.length, D.MAX_COOLDOWN);
+  assert.equal(clean.recent[0], `r${50 - D.MAX_COOLDOWN}`);
+}
+
+// 7. loadBagFromStorage & saveBagToStorage
+{
+  const mem = new Map();
+  const getItem = (k) => mem.get(k) ?? null;
+  const setItem = (k, v) => mem.set(k, v);
+
+  assert.deepEqual(D.loadBagFromStorage(getItem, "chars"), { ids: [], recent: [] });
+  assert.deepEqual(D.loadBagFromStorage(getItem, "__proto__"), { ids: [], recent: [] });
+
+  D.saveBagToStorage(setItem, getItem, "chars", { ids: ["a", "b"], recent: ["c"] });
+  D.saveBagToStorage(setItem, getItem, "roots", { ids: ["r1"], recent: ["r2"] });
+  assert.deepEqual(D.loadBagFromStorage(getItem, "chars"), { ids: ["a", "b"], recent: ["c"] });
+  assert.deepEqual(D.loadBagFromStorage(getItem, "roots"), { ids: ["r1"], recent: ["r2"] });
+
+  // Corrupt JSON falls back cleanly
+  mem.set(D.DRAW_BAGS_KEY, "{not-json");
+  assert.deepEqual(D.loadBagFromStorage(getItem, "chars"), { ids: [], recent: [] });
+
+  // Dangerous bagName is ignored without throwing
+  D.saveBagToStorage(setItem, getItem, "__proto__", { ids: ["x"], recent: [] });
+
+  // Throwing storage (private mode / quota full) fails silently
+  const throwingSet = () => {
+    throw new Error("QuotaExceededError");
+  };
+  const throwingGet = () => {
+    throw new Error("SecurityError");
+  };
+  assert.deepEqual(D.loadBagFromStorage(throwingGet, "chars"), { ids: [], recent: [] });
+  D.saveBagToStorage(throwingSet, throwingGet, "chars", { ids: ["a"], recent: [] });
+}
+
+// 8. drawOfflineArticle full round without duplicates & cross-round non-repeat
+{
+  const artBag = D.createBag();
+  const firstRound = [];
+  for (let i = 0; i < O.OFFLINE_ARTICLES.length; i++) {
+    const picked = O.drawOfflineArticle(artBag);
+    firstRound.push(picked.id);
+  }
+  assert.equal(new Set(firstRound).size, O.OFFLINE_ARTICLES.length, "12 offline draws must have 0 duplicates");
+  const nextRoundFirst = O.drawOfflineArticle(artBag);
+  assert.notEqual(
+    nextRoundFirst.id,
+    firstRound[firstRound.length - 1],
+    "boundary draw across rounds must not repeat last drawn article",
+  );
 }
 
 console.log("ALL OK");
