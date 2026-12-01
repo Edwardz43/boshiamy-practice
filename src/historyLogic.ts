@@ -17,6 +17,7 @@ export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 export const MAX_MAP_KEYS = 5000;
 export const MAX_MAP_KEY_LEN = 16;
 export const MAX_INT = 1_000_000_000;
+export const MAX_BEST_COMBO = 1_000_000;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article";
@@ -65,6 +66,7 @@ export type BackupSettings = {
   dailyGoal?: number;
   sound?: boolean;
   drawOrder?: "random" | "weighted";
+  comboFx?: boolean;
 };
 
 export type TimedRecord = {
@@ -98,6 +100,11 @@ export function sanitizeDailyGoal(raw: unknown): number | undefined {
   return n;
 }
 
+export function sanitizeBestCombo(raw: unknown): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return undefined;
+  return Math.min(MAX_BEST_COMBO, Math.floor(raw));
+}
+
 export function sanitizeSettings(raw: unknown): BackupSettings {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const out: BackupSettings = { autoNext: !!r.autoNext };
@@ -109,6 +116,7 @@ export function sanitizeSettings(raw: unknown): BackupSettings {
   if (typeof r.drawOrder === "string" && VALID_DRAW_ORDERS.has(r.drawOrder)) {
     out.drawOrder = r.drawOrder as "random" | "weighted";
   }
+  if (typeof r.comboFx === "boolean") out.comboFx = r.comboFx;
   return out;
 }
 
@@ -120,6 +128,7 @@ export type BackupFile = {
   settings: BackupSettings;
   bests?: PersonalBests;
   wordbook?: string[];
+  bestCombo?: number;
 };
 
 export function localDate(d: Date = new Date()): string {
@@ -424,6 +433,7 @@ export function makeBackup(input: {
   settings: BackupSettings;
   bests?: PersonalBests;
   wordbook?: string[];
+  bestCombo?: number;
   exportedAt?: string;
 }): BackupFile {
   const out: BackupFile = {
@@ -447,6 +457,12 @@ export function makeBackup(input: {
     const cleanWordbook = sanitizeWordbook(input.wordbook);
     if (cleanWordbook.length > 0) {
       out.wordbook = cleanWordbook;
+    }
+  }
+  if (input.bestCombo !== undefined) {
+    const cleanBestCombo = sanitizeBestCombo(input.bestCombo);
+    if (cleanBestCombo !== undefined) {
+      out.bestCombo = cleanBestCombo;
     }
   }
   return out;
@@ -473,6 +489,7 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     settings?: unknown;
     bests?: unknown;
     wordbook?: unknown;
+    bestCombo?: unknown;
   };
   if (typeof p.version !== "number" || p.version < 1 || p.version > BACKUP_VERSION) {
     return { ok: false, error: "這個備份檔版本無法匯入。" };
@@ -486,6 +503,7 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     settings: sanitizeSettings(p.settings),
     bests: p.bests !== undefined ? sanitizeBests(p.bests) : undefined,
     wordbook: p.wordbook !== undefined ? sanitizeWordbook(p.wordbook) : undefined,
+    bestCombo: p.bestCombo !== undefined ? sanitizeBestCombo(p.bestCombo) : undefined,
     exportedAt: typeof p.exportedAt === "string" ? p.exportedAt : new Date().toISOString(),
   });
   return { ok: true, data };
@@ -500,6 +518,7 @@ export function applyBackup(
     settings: BackupSettings;
     bests?: PersonalBests;
     wordbook?: string[];
+    bestCombo?: number;
   },
   incoming: BackupFile,
   mode: ImportMode,
@@ -509,11 +528,14 @@ export function applyBackup(
   settings: BackupSettings;
   bests: PersonalBests;
   wordbook: string[];
+  bestCombo: number;
 } {
   const curBests = sanitizeBests(current.bests);
   const incBests = sanitizeBests(incoming.bests);
   const curWordbook = sanitizeWordbook(current.wordbook);
   const incWordbook = sanitizeWordbook(incoming.wordbook);
+  const curBestCombo = sanitizeBestCombo(current.bestCombo) ?? 0;
+  const incBestCombo = sanitizeBestCombo(incoming.bestCombo) ?? 0;
   if (mode === "replace") {
     return {
       stats: sanitizeStats(incoming.stats),
@@ -521,6 +543,7 @@ export function applyBackup(
       settings: sanitizeSettings(incoming.settings),
       bests: incBests,
       wordbook: incWordbook,
+      bestCombo: incBestCombo,
     };
   }
   return {
@@ -529,6 +552,7 @@ export function applyBackup(
     settings: current.settings,
     bests: mergeBests(curBests, incBests),
     wordbook: mergeWordbook(curWordbook, incWordbook),
+    bestCombo: Math.max(curBestCombo, incBestCombo),
   };
 }
 

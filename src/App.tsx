@@ -43,7 +43,20 @@ import {
   saveHistoryToStorage,
   todaySummary,
 } from "./historyLogic";
-import { playBadSound, playComboSound, playFanfareSound, playKeySound, playOkSound } from "./sound";
+import { playBadSound, playFanfareSound, playKeySound, playOkSound } from "./sound";
+import {
+  BEST_COMBO_KEY,
+  type ComboState,
+  applyComboHit,
+  createComboState,
+  loadBestCombo,
+  loadComboFx,
+  resetCurrentCombo,
+  saveBestCombo,
+  saveComboFx,
+} from "./comboLogic";
+import { playComboBreakSound, playComboHitSound, playFeverTriggerSound } from "./comboAudio";
+import { ComboHud } from "./ComboHud";
 import {
   SHORT_TIERS,
   type ShortGradeResult,
@@ -742,6 +755,15 @@ export default function App(): JSX.Element {
   );
   const [dailyGoal, setDailyGoal] = useState<number>(() => loadDailyGoal());
   const [soundOn, setSoundOn] = useState<boolean>(() => loadSoundOn());
+  const [comboFx, setComboFx] = useState<boolean>(() => loadComboFx());
+  const [comboState, setComboState] = useState<ComboState>(() => createComboState(loadBestCombo()));
+  const comboStateRef = useRef<ComboState>(comboState);
+  const [comboMeta, setComboMeta] = useState<{ broken: boolean; prevCombo: number; isNewBest: boolean }>({
+    broken: false,
+    prevCombo: 0,
+    isNewBest: false,
+  });
+  const comboBreakTimerRef = useRef<number | null>(null);
   const [drawOrder, setDrawOrder] = useState<DrawOrder>(() => loadDrawOrder());
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [comboBurst, setComboBurst] = useState<{ value: number; tick: number } | null>(null);
@@ -1011,6 +1033,20 @@ export default function App(): JSX.Element {
   }, [soundOn]);
 
   useEffect(() => {
+    saveComboFx(comboFx);
+  }, [comboFx]);
+
+  useEffect(() => {
+    saveBestCombo(comboState.bestCombo);
+  }, [comboState.bestCombo]);
+
+  useEffect(() => {
+    return () => {
+      if (comboBreakTimerRef.current != null) window.clearTimeout(comboBreakTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     safeSetItem(DRAW_ORDER_KEY, drawOrder);
   }, [drawOrder]);
 
@@ -1080,6 +1116,14 @@ export default function App(): JSX.Element {
     setBests(emptyBests());
     setTimedRunSummary(null);
     setReview(false);
+    const clearedCombo = resetCurrentCombo(comboStateRef.current, true);
+    comboStateRef.current = clearedCombo;
+    setComboState(clearedCombo);
+    setComboMeta({ broken: false, prevCombo: 0, isNewBest: false });
+    if (comboBreakTimerRef.current != null) {
+      window.clearTimeout(comboBreakTimerRef.current);
+      comboBreakTimerRef.current = null;
+    }
     charBag.current = createBag();
     shortBag.current = createBag();
     rootBag.current = createBag();
@@ -1088,6 +1132,7 @@ export default function App(): JSX.Element {
       localStorage.removeItem(HISTORY_KEY);
       localStorage.removeItem(BESTS_KEY);
       localStorage.removeItem(DRAW_BAGS_KEY);
+      localStorage.removeItem(BEST_COMBO_KEY);
     } catch {
       /* ignore */
     }
@@ -1105,9 +1150,10 @@ export default function App(): JSX.Element {
       {
         stats: { ok, tried, streak, missChars, missRoots },
         history,
-        settings: { autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder },
+        settings: { autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder },
         bests,
         wordbook,
+        bestCombo: comboStateRef.current.bestCombo,
       },
       data,
       how,
@@ -1120,6 +1166,9 @@ export default function App(): JSX.Element {
     setHistory(next.history);
     setBests(next.bests);
     setWordbook(next.wordbook);
+    const updatedCombo: ComboState = { ...comboStateRef.current, bestCombo: next.bestCombo };
+    comboStateRef.current = updatedCombo;
+    setComboState(updatedCombo);
     if (how === "replace") {
       setAutoNext(next.settings.autoNext);
       if (isThemeId(next.settings.theme)) setThemeId(next.settings.theme);
@@ -1127,9 +1176,57 @@ export default function App(): JSX.Element {
       const g = sanitizeDailyGoal(next.settings.dailyGoal);
       if (g != null) setDailyGoal(g);
       if (typeof next.settings.sound === "boolean") setSoundOn(next.settings.sound);
+      if (typeof next.settings.comboFx === "boolean") setComboFx(next.settings.comboFx);
       if (next.settings.drawOrder === "random" || next.settings.drawOrder === "weighted") {
         setDrawOrder(next.settings.drawOrder);
       }
+    }
+  }
+
+  function resetComboOnly(): void {
+    const next = resetCurrentCombo(comboStateRef.current);
+    comboStateRef.current = next;
+    setComboState(next);
+    setComboMeta({ broken: false, prevCombo: 0, isNewBest: false });
+    if (comboBreakTimerRef.current != null) {
+      window.clearTimeout(comboBreakTimerRef.current);
+      comboBreakTimerRef.current = null;
+    }
+  }
+
+  function recordComboHit(correct: boolean): void {
+    const res = applyComboHit(comboStateRef.current, correct);
+    comboStateRef.current = res.state;
+    setComboState(res.state);
+    if (comboBreakTimerRef.current != null) {
+      window.clearTimeout(comboBreakTimerRef.current);
+      comboBreakTimerRef.current = null;
+    }
+    if (res.broken) {
+      setComboMeta({ broken: true, prevCombo: res.prevCombo, isNewBest: false });
+      comboBreakTimerRef.current = window.setTimeout(() => {
+        setComboMeta((m) => ({ ...m, broken: false }));
+        comboBreakTimerRef.current = null;
+      }, 600);
+    } else {
+      setComboMeta({ broken: false, prevCombo: res.prevCombo, isNewBest: res.isNewBest });
+    }
+    if (!soundOn) return;
+    if (comboFx) {
+      if (correct) {
+        if (res.enteredFever || res.milestone != null) {
+          playFeverTriggerSound();
+        } else {
+          playComboHitSound(res.state.combo, res.state.tier);
+        }
+      } else if (res.broken) {
+        playComboBreakSound();
+      } else {
+        playBadSound();
+      }
+    } else {
+      if (correct) playOkSound();
+      else playBadSound();
     }
   }
 
@@ -1153,12 +1250,14 @@ export default function App(): JSX.Element {
       return;
     }
     if (Object.keys(missChars).length > 0) {
+      if (mode !== "chars") resetComboOnly();
       setMode("chars");
       setShortGrade(null);
       setShowShortTable(false);
       setPhase("idle");
       setReview(true);
     } else if (Object.keys(missRoots).length > 0) {
+      if (mode !== "roots") resetComboOnly();
       setMode("roots");
       setShortGrade(null);
       setShowShortTable(false);
@@ -1182,6 +1281,7 @@ export default function App(): JSX.Element {
     setShortGrade(null);
     setGraduatedBanner(null);
     setPhase("idle");
+    if (mode !== "lookup") resetComboOnly();
     setMode("lookup");
     if (trimmed) {
       setLookupPrefill((p) => ({ text: trimmed, tick: p.tick + 1 }));
@@ -1223,19 +1323,16 @@ export default function App(): JSX.Element {
       setOk((n) => n + 1);
       setStreak(nextStreak);
       setVerdict("ok");
-      if (isComboMilestone(nextStreak)) {
+      if (comboFx && isComboMilestone(nextStreak)) {
         setComboBurst({ value: nextStreak, tick: Date.now() });
         if (comboTimerRef.current != null) window.clearTimeout(comboTimerRef.current);
         comboTimerRef.current = window.setTimeout(() => setComboBurst(null), 1400);
-        if (soundOn) playComboSound();
-      } else if (soundOn) {
-        playOkSound();
       }
     } else {
       setStreak(0);
       setVerdict("bad");
-      if (soundOn) playBadSound();
     }
+    recordComboHit(correct);
   }
 
   function submitRoot(raw: string): void {
@@ -1321,6 +1418,7 @@ export default function App(): JSX.Element {
   }
 
   function switchMode(v: Mode): void {
+    if (v !== mode) resetComboOnly();
     setMode(v);
     setReview(false);
     setShortGrade(null);
@@ -1739,6 +1837,32 @@ export default function App(): JSX.Element {
       🔥 {comboBurst.value} 連對！
     </div>
   ) : null;
+  const isFever = comboFx && comboState.tier === "fever";
+  const desktopComboHudEl =
+    mode === "history" ? null : (
+      <ComboHud
+        combo={comboState.combo}
+        tier={comboState.tier}
+        feverProgress={comboState.feverProgress}
+        isNewBest={comboMeta.isNewBest}
+        broken={comboMeta.broken}
+        prevCombo={comboMeta.prevCombo}
+        visible={comboFx}
+      />
+    );
+  const mobileComboHudEl =
+    mode === "history" ? null : (
+      <ComboHud
+        combo={comboState.combo}
+        tier={comboState.tier}
+        feverProgress={comboState.feverProgress}
+        isNewBest={comboMeta.isNewBest}
+        broken={comboMeta.broken}
+        prevCombo={comboMeta.prevCombo}
+        compact
+        visible={comboFx}
+      />
+    );
 
   if (isMobile) {
     const qaAnswer =
@@ -2283,6 +2407,16 @@ export default function App(): JSX.Element {
           </button>
           <button
             type="button"
+            className={"settings-chip" + (comboFx ? " is-on" : "")}
+            data-testid="mobile-combo-fx-toggle"
+            aria-pressed={comboFx}
+            style={{ width: "100%" }}
+            onClick={() => setComboFx((v) => !v)}
+          >
+            {comboFx ? "🔥 連擊狂熱特效：開啟" : "🔥 連擊狂熱特效：關閉"}
+          </button>
+          <button
+            type="button"
             className={"settings-chip" + (drawOrder === "weighted" ? " is-on" : "")}
             data-testid="mobile-draw-order-toggle"
             aria-pressed={drawOrder === "weighted"}
@@ -2407,8 +2541,9 @@ export default function App(): JSX.Element {
             isMobile
             history={history}
             stats={{ ok, tried, streak, missChars, missRoots }}
-            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder }}
+            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder }}
             bests={bests}
+            bestCombo={comboState.bestCombo}
             wordbook={wordbook}
             reps={KEY_REPS}
             charPrimaryCode={charPrimaryCode}
@@ -2434,128 +2569,139 @@ export default function App(): JSX.Element {
 
     if (mode === "lookup") {
       return (
-        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-          <LookupMode
-            theme={theme}
-            isMobile
-            reps={KEY_REPS}
-            wordbook={wordbook}
-            autoNext={autoNext}
-            soundOn={soundOn}
-            sheetOpen={showSettings || showKb}
-            startPracticeTick={wordbookPracticeTick}
-            prefillQuery={lookupPrefill.text}
-            prefillTick={lookupPrefill.tick}
-            onToggleWordbook={toggleWordbook}
-            onAddWordbookMany={addWordbookMany}
-            onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
-            onClearWordbook={() => setWordbook([])}
-            onWordbookAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
-              setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-              if (soundOn) {
-                if (correct) playOkSound();
-                else playBadSound();
+        <div
+          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
+          data-fever={isFever ? "true" : undefined}
+        >
+          {mobileComboHudEl}
+          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+            <LookupMode
+              theme={theme}
+              isMobile
+              reps={KEY_REPS}
+              wordbook={wordbook}
+              autoNext={autoNext}
+              soundOn={soundOn}
+              sheetOpen={showSettings || showKb}
+              startPracticeTick={wordbookPracticeTick}
+              prefillQuery={lookupPrefill.text}
+              prefillTick={lookupPrefill.tick}
+              onToggleWordbook={toggleWordbook}
+              onAddWordbookMany={addWordbookMany}
+              onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
+              onClearWordbook={() => setWordbook([])}
+              onWordbookAttempt={({ ch, correct, ms }) => {
+                if (correct && ch) decayMissChar(ch);
+                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                recordComboHit(correct);
+              }}
+              onOpenSettings={() => setShowSettings(true)}
+              mobileModeStrip={mobileModeStrip}
+              mobileTodayBar={mobileTodayBar}
+              mobileSheets={
+                <>
+                  {settingsSheet}
+                  {chartSheet}
+                  {shortTableSheet}
+                </>
               }
-            }}
-            onOpenSettings={() => setShowSettings(true)}
-            mobileModeStrip={mobileModeStrip}
-            mobileTodayBar={mobileTodayBar}
-            mobileSheets={
-              <>
-                {settingsSheet}
-                {chartSheet}
-                {shortTableSheet}
-              </>
-            }
-          />
-        </Suspense>
+            />
+          </Suspense>
+        </div>
       );
     }
 
     if (mode === "phrases") {
       return (
-        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-          <PhraseMode
-            theme={theme}
-            isMobile
-            reps={KEY_REPS}
-            sheetOpen={showSettings || showKb}
-            soundOn={soundOn}
-            wordbook={wordbook}
-            onToggleWordbook={toggleWordbook}
-            onLookupChar={openLookupFor}
-            onMiss={(ch) => {
-              if (CHAR_SET.has(ch)) markMissChar(ch);
-            }}
-            onAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
-              setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-              if (soundOn) {
-                if (correct) playOkSound();
-                else playBadSound();
+        <div
+          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
+          data-fever={isFever ? "true" : undefined}
+        >
+          {mobileComboHudEl}
+          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+            <PhraseMode
+              theme={theme}
+              isMobile
+              reps={KEY_REPS}
+              sheetOpen={showSettings || showKb}
+              soundOn={soundOn}
+              wordbook={wordbook}
+              onToggleWordbook={toggleWordbook}
+              onLookupChar={openLookupFor}
+              onMiss={(ch) => {
+                if (CHAR_SET.has(ch)) markMissChar(ch);
+              }}
+              onAttempt={({ ch, correct, ms }) => {
+                if (correct && ch) decayMissChar(ch);
+                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                recordComboHit(correct);
+              }}
+              onActiveChange={setArticleActive}
+              onOpenSettings={() => setShowSettings(true)}
+              mobileModeStrip={mobileModeStrip}
+              mobileTodayBar={mobileTodayBar}
+              mobileSheets={
+                <>
+                  {settingsSheet}
+                  {chartSheet}
+                  {shortTableSheet}
+                </>
               }
-            }}
-            onActiveChange={setArticleActive}
-            onOpenSettings={() => setShowSettings(true)}
-            mobileModeStrip={mobileModeStrip}
-            mobileTodayBar={mobileTodayBar}
-            mobileSheets={
-              <>
-                {settingsSheet}
-                {chartSheet}
-                {shortTableSheet}
-              </>
-            }
-          />
-        </Suspense>
+            />
+          </Suspense>
+        </div>
       );
     }
 
     if (mode === "article") {
       return (
-        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-          <ArticleMode
-            theme={theme}
-            isMobile
-            reps={KEY_REPS}
-            sheetOpen={showSettings || showKb}
-            bestCpm={bests.articleBestCpm?.cpm}
-            wordbook={wordbook}
-            onToggleWordbook={toggleWordbook}
-            onAddWordbookMany={addWordbookMany}
-            onLookupChar={openLookupFor}
-            onMiss={(ch) => {
-              if (CHAR_SET.has(ch)) markMissChar(ch);
-            }}
-            onAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
-              setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-              if (soundOn) {
-                if (correct) playOkSound();
-                else playBadSound();
+        <div
+          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
+          data-fever={isFever ? "true" : undefined}
+        >
+          {mobileComboHudEl}
+          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+            <ArticleMode
+              theme={theme}
+              isMobile
+              reps={KEY_REPS}
+              sheetOpen={showSettings || showKb}
+              bestCpm={bests.articleBestCpm?.cpm}
+              wordbook={wordbook}
+              onToggleWordbook={toggleWordbook}
+              onAddWordbookMany={addWordbookMany}
+              onLookupChar={openLookupFor}
+              onMiss={(ch) => {
+                if (CHAR_SET.has(ch)) markMissChar(ch);
+              }}
+              onComboHit={(correct) => {
+                recordComboHit(correct);
+              }}
+              onAttempt={({ ch, correct, ms }) => {
+                if (correct && ch) decayMissChar(ch);
+                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+              }}
+              onFinish={({ cpm, accuracy }) => {
+                const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
+                if (res.isNewBest) {
+                  setBests(res.bests);
+                  if (soundOn) playFanfareSound();
+                }
+              }}
+              onActiveChange={setArticleActive}
+              onOpenSettings={() => setShowSettings(true)}
+              mobileModeStrip={mobileModeStrip}
+              mobileTodayBar={mobileTodayBar}
+              mobileSheets={
+                <>
+                  {settingsSheet}
+                  {chartSheet}
+                  {shortTableSheet}
+                </>
               }
-            }}
-            onFinish={({ cpm, accuracy }) => {
-              const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
-              if (res.isNewBest) {
-                setBests(res.bests);
-                if (soundOn) playFanfareSound();
-              }
-            }}
-            onActiveChange={setArticleActive}
-            onOpenSettings={() => setShowSettings(true)}
-            mobileModeStrip={mobileModeStrip}
-            mobileTodayBar={mobileTodayBar}
-            mobileSheets={
-              <>
-                {settingsSheet}
-                {chartSheet}
-                {shortTableSheet}
-              </>
-            }
-          />
-        </Suspense>
+            />
+          </Suspense>
+        </div>
       );
     }
 
@@ -2628,7 +2774,15 @@ export default function App(): JSX.Element {
         header={header}
         modeStrip={mobileModeStrip}
         todayBar={mobileTodayBar}
-        stage={stageInner}
+        stage={
+          <div
+            className={"mobile-stage-host" + (isFever ? " is-fever-stage" : "")}
+            data-fever={isFever ? "true" : undefined}
+          >
+            {mobileComboHudEl}
+            {stageInner}
+          </div>
+        }
         footer={footer}
         sheets={
           <>
@@ -2684,6 +2838,17 @@ export default function App(): JSX.Element {
             >
               <span aria-hidden="true">{soundOn ? "🔊" : "🔇"}</span>
               <span>{soundOn ? "音效" : "靜音"}</span>
+            </button>
+            <button
+              type="button"
+              className={"ui-pill combo-fx-toggle-btn" + (comboFx ? " is-on" : "")}
+              data-testid="combo-fx-toggle"
+              aria-pressed={comboFx}
+              title={comboFx ? "關閉連擊狂熱特效" : "開啟連擊狂熱特效"}
+              onClick={() => setComboFx((v) => !v)}
+            >
+              <span aria-hidden="true">🔥</span>
+              <span>{comboFx ? "特效" : "無特效"}</span>
             </button>
             <DesktopThemeBar open={themeOpen} onOpenChange={setThemeOpen} />
           </div>
@@ -2824,7 +2989,11 @@ export default function App(): JSX.Element {
         ) : null}
 
         <div className={"desktop-workspace" + (mode === "lookup" || mode === "history" ? " is-single" : "")}>
-          <div className="desktop-main-col">
+          <div
+            className={"desktop-main-col" + (isFever ? " is-fever-stage" : "")}
+            data-fever={isFever ? "true" : undefined}
+          >
+            {desktopComboHudEl}
         {mode === "roots" ? (
           <section className="stage-card">
             {rootQ ? (
@@ -3157,10 +3326,7 @@ export default function App(): JSX.Element {
               onWordbookAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-                if (soundOn) {
-                  if (correct) playOkSound();
-                  else playBadSound();
-                }
+                recordComboHit(correct);
               }}
               onOpenSettings={() => undefined}
             />
@@ -3184,10 +3350,7 @@ export default function App(): JSX.Element {
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-                if (soundOn) {
-                  if (correct) playOkSound();
-                  else playBadSound();
-                }
+                recordComboHit(correct);
               }}
               onActiveChange={setArticleActive}
               onOpenSettings={() => undefined}
@@ -3202,8 +3365,9 @@ export default function App(): JSX.Element {
               isMobile={false}
               history={history}
               stats={{ ok, tried, streak, missChars, missRoots }}
-              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, drawOrder }}
+              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder }}
               bests={bests}
+              bestCombo={comboState.bestCombo}
               wordbook={wordbook}
               reps={KEY_REPS}
               charPrimaryCode={charPrimaryCode}
@@ -3232,13 +3396,12 @@ export default function App(): JSX.Element {
               onMiss={(ch) => {
                 if (CHAR_SET.has(ch)) markMissChar(ch);
               }}
+              onComboHit={(correct) => {
+                recordComboHit(correct);
+              }}
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
-                if (soundOn) {
-                  if (correct) playOkSound();
-                  else playBadSound();
-                }
               }}
               onFinish={({ cpm, accuracy }) => {
                 const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });

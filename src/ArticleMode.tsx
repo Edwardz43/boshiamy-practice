@@ -82,6 +82,7 @@ export default function ArticleMode(props: {
   onLookupChar?: (ch: string) => void;
   onMiss: (ch: string) => void;
   onAttempt?: (info: { ch: string; correct: boolean; ms: number }) => void;
+  onComboHit?: (correct: boolean) => void;
   onFinish?: (info: { cpm: number; accuracy: number }) => void;
   onActiveChange?: (info: { code: string; hintOn: boolean; bad: boolean; typed: string }) => void;
   onOpenSettings: () => void;
@@ -370,6 +371,7 @@ export default function ArticleMode(props: {
     startClock();
     const good = cur.k.includes(code) || (cur.a ?? []).includes(code);
     if (good) {
+      if (marks[idx] !== "bad") props.onComboHit?.(true);
       setFlash(idx);
       window.setTimeout(() => setFlash((f) => (f === idx ? -1 : f)), 500);
       advance("ok");
@@ -377,13 +379,17 @@ export default function ArticleMode(props: {
       setBad(true);
       setMarks((m) => ({ ...m, [idx]: "bad" }));
       props.onMiss(cur.c);
+      props.onComboHit?.(false);
     }
   }
 
   function skip(): void {
     if (!cur || status !== "ready") return;
     startClock();
-    if (!bad) props.onMiss(cur.c);
+    if (!bad) {
+      props.onMiss(cur.c);
+      props.onComboHit?.(false);
+    }
     advance(bad ? "bad" : "skip");
   }
 

@@ -63,6 +63,7 @@ export default function HistoryMode(props: {
   stats: SavedStats;
   settings: BackupSettings;
   bests?: PersonalBests;
+  bestCombo?: number;
   wordbook?: string[];
   reps?: Record<string, string>;
   charPrimaryCode?: Record<string, string>;
@@ -118,6 +119,7 @@ export default function HistoryMode(props: {
       settings: props.settings,
       bests: props.bests,
       wordbook: props.wordbook,
+      bestCombo: props.bestCombo,
     });
 
   function doExport(): void {
@@ -274,8 +276,10 @@ export default function HistoryMode(props: {
       .map(([, rec]) => rec);
   }, [props.bests]);
 
+  const bestCombo = props.bestCombo ?? 0;
+
   const bestsStrip =
-    bestTimedList.length > 0 || props.bests?.articleBestCpm ? (
+    bestTimedList.length > 0 || props.bests?.articleBestCpm || bestCombo > 0 ? (
       <div className="history-bests-strip" data-testid="history-bests">
         <span className="history-bests-label">🏆 個人最佳</span>
         {bestTimedList.map((rec) => (
@@ -288,6 +292,9 @@ export default function HistoryMode(props: {
             文章最快：{props.bests.articleBestCpm.cpm} 字/分（{props.bests.articleBestCpm.accuracy}%）
           </span>
         ) : null}
+        <span className="history-best-pill" data-testid="history-best-combo">
+          最高連擊：{bestCombo} 連擊
+        </span>
       </div>
     ) : null;
 

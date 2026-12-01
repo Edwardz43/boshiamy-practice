@@ -35,6 +35,7 @@ node test-wordbook-phrases.mjs
 node test-weakness.mjs
 node test-article-upgrade.mjs
 node test-root-filter.mjs
+node test-combo.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -49,6 +50,7 @@ node test-rwd-ui.mjs
 node test-weakness-ui.mjs
 node test-f1-f2-ui.mjs
 node test-random-ui.mjs
+node test-combo-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -103,6 +105,9 @@ boshiamy-practice/
 │   ├── historyLogic.ts         # 每日紀錄、連勝天數、熱圖、個人最佳與 JSON 備份驗證（純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
 │   ├── sound.ts                # Web Audio API 合成按鍵與回饋音效（零外部音檔）
+│   ├── comboLogic.ts           # 音遊式連擊狀態機、Fever 等級、熱度進度與里程碑（純函式）
+│   ├── comboAudio.ts           # 純 Web Audio API 五聲音階爬升、泛音、狂熱和弦與斷連合成器
+│   ├── ComboHud.tsx            # 連擊數字、狀態徽章、熱度進度條與斷連提示元件（支援手機緊湊模式）
 │   ├── useIsMobile.ts          # 行動裝置／觸控指標 media query hook
 │   ├── ArticleMode.tsx         # 文章練習介面（lazy chunk）
 │   ├── PhraseMode.tsx          # 詞彙連打介面（lazy chunk）
@@ -156,8 +161,10 @@ boshiamy-practice/
 | `boshiamy-color-mode-v1` | `"system"` \| `"light"` \| `"dark"` | 淺色／深色／跟隨系統模式 |
 | `boshiamy-draw-order-v1` | `"random"` \| `"weighted"` | 常用字／簡碼／限時之出題順序（預設 `"random"` 完全隨機，可切換為 `"weighted"` 字頻優先） |
 | `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`）洗牌袋剩餘題目與冷卻紀錄持久化 |
+| `boshiamy-best-combo-v1` | 非負整數文字 | 歷史最高連擊數（同步納入個人最佳紀錄與備份匯出入） |
+| `boshiamy-combo-fx-v1` | `"1"` \| `"0"` | 連擊狂熱特效與五聲音階音效開關（預設 `"1"` 開啟） |
 
-- **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook? }`。
+- **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook?, bestCombo? }`。
 - **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染。
 
 ### 3.3 PWA Manifest 與 Service Worker 機制
@@ -191,8 +198,8 @@ boshiamy-practice/
    - JSON 備份匯出（支援瀏覽器下載與 Web Share API）與合併／覆蓋匯入。
 4. **外觀、音效與行動端體驗**：
    - 四套主題（文房墨綠、鍵盤工作室、晴朗練功、極簡）× 明暗模式切換。
-   - Web Audio API 輕量按鍵／答對／答錯／連擊里程碑音效。
-   - 完整手機 RWD 佈局（`MobileChrome` 底部導覽＋設定抽屜＋`OnScreenKeyboard` 虛擬英文鍵盤）。
+   - **音遊式連擊與狂熱系統（Combo & Fever Mode）**：全 7 種練習模式串接連擊狀態機（`idle` → `warm` → `hot` → `fever` 30+），搭配純 Web Audio C 大調五聲音階爬升／泛音／琶音和弦與柔和斷連音、`ComboHud` 浮層、Fever 舞台光暈、特效開關、`prefers-reduced-motion` 降級與個人最高連擊紀錄持久化。
+   - 完整手機 RWD 佈局（`MobileChrome` 底部導覽＋設定抽屜＋`OnScreenKeyboard` 虛擬英文鍵盤，嚴守手機端零 `<input>`）。
 
 ### 已知限制
 

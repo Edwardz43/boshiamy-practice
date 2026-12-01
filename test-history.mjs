@@ -379,4 +379,74 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.equal(dirtyBests.timedRecent.length, 0);
 }
 
+// comboFx setting & bestCombo backup round-trip, clamping, merge/replace, and legacy compatibility
+{
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, comboFx: true }), { autoNext: false, comboFx: true });
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, comboFx: false }), { autoNext: false, comboFx: false });
+  assert.deepEqual(H.sanitizeSettings({ autoNext: false, comboFx: "yes" }), { autoNext: false });
+
+  assert.equal(H.sanitizeBestCombo(42), 42);
+  assert.equal(H.sanitizeBestCombo(42.9), 42);
+  assert.equal(H.sanitizeBestCombo(0), 0);
+  assert.equal(H.sanitizeBestCombo(-5), undefined);
+  assert.equal(H.sanitizeBestCombo("42"), undefined);
+  assert.equal(H.sanitizeBestCombo(Infinity), undefined);
+  assert.equal(H.sanitizeBestCombo(9_999_999), H.MAX_BEST_COMBO);
+
+  const bkCombo = H.makeBackup({
+    stats: statsA,
+    history: hist,
+    settings: { autoNext: true, comboFx: false },
+    bestCombo: 58,
+    exportedAt: "2026-11-22T00:00:00.000Z",
+  });
+  const parsedCombo = H.parseBackup(H.backupToJson(bkCombo));
+  assert.equal(parsedCombo.ok, true);
+  assert.equal(parsedCombo.data.settings.comboFx, false);
+  assert.equal(parsedCombo.data.bestCombo, 58);
+
+  const mergedCombo = H.applyBackup(
+    { stats: statsA, history: hist, settings: { autoNext: false, comboFx: true }, bestCombo: 30 },
+    parsedCombo.data,
+    "merge",
+  );
+  assert.equal(mergedCombo.bestCombo, 58);
+  assert.equal(mergedCombo.settings.comboFx, true);
+
+  const mergedHigher = H.applyBackup(
+    { stats: statsA, history: hist, settings: { autoNext: false }, bestCombo: 99 },
+    parsedCombo.data,
+    "merge",
+  );
+  assert.equal(mergedHigher.bestCombo, 99);
+
+  const replacedCombo = H.applyBackup(
+    { stats: statsA, history: hist, settings: { autoNext: false, comboFx: true }, bestCombo: 99 },
+    parsedCombo.data,
+    "replace",
+  );
+  assert.equal(replacedCombo.bestCombo, 58);
+  assert.equal(replacedCombo.settings.comboFx, false);
+
+  // Legacy backup without bestCombo / comboFx
+  const legacyParsed = H.parseBackup(
+    JSON.stringify({
+      version: 1,
+      exportedAt: "2026-11-19T00:00:00.000Z",
+      stats: statsB,
+      history: { days: {} },
+      settings: { autoNext: true },
+    }),
+  );
+  assert.equal(legacyParsed.ok, true);
+  assert.equal(legacyParsed.data.bestCombo, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacyParsed.data, "bestCombo"), false);
+  const mergedLegacy = H.applyBackup(
+    { stats: statsA, history: hist, settings: { autoNext: false }, bestCombo: 45 },
+    legacyParsed.data,
+    "merge",
+  );
+  assert.equal(mergedLegacy.bestCombo, 45);
+}
+
 console.log("ALL OK");
