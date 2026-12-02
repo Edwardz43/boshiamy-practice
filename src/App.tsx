@@ -30,6 +30,7 @@ import {
   clipMs,
   emptyBests,
   emptyHistory,
+  getOrCreateDeviceId,
   loadBestsFromStorage,
   loadHistoryFromStorage,
   localDate,
@@ -773,6 +774,10 @@ export default function App(): JSX.Element {
   const charBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "chars"));
   const shortBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "short"));
   const rootBag = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "roots"));
+  const deviceIdRef = useRef<string>("");
+  if (!deviceIdRef.current) {
+    deviceIdRef.current = getOrCreateDeviceId(safeGetItem, safeSetItem);
+  }
   const prevFilterRef = useRef({ rootCat, diff, shortTier, review, drawOrder });
 
   const [rootQ, setRootQ] = useState<RootItem | null>(null);
@@ -1141,7 +1146,7 @@ export default function App(): JSX.Element {
   function noteAttempt(kind: DrillMode, correct: boolean): void {
     const now = Date.now();
     const ms = clipMs(now - (qStartedAt.current || now));
-    setHistory((h) => recordAttempt(h, kind, { tried: 1, ok: correct ? 1 : 0, ms }));
+    setHistory((h) => recordAttempt(h, kind, { tried: 1, ok: correct ? 1 : 0, ms }, localDate(), deviceIdRef.current));
     qStartedAt.current = now;
   }
 
@@ -2592,7 +2597,7 @@ export default function App(): JSX.Element {
               onClearWordbook={() => setWordbook([])}
               onWordbookAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
               onOpenSettings={() => setShowSettings(true)}
@@ -2633,7 +2638,7 @@ export default function App(): JSX.Element {
               }}
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
               onActiveChange={setArticleActive}
@@ -2679,7 +2684,7 @@ export default function App(): JSX.Element {
               }}
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               }}
               onFinish={({ cpm, accuracy }) => {
                 const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
@@ -3325,7 +3330,7 @@ export default function App(): JSX.Element {
               onClearWordbook={() => setWordbook([])}
               onWordbookAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
               onOpenSettings={() => undefined}
@@ -3349,7 +3354,7 @@ export default function App(): JSX.Element {
               }}
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
               onActiveChange={setArticleActive}
@@ -3401,7 +3406,7 @@ export default function App(): JSX.Element {
               }}
               onAttempt={({ ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }));
+                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               }}
               onFinish={({ cpm, accuracy }) => {
                 const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });

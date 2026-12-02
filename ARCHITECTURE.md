@@ -36,9 +36,11 @@ node test-weakness.mjs
 node test-article-upgrade.mjs
 node test-root-filter.mjs
 node test-combo.mjs
+node test-sync-code.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
+node test-sync-code-ui.mjs
 node test-lookup-ui.mjs
 node test-history-ui.mjs
 node test-article.mjs
@@ -102,7 +104,8 @@ boshiamy-practice/
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
-│   ├── historyLogic.ts         # 每日紀錄、連勝天數、熱圖、個人最佳與 JSON 備份驗證（純函式）
+│   ├── historyLogic.ts         # 每日紀錄、分裝置追蹤、連勝天數、熱圖、個人最佳、防重複智慧同步與 JSON 備份驗證（純函式）
+│   ├── syncCodeLogic.ts        # 跨裝置壓縮同步碼編解碼（BSM1:、原生 deflate-raw、Base64url、2 MB 串流上限，純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
 │   ├── sound.ts                # Web Audio API 合成按鍵與回饋音效（零外部音檔）
 │   ├── comboLogic.ts           # 音遊式連擊狀態機、Fever 等級、熱度進度與里程碑（純函式）
@@ -113,7 +116,7 @@ boshiamy-practice/
 │   ├── PhraseMode.tsx          # 詞彙連打介面（lazy chunk）
 │   ├── LookupMode.tsx          # 查碼與生字本入口介面（lazy chunk）
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
-│   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行與備份匯出入（lazy chunk）
+│   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
 │   ├── MobileChrome.tsx        # 手機端殼層、底部導覽與 BottomSheet 設定抽屜
 │   ├── OnScreenKeyboard.tsx    # 觸控螢幕虛擬英文鍵盤（含按壓回饋）
 │   ├── KeycapBreakdown.tsx     # 逐鍵拆碼與錯鍵比對鍵帽元件
@@ -146,12 +149,13 @@ boshiamy-practice/
 
 ### 3.2 `localStorage` 儲存結構
 
-所有本機資料皆以版本化鍵名存於瀏覽器 `localStorage`，並透過 `historyLogic.ts` 進行備份匯出入（支援 `merge` / `replace`）：
+所有本機資料皆以版本化鍵名存於瀏覽器 `localStorage`，並透過 `historyLogic.ts` 與 `syncCodeLogic.ts` 進行 JSON 備份或 `BSM1:` 壓縮同步碼匯出入（支援 `sync` 智慧同步／`merge`／`replace`）：
 
 | Key | 型別／格式 | 說明 |
 | :--- | :--- | :--- |
 | `boshiamy-practice-stats-v1` | `SavedStats`（`{ ok, tried, streak, missChars, missRoots }`） | 累計答對／作答數、目前連對、錯字與錯字根計數 |
-| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days: Record<"YYYY-MM-DD", DayRecord> }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`）的 `tried`/`ok`/`ms`，最多保留 400 天 |
+| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
+| `boshiamy-device-id-v1` | `dev_` + 8 碼英數字串 | 本機隨機裝置識別碼，讓跨裝置來回同步時可辨識各裝置獨立進度 |
 | `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM |
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
 | `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關 |
@@ -195,7 +199,7 @@ boshiamy-practice/
    - 今日進度條、連續練習天數（streak）、近 7／30 天趨勢圖表、12 週練習熱圖、個人最佳成績與常錯字／字根弱項排行。
    - **弱點消退機制**：全練習模式（含限時挑戰與生字本複習）答對既有弱點字／字根時自動消退錯誤次數，歸零即移出弱點並顯示畢業回饋；複習錯字清空後顯示溫和完成提示。
    - **26 鍵鍵盤弱點熱區圖**：以 QWERTY 三排鍵帽視覺化呈現 26 鍵失誤分布（支援綜合／字根／拆字切換），點選鍵帽可展開該鍵弱點字根與錯字並串接查碼與生字本。
-   - JSON 備份匯出（支援瀏覽器下載與 Web Share API）與合併／覆蓋匯入。
+   - **跨裝置壓縮同步碼與防重複智慧同步**：支援一鍵複製／貼上以瀏覽器原生 `CompressionStream("deflate-raw")` 編碼之 `BSM1:` 同步碼（具 512 KB 編碼上限與 2 MB 串流解壓 Zip-bomb 防護），搭配分裝置每日貢獻紀錄與冪等智慧同步（`sync`），在 Mac 與 iPhone 間反覆來回同步絕不灌水；同時保留 JSON 備份檔匯出／分享／合併／覆蓋匯入。
 4. **外觀、音效與行動端體驗**：
    - 四套主題（文房墨綠、鍵盤工作室、晴朗練功、極簡）× 明暗模式切換。
    - **音遊式連擊與狂熱系統（Combo & Fever Mode）**：全 7 種練習模式串接連擊狀態機（`idle` → `warm` → `hot` → `fever` 30+），搭配純 Web Audio C 大調五聲音階爬升／泛音／琶音和弦與柔和斷連音、`ComboHud` 浮層、Fever 舞台光暈、特效開關、`prefers-reduced-motion` 降級與個人最高連擊紀錄持久化。
@@ -203,7 +207,7 @@ boshiamy-practice/
 
 ### 已知限制
 
-- **無雲端同步**：所有進度僅存於單一裝置瀏覽器的 `localStorage`，跨裝置需透過「紀錄 → 匯出／匯入 JSON」手動轉移。
+- **無雲端自動背景同步**：所有進度僅存於瀏覽器 `localStorage`，無後端帳號伺服器；跨裝置可透過「紀錄 → 跨裝置快速同步（`BSM1:` 同步碼）」一鍵複製貼上或「JSON 備份檔」匯出入轉移進度。
 - **隨機維基文章需網路連線**：文章模式的「維基隨機」仰賴 `https://zh.wikipedia.org` API，離線時可一鍵改用內建「離線精選」12 篇短文或「自訂貼上」（其餘所有練習與查碼模式皆可完全離線使用）。
 - **單檔結構偏大**：`src/App.tsx` 目前同時承載內建千字資料與多個核心練習模式（約 177 KB），重構拆分時須留意相依測試腳本（如 `test-short.mjs`、`test-draw.mjs`、`test-simplified.mjs` 會直接讀取 `src/App.tsx` 中的 `CHARS`）。
 - **CSP 限制內聯腳本與外部連線**：`index.html` 採嚴格 meta CSP，不可引入外部字型／CDN／第三方腳本，新增任何外部 API 連線前必先評估並更新 CSP 與 `test-csp.mjs`。

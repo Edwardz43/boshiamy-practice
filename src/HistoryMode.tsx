@@ -36,6 +36,12 @@ import {
   dayTotals,
 } from "./historyLogic";
 import { buildKeyboardWeakness, QWERTY_ROWS, type HeatmapMode } from "./weaknessLogic";
+import { decodeSyncCode, encodeSyncCode, isSyncCodeSupported } from "./syncCodeLogic";
+
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return bytes + " B";
+  return (bytes / 1024).toFixed(1) + " KB";
+}
 
 const KB_MODES: { v: HeatmapMode; label: string }[] = [
   { v: "all", label: "綜合" },
@@ -86,6 +92,12 @@ export default function HistoryMode(props: {
   const [msg, setMsg] = useState<string>("");
   const [err, setErr] = useState<string>("");
   const [selectedDay, setSelectedDay] = useState<HeatmapCell | null>(null);
+  const [pasteOpen, setPasteOpen] = useState<boolean>(false);
+  const [pasteText, setPasteText] = useState<string>("");
+  const [copyFallback, setCopyFallback] = useState<string>("");
+  const [syncBusy, setSyncBusy] = useState<boolean>(false);
+  const syncSupported = useMemo(() => isSyncCodeSupported(), []);
+  const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const today = localDate();
 
@@ -168,7 +180,86 @@ export default function HistoryMode(props: {
     props.onImport(pending, mode);
     setPending(null);
     setErr("");
-    setMsg(mode === "merge" ? "已合併到現有紀錄。" : "已用備份檔覆蓋現有紀錄。");
+    setCopyFallback("");
+    setPasteOpen(false);
+    setPasteText("");
+    setMsg(
+      mode === "sync"
+        ? "已完成智慧同步，已自動避免重複加總。"
+        : mode === "merge"
+          ? "已合併到現有紀錄。"
+          : "已用備份檔覆蓋現有紀錄。",
+    );
+  }
+
+  async function doCopySyncCode(): Promise<void> {
+    if (!syncSupported || syncBusy) return;
+    setErr("");
+    setMsg("");
+    setSyncBusy(true);
+    try {
+      const code = await encodeSyncCode(backup());
+      const byteLen = new TextEncoder().encode(code).byteLength;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(code);
+          setCopyFallback("");
+          setMsg(`已複製同步碼（約 ${formatByteSize(byteLen)}），直接到另一台裝置貼上即可同步。`);
+          return;
+        }
+      } catch {
+        /* fallback to manual copy textarea below */
+      }
+      setCopyFallback(code);
+      setMsg(`已產生同步碼（約 ${formatByteSize(byteLen)}），請從下方框框手動複製。`);
+      requestAnimationFrame(() => {
+        fallbackRef.current?.focus();
+        fallbackRef.current?.select();
+      });
+    } catch (e) {
+      setErr(e instanceof Error && e.message ? e.message : "產生同步碼失敗，請改用 JSON 檔案備份。");
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function decodeAndOpenPending(rawText: string): Promise<void> {
+    if (!syncSupported || syncBusy) return;
+    setErr("");
+    setMsg("");
+    setSyncBusy(true);
+    try {
+      const res = await decodeSyncCode(rawText);
+      if (!res.ok) {
+        setPending(null);
+        setErr(res.error);
+        return;
+      }
+      setPending(res.data);
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function doReadClipboard(): Promise<void> {
+    if (!syncSupported || syncBusy) return;
+    setErr("");
+    setMsg("");
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+      setMsg("請直接長按上方輸入框貼上同步碼，再按「解析同步碼」。");
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        setErr("剪貼簿目前沒有文字，請先在另一台裝置複製同步碼。");
+        return;
+      }
+      setPasteText(text);
+      await decodeAndOpenPending(text);
+    } catch {
+      setMsg("請直接長按上方輸入框貼上同步碼，再按「解析同步碼」。");
+    }
   }
 
   const actionBtn = (label: string, onClick: () => void, testId: string, primary?: boolean): JSX.Element => (
@@ -207,11 +298,12 @@ export default function HistoryMode(props: {
       }}
     >
       <p style={{ ...theme.font.body1, margin: 0 }}>
-        讀到一份備份（累計 {pending.stats.ok} / {pending.stats.tried} 題）。要合併到現有紀錄，還是整份覆蓋？
+        讀到一份同步資料（累計 {pending.stats.ok} / {pending.stats.tried} 題、生字本 {pending.wordbook?.length ?? 0} 字、最高連擊 {pending.bestCombo ?? 0}）。請選擇匯入方式：
       </p>
       <div className="history-actions">
-        {actionBtn("合併", () => confirmImport("merge"), "history-import-merge", true)}
-        {actionBtn("覆蓋", () => confirmImport("replace"), "history-import-replace")}
+        {actionBtn("智慧同步（推薦）", () => confirmImport("sync"), "history-import-sync", true)}
+        {actionBtn("合併累加", () => confirmImport("merge"), "history-import-merge")}
+        {actionBtn("整份覆蓋", () => confirmImport("replace"), "history-import-replace")}
         {actionBtn("取消", () => setPending(null), "history-import-cancel")}
       </div>
     </div>
@@ -726,18 +818,95 @@ export default function HistoryMode(props: {
     </div>
   );
 
+  const syncCard = (
+    <div className="history-sync-card" data-testid="history-sync-card">
+      <h3 style={{ ...theme.font.heading3, margin: 0, fontWeight: theme.weight.semibold }}>
+        跨裝置快速同步（同步碼）
+      </h3>
+      <p style={{ ...theme.font.caption, color: theme.text.secondary, margin: 0 }}>
+        免帳號免伺服器，一鍵複製壓縮同步碼，在另一台裝置貼上即可完成智慧同步，反覆同步絕不重複加總。
+      </p>
+      {!syncSupported ? (
+        <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: 0 }}>
+          此瀏覽器不支援壓縮同步碼，請改用下方 JSON 檔案備份。
+        </p>
+      ) : (
+        <>
+          <div className="history-actions">
+            <button
+              type="button"
+              data-testid="sync-copy-btn"
+              className="ui-btn ui-btn-primary"
+              disabled={syncBusy}
+              onClick={() => void doCopySyncCode()}
+            >
+              複製同步碼
+            </button>
+            <button
+              type="button"
+              data-testid="sync-paste-toggle"
+              className="ui-btn"
+              aria-expanded={pasteOpen}
+              onClick={() => setPasteOpen((o) => !o)}
+            >
+              {pasteOpen ? "收合貼上區" : "貼上同步碼"}
+            </button>
+          </div>
+          {copyFallback ? (
+            <textarea
+              ref={fallbackRef}
+              readOnly
+              rows={3}
+              data-testid="sync-copy-fallback"
+              aria-label="同步碼（請手動全選複製）"
+              className="sync-textarea"
+              value={copyFallback}
+              onKeyDown={(e) => e.stopPropagation()}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          ) : null}
+          {pasteOpen ? (
+            <div className="history-sync-paste-panel" data-testid="sync-paste-panel">
+              <textarea
+                data-testid="sync-paste-input"
+                aria-label="貼上同步碼"
+                className="sync-textarea"
+                placeholder="貼上 BSM1: 開頭的同步碼…"
+                rows={3}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+              <div className="history-actions">
+                <button
+                  type="button"
+                  data-testid="sync-read-clipboard"
+                  className="ui-btn"
+                  disabled={syncBusy}
+                  onClick={() => void doReadClipboard()}
+                >
+                  從剪貼簿讀取
+                </button>
+                <button
+                  type="button"
+                  data-testid="sync-decode-btn"
+                  className="ui-btn ui-btn-primary"
+                  disabled={syncBusy}
+                  onClick={() => void decodeAndOpenPending(pasteText)}
+                >
+                  解析同步碼
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+
   const backupBlock = (
     <div className="history-backup">
-      <h3 style={{ ...theme.font.heading3, margin: "0 0 8px", fontWeight: theme.weight.semibold }}>備份</h3>
-      <p style={{ ...theme.font.caption, color: theme.text.secondary, margin: "0 0 10px" }}>
-        練習紀錄只存在這個裝置的瀏覽器。換手機或電腦前，先匯出備份檔，再到另一台匯入。iPhone 若沒直接下載，可用「分享備份」存到檔案或傳到另一台。
-      </p>
-      {fileInput}
-      <div className="history-actions">
-        {actionBtn("匯出備份", doExport, "history-export", true)}
-        {canShare ? actionBtn("分享備份", () => void doShare(), "history-share") : null}
-        {actionBtn("匯入備份", () => fileRef.current?.click(), "history-import")}
-      </div>
+      {syncCard}
       {importPanel}
       {msg ? (
         <p data-testid="history-msg" style={{ ...theme.font.caption, color: theme.text.success, margin: "8px 0 0" }}>
@@ -749,6 +918,18 @@ export default function HistoryMode(props: {
           {err}
         </p>
       ) : null}
+      <div className="history-file-backup">
+        <h3 style={{ ...theme.font.heading3, margin: "0 0 8px", fontWeight: theme.weight.semibold }}>備份檔案</h3>
+        <p style={{ ...theme.font.caption, color: theme.text.secondary, margin: "0 0 10px" }}>
+          練習紀錄只存在這個裝置的瀏覽器。換手機或電腦前，也可以匯出 JSON 備份檔，再到另一台匯入。iPhone 若沒直接下載，可用「分享備份」存到檔案或傳到另一台。
+        </p>
+        {fileInput}
+        <div className="history-actions">
+          {actionBtn("匯出備份", doExport, "history-export")}
+          {canShare ? actionBtn("分享備份", () => void doShare(), "history-share") : null}
+          {actionBtn("匯入備份", () => fileRef.current?.click(), "history-import")}
+        </div>
+      </div>
     </div>
   );
 

@@ -8,10 +8,12 @@ export const AUTO_NEXT_KEY = "boshiamy-auto-next-v2";
 export const DAILY_GOAL_KEY = "boshiamy-daily-goal-v1";
 export const BESTS_KEY = "boshiamy-bests-v1";
 export const SOUND_KEY = "boshiamy-sound-v1";
+export const DEVICE_ID_KEY = "boshiamy-device-id-v1";
 export const DAILY_GOAL_OPTIONS = [30, 50, 100, 200] as const;
 export const DEFAULT_DAILY_GOAL = 50;
 export const BACKUP_VERSION = 1;
 export const MAX_HISTORY_DAYS = 400;
+export const MAX_SYNC_DEVICES = 16;
 export const MAX_ITEM_MS = 5 * 60 * 1000;
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 export const MAX_MAP_KEYS = 5000;
@@ -19,6 +21,48 @@ export const MAX_MAP_KEY_LEN = 16;
 export const MAX_INT = 1_000_000_000;
 export const MAX_BEST_COMBO = 1_000_000;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const DEVICE_ID_RE = /^dev_[a-z0-9]{6,16}$/;
+const DEVICE_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+export function isValidDeviceId(s: unknown): s is string {
+  return typeof s === "string" && !DANGEROUS_KEYS.has(s) && DEVICE_ID_RE.test(s);
+}
+
+function generateDeviceId(): string {
+  let suffix = "";
+  const cryptoObj = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+    const buf = new Uint8Array(8);
+    cryptoObj.getRandomValues(buf);
+    for (let i = 0; i < buf.length; i++) {
+      suffix += DEVICE_ID_ALPHABET[buf[i] % DEVICE_ID_ALPHABET.length];
+    }
+  } else {
+    for (let i = 0; i < 8; i++) {
+      suffix += DEVICE_ID_ALPHABET[Math.floor(Math.random() * DEVICE_ID_ALPHABET.length)];
+    }
+  }
+  return "dev_" + suffix;
+}
+
+export function getOrCreateDeviceId(
+  getItem: (k: string) => string | null,
+  setItem: (k: string, v: string) => void,
+): string {
+  try {
+    const existing = getItem(DEVICE_ID_KEY);
+    if (isValidDeviceId(existing)) return existing;
+  } catch {
+    /* ignore storage read failure */
+  }
+  const id = generateDeviceId();
+  try {
+    setItem(DEVICE_ID_KEY, id);
+  } catch {
+    /* ignore quota / private mode */
+  }
+  return id;
+}
 
 export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article";
 export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article"];
@@ -49,6 +93,7 @@ export type DayRecord = {
 
 export type HistoryStore = {
   days: Record<string, DayRecord>;
+  byDevice?: Record<string, Record<string, DayRecord>>;
 };
 
 export type SavedStats = {
@@ -211,10 +256,35 @@ export function sanitizeHistory(raw: unknown): HistoryStore {
   const out = emptyHistory();
   if (!raw || typeof raw !== "object") return out;
   const days = (raw as { days?: unknown }).days;
-  if (!days || typeof days !== "object" || Array.isArray(days)) return out;
-  for (const [k, v] of Object.entries(days as Record<string, unknown>)) {
-    const day = sanitizeDay(k, v);
-    if (day && DRILL_MODES.some((m) => (day[m]?.tried ?? 0) > 0)) out.days[k] = day;
+  if (days && typeof days === "object" && !Array.isArray(days)) {
+    for (const [k, v] of Object.entries(days as Record<string, unknown>)) {
+      const day = sanitizeDay(k, v);
+      if (day && DRILL_MODES.some((m) => (day[m]?.tried ?? 0) > 0)) out.days[k] = day;
+    }
+  }
+  const rawByDevice = (raw as { byDevice?: unknown }).byDevice;
+  if (rawByDevice && typeof rawByDevice === "object" && !Array.isArray(rawByDevice)) {
+    const byDevice = Object.create(null) as Record<string, Record<string, DayRecord>>;
+    let devCount = 0;
+    for (const [devId, devRaw] of Object.entries(rawByDevice as Record<string, unknown>)) {
+      if (!isValidDeviceId(devId)) continue;
+      if (devCount >= MAX_SYNC_DEVICES) break;
+      if (!devRaw || typeof devRaw !== "object" || Array.isArray(devRaw)) continue;
+      const devDays = Object.create(null) as Record<string, DayRecord>;
+      for (const [dateKey, dayRaw] of Object.entries(devRaw as Record<string, unknown>)) {
+        const day = sanitizeDay(dateKey, dayRaw);
+        if (day && DRILL_MODES.some((m) => (day[m]?.tried ?? 0) > 0)) {
+          devDays[dateKey] = day;
+        }
+      }
+      if (Object.keys(devDays).length > 0) {
+        byDevice[devId] = devDays;
+        devCount += 1;
+      }
+    }
+    if (Object.keys(byDevice).length > 0) {
+      out.byDevice = byDevice;
+    }
   }
   pruneHistory(out);
   return out;
@@ -249,9 +319,44 @@ export function sanitizeStats(raw: unknown): SavedStats {
 
 export function pruneHistory(store: HistoryStore, keep = MAX_HISTORY_DAYS): HistoryStore {
   const keys = Object.keys(store.days).sort();
-  if (keys.length <= keep) return store;
-  const drop = keys.slice(0, keys.length - keep);
-  for (const k of drop) delete store.days[k];
+  if (keys.length > keep) {
+    const drop = keys.slice(0, keys.length - keep);
+    for (const k of drop) delete store.days[k];
+  }
+  if (store.byDevice) {
+    const keptDevices: { id: string; latest: string }[] = [];
+    for (const devId of Object.keys(store.byDevice)) {
+      if (!isValidDeviceId(devId)) {
+        delete store.byDevice[devId];
+        continue;
+      }
+      const devDays = store.byDevice[devId];
+      const dKeys = Object.keys(devDays).sort();
+      if (dKeys.length > keep) {
+        const drop = dKeys.slice(0, dKeys.length - keep);
+        for (const k of drop) delete devDays[k];
+      }
+      const remaining = Object.keys(devDays).sort();
+      if (remaining.length === 0) {
+        delete store.byDevice[devId];
+      } else {
+        keptDevices.push({ id: devId, latest: remaining[remaining.length - 1] });
+      }
+    }
+    if (keptDevices.length > MAX_SYNC_DEVICES) {
+      keptDevices.sort((a, b) => {
+        const cmp = b.latest.localeCompare(a.latest);
+        return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+      });
+      const keepSet = new Set(keptDevices.slice(0, MAX_SYNC_DEVICES).map((d) => d.id));
+      for (const devId of Object.keys(store.byDevice)) {
+        if (!keepSet.has(devId)) delete store.byDevice[devId];
+      }
+    }
+    if (Object.keys(store.byDevice).length === 0) {
+      delete store.byDevice;
+    }
+  }
   return store;
 }
 
@@ -260,6 +365,7 @@ export function recordAttempt(
   mode: DrillMode,
   inc: { tried?: number; ok?: number; ms?: number },
   date = localDate(),
+  deviceId?: string,
 ): HistoryStore {
   if (!isDateKey(date) || !DRILL_MODES.includes(mode)) return history;
   const tried = clampInt(inc.tried ?? 1);
@@ -273,6 +379,39 @@ export function recordAttempt(
     [mode]: addMode(prevDay[mode], { tried, ok, ms }),
   };
   const days = { ...history.days, [date]: next };
+
+  if (isValidDeviceId(deviceId)) {
+    const byDevice = Object.create(null) as Record<string, Record<string, DayRecord>>;
+    if (history.byDevice) {
+      for (const [id, d] of Object.entries(history.byDevice)) {
+        if (!isValidDeviceId(id)) continue;
+        byDevice[id] = Object.assign(Object.create(null) as Record<string, DayRecord>, d);
+      }
+    }
+    const prevDevDays = byDevice[deviceId] ?? (Object.create(null) as Record<string, DayRecord>);
+    const prevDevDay = prevDevDays[date] ?? { date };
+    const nextDevDay: DayRecord = {
+      ...prevDevDay,
+      date,
+      [mode]: addMode(prevDevDay[mode], { tried, ok, ms }),
+    };
+    byDevice[deviceId] = Object.assign(
+      Object.create(null) as Record<string, DayRecord>,
+      prevDevDays,
+      { [date]: nextDevDay },
+    );
+    return pruneHistory({ days, byDevice });
+  }
+
+  if (history.byDevice && Object.keys(history.byDevice).length > 0) {
+    const byDevice = Object.create(null) as Record<string, Record<string, DayRecord>>;
+    for (const [id, d] of Object.entries(history.byDevice)) {
+      if (!isValidDeviceId(id)) continue;
+      byDevice[id] = Object.assign(Object.create(null) as Record<string, DayRecord>, d);
+    }
+    return pruneHistory(Object.keys(byDevice).length > 0 ? { days, byDevice } : { days });
+  }
+
   return pruneHistory({ days });
 }
 
@@ -399,6 +538,145 @@ export function mergeCountMaps(a: Record<string, number>, b: Record<string, numb
   return out;
 }
 
+export function syncCountMaps(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out = emptyCountMap();
+  let size = 0;
+  for (const src of [a, b]) {
+    for (const [k, v] of Object.entries(src)) {
+      if (!isSafeMapKey(k)) continue;
+      const n = clampInt(v);
+      if (n <= 0) continue;
+      if (!(k in out) && size >= MAX_MAP_KEYS) continue;
+      if (!(k in out)) {
+        size += 1;
+        out[k] = n;
+      } else if (n > out[k]) {
+        out[k] = n;
+      }
+    }
+  }
+  return out;
+}
+
+function clampModeStats(s: ModeStats): ModeStats {
+  const tried = clampInt(s.tried);
+  const ok = Math.min(tried, clampInt(s.ok));
+  const ms = clampInt(s.ms);
+  return { tried, ok, ms };
+}
+
+function pickNewerMode(a: ModeStats | undefined, b: ModeStats | undefined): ModeStats {
+  if (!a || a.tried <= 0) return b ? clampModeStats(b) : emptyMode();
+  if (!b || b.tried <= 0) return clampModeStats(a);
+  if (a.tried > b.tried) return clampModeStats(a);
+  if (b.tried > a.tried) return clampModeStats(b);
+  return clampModeStats({
+    tried: a.tried,
+    ok: Math.max(a.ok, b.ok),
+    ms: Math.max(a.ms, b.ms),
+  });
+}
+
+function subNonNeg(total: ModeStats | undefined, covered: ModeStats | undefined): ModeStats {
+  if (!total || total.tried <= 0) return emptyMode();
+  if (!covered || covered.tried <= 0) return clampModeStats(total);
+  const tried = Math.max(0, total.tried - covered.tried);
+  const ok = Math.min(tried, Math.max(0, total.ok - covered.ok));
+  const ms = Math.max(0, total.ms - covered.ms);
+  return { tried, ok, ms };
+}
+
+function sumDeviceModeForDate(
+  byDevice: Record<string, Record<string, DayRecord>> | undefined,
+  date: string,
+  mode: DrillMode,
+): ModeStats {
+  if (!byDevice) return emptyMode();
+  let sum = emptyMode();
+  for (const devDays of Object.values(byDevice)) {
+    const s = devDays[date]?.[mode];
+    if (s && s.tried > 0) sum = addMode(sum, s);
+  }
+  return clampModeStats(sum);
+}
+
+export function syncHistory(current: HistoryStore, incoming: HistoryStore): HistoryStore {
+  const cur = sanitizeHistory(current);
+  const inc = sanitizeHistory(incoming);
+
+  const mergedByDevice = Object.create(null) as Record<string, Record<string, DayRecord>>;
+  const devIds = new Set<string>([
+    ...Object.keys(cur.byDevice ?? {}),
+    ...Object.keys(inc.byDevice ?? {}),
+  ]);
+  for (const devId of devIds) {
+    if (!isValidDeviceId(devId)) continue;
+    const curDevDays = cur.byDevice?.[devId] ?? {};
+    const incDevDays = inc.byDevice?.[devId] ?? {};
+    const devDates = new Set<string>([...Object.keys(curDevDays), ...Object.keys(incDevDays)]);
+    const mergedDevDays = Object.create(null) as Record<string, DayRecord>;
+    for (const date of devDates) {
+      if (!isDateKey(date)) continue;
+      const day: DayRecord = { date };
+      let any = false;
+      for (const m of DRILL_MODES) {
+        const picked = pickNewerMode(curDevDays[date]?.[m], incDevDays[date]?.[m]);
+        if (picked.tried > 0) {
+          day[m] = picked;
+          any = true;
+        }
+      }
+      if (any) mergedDevDays[date] = day;
+    }
+    if (Object.keys(mergedDevDays).length > 0) {
+      mergedByDevice[devId] = mergedDevDays;
+    }
+  }
+
+  const allDates = new Set<string>([...Object.keys(cur.days), ...Object.keys(inc.days)]);
+  for (const devDays of Object.values(mergedByDevice)) {
+    for (const date of Object.keys(devDays)) allDates.add(date);
+  }
+
+  const mergedDays = Object.create(null) as Record<string, DayRecord>;
+  for (const date of allDates) {
+    if (!isDateKey(date)) continue;
+    const day: DayRecord = { date };
+    let any = false;
+    for (const m of DRILL_MODES) {
+      const curByDevSum = sumDeviceModeForDate(cur.byDevice, date, m);
+      const incByDevSum = sumDeviceModeForDate(inc.byDevice, date, m);
+      const curLegacy = subNonNeg(cur.days[date]?.[m], curByDevSum);
+      const incLegacy = subNonNeg(inc.days[date]?.[m], incByDevSum);
+      const legacyPart = pickNewerMode(curLegacy, incLegacy);
+      const mergedByDevSum = sumDeviceModeForDate(mergedByDevice, date, m);
+      const combined = clampModeStats(addMode(mergedByDevSum, legacyPart));
+      if (combined.tried > 0) {
+        day[m] = combined;
+        any = true;
+      }
+    }
+    if (any) mergedDays[date] = day;
+  }
+
+  const out: HistoryStore = { days: mergedDays };
+  if (Object.keys(mergedByDevice).length > 0) {
+    out.byDevice = mergedByDevice;
+  }
+  return pruneHistory(out);
+}
+
+function sumHistoryTotals(history: HistoryStore): { tried: number; ok: number } {
+  let tried = 0;
+  let ok = 0;
+  for (const day of Object.values(history.days)) {
+    const t = dayTotals(day, "all");
+    tried += t.tried;
+    ok += t.ok;
+  }
+  return { tried: clampInt(tried), ok: clampInt(ok) };
+}
+
 export function mergeHistory(a: HistoryStore, b: HistoryStore): HistoryStore {
   const days: Record<string, DayRecord> = { ...a.days };
   for (const [date, day] of Object.entries(b.days)) {
@@ -509,7 +787,7 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
   return { ok: true, data };
 }
 
-export type ImportMode = "merge" | "replace";
+export type ImportMode = "sync" | "merge" | "replace";
 
 export function applyBackup(
   current: {
@@ -544,6 +822,28 @@ export function applyBackup(
       bests: incBests,
       wordbook: incWordbook,
       bestCombo: incBestCombo,
+    };
+  }
+  if (mode === "sync") {
+    const syncedHistory = syncHistory(current.history, incoming.history);
+    const histTotals = sumHistoryTotals(syncedHistory);
+    const curStats = sanitizeStats(current.stats);
+    const incStats = sanitizeStats(incoming.stats);
+    const tried = clampInt(Math.max(curStats.tried, incStats.tried, histTotals.tried));
+    const ok = Math.min(tried, clampInt(Math.max(curStats.ok, incStats.ok, histTotals.ok)));
+    return {
+      stats: {
+        ok,
+        tried,
+        streak: curStats.streak,
+        missChars: syncCountMaps(curStats.missChars, incStats.missChars),
+        missRoots: syncCountMaps(curStats.missRoots, incStats.missRoots),
+      },
+      history: syncedHistory,
+      settings: current.settings,
+      bests: mergeBests(curBests, incBests),
+      wordbook: mergeWordbook(curWordbook, incWordbook),
+      bestCombo: Math.max(curBestCombo, incBestCombo),
     };
   }
   return {
