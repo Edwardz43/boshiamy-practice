@@ -1,4 +1,5 @@
 import type { ComboTier } from "./comboLogic";
+import { withAudioContext } from "./sound";
 
 // C major pentatonic scale: C5, D5, E5, G5, A5, C6, D6, E6
 const PENTATONIC_SCALE = [
@@ -14,27 +15,6 @@ const PENTATONIC_SCALE = [
 
 // Fever / milestone arpeggio: C5 -> E5 -> G5 -> C6
 const FEVER_ARPEGGIO = [523.25, 659.25, 783.99, 1046.5];
-
-let audioCtx: AudioContext | null = null;
-
-function getAudioContext(): AudioContext | null {
-  try {
-    if (typeof window === "undefined") return null;
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    if (!audioCtx) {
-      audioCtx = new Ctor();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
-    }
-    return audioCtx;
-  } catch {
-    return null;
-  }
-}
 
 function scheduleTone(
   ctx: AudioContext,
@@ -71,54 +51,42 @@ function scheduleTone(
 }
 
 export function playComboHitSound(combo: number, tier: ComboTier): void {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+  withAudioContext((ctx) => {
     const now = ctx.currentTime;
     const idx = (Math.max(1, Math.floor(combo)) - 1) % PENTATONIC_SCALE.length;
     const baseFreq = PENTATONIC_SCALE[idx];
 
     if (tier === "fever" || combo >= 30) {
-      // Fever: main triangle + bright octave harmonic shimmer (capped gain)
-      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.1, 0.1);
-      scheduleTone(ctx, baseFreq * 2, "sine", now, 0.006, 0.11, 0.035);
+      // Fever: main triangle + bright octave harmonic shimmer
+      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.11, 0.26);
+      scheduleTone(ctx, baseFreq * 2, "sine", now, 0.006, 0.12, 0.09);
     } else if (tier === "hot" || combo >= 15) {
-      // Hot: main triangle + subtle fifth harmonic (total gain <= 0.14)
-      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.095, 0.105);
-      scheduleTone(ctx, baseFreq * 1.5, "sine", now, 0.008, 0.09, 0.03);
+      // Hot: main triangle + subtle fifth harmonic
+      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.1, 0.25);
+      scheduleTone(ctx, baseFreq * 1.5, "sine", now, 0.008, 0.095, 0.08);
     } else {
-      // Idle / Warm: clean triangle wave, short envelope (attack 8ms / decay 90ms)
-      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.09, 0.09);
+      // Idle / Warm: clean triangle wave, short envelope
+      scheduleTone(ctx, baseFreq, "triangle", now, 0.008, 0.095, 0.24);
     }
-  } catch {
-    // safe no-op in headless or unsupported environments
-  }
+  });
 }
 
 export function playFeverTriggerSound(): void {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+  withAudioContext((ctx) => {
     const now = ctx.currentTime;
     FEVER_ARPEGGIO.forEach((freq, i) => {
       const start = now + i * 0.035;
-      scheduleTone(ctx, freq, "triangle", start, 0.008, 0.16, 0.09);
-      scheduleTone(ctx, freq * 2, "sine", start, 0.008, 0.14, 0.025);
+      scheduleTone(ctx, freq, "triangle", start, 0.008, 0.17, 0.22);
+      scheduleTone(ctx, freq * 2, "sine", start, 0.008, 0.15, 0.07);
     });
-  } catch {
-    // safe no-op
-  }
+  });
 }
 
 export function playComboBreakSound(): void {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+  withAudioContext((ctx) => {
     const now = ctx.currentTime;
-    // Soft descending two-note: G3 (196 Hz) -> D3 (146.83 Hz)
-    scheduleTone(ctx, 196.0, "triangle", now, 0.01, 0.11, 0.065);
-    scheduleTone(ctx, 146.83, "triangle", now + 0.085, 0.01, 0.15, 0.055);
-  } catch {
-    // safe no-op
-  }
+    // Soft descending two-note audible on phone speakers: E4 (329.63 Hz) -> A3 (220.0 Hz)
+    scheduleTone(ctx, 329.63, "triangle", now, 0.01, 0.12, 0.2);
+    scheduleTone(ctx, 220.0, "triangle", now + 0.085, 0.01, 0.16, 0.18);
+  });
 }

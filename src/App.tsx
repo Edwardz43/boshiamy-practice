@@ -44,7 +44,7 @@ import {
   saveHistoryToStorage,
   todaySummary,
 } from "./historyLogic";
-import { playBadSound, playFanfareSound, playKeySound, playOkSound } from "./sound";
+import { playBadSound, playFanfareSound, playKeySound, playOkSound, unlockAudio } from "./sound";
 import {
   BEST_COMBO_KEY,
   type ComboState,
@@ -1038,6 +1038,24 @@ export default function App(): JSX.Element {
   }, [soundOn]);
 
   useEffect(() => {
+    if (!soundOn) return;
+    const onGesture = () => unlockAudio();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") unlockAudio();
+    };
+    window.addEventListener("pointerdown", onGesture, { capture: true, passive: true });
+    window.addEventListener("touchstart", onGesture, { capture: true, passive: true });
+    window.addEventListener("keydown", onGesture, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pointerdown", onGesture, { capture: true });
+      window.removeEventListener("touchstart", onGesture, { capture: true });
+      window.removeEventListener("keydown", onGesture, { capture: true });
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [soundOn]);
+
+  useEffect(() => {
     saveComboFx(comboFx);
   }, [comboFx]);
 
@@ -1232,6 +1250,15 @@ export default function App(): JSX.Element {
     } else {
       if (correct) playOkSound();
       else playBadSound();
+    }
+  }
+
+  function toggleSound(): void {
+    const next = !soundOn;
+    setSoundOn(next);
+    if (next) {
+      unlockAudio();
+      playOkSound();
     }
   }
 
@@ -2402,14 +2429,19 @@ export default function App(): JSX.Element {
           />
           <button
             type="button"
-            className="settings-chip"
+            className={"settings-chip" + (soundOn ? " is-on" : "")}
             data-testid="mobile-sound-toggle"
             aria-pressed={soundOn}
             style={{ width: "100%" }}
-            onClick={() => setSoundOn((s) => !s)}
+            onClick={toggleSound}
           >
             {soundOn ? "🔊 答題音效：開啟" : "🔇 答題音效：關閉"}
           </button>
+          {soundOn ? (
+            <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: "4px 2px 0" }}>
+              若 iPhone 仍無聲，請確認側邊靜音開關已關閉並調高媒體音量。
+            </p>
+          ) : null}
           <button
             type="button"
             className={"settings-chip" + (comboFx ? " is-on" : "")}
@@ -2839,7 +2871,7 @@ export default function App(): JSX.Element {
               data-testid="sound-toggle"
               aria-pressed={soundOn}
               title={soundOn ? "關閉答題音效" : "開啟答題音效"}
-              onClick={() => setSoundOn((s) => !s)}
+              onClick={toggleSound}
             >
               <span aria-hidden="true">{soundOn ? "🔊" : "🔇"}</span>
               <span>{soundOn ? "音效" : "靜音"}</span>

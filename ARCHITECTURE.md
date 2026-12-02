@@ -37,6 +37,7 @@ node test-article-upgrade.mjs
 node test-root-filter.mjs
 node test-combo.mjs
 node test-sync-code.mjs
+node test-sound.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -107,9 +108,9 @@ boshiamy-practice/
 │   ├── historyLogic.ts         # 每日紀錄、分裝置追蹤、連勝天數、熱圖、個人最佳、防重複智慧同步與 JSON 備份驗證（純函式）
 │   ├── syncCodeLogic.ts        # 跨裝置壓縮同步碼編解碼（BSM1:、原生 deflate-raw、Base64url、2 MB 串流上限，純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
-│   ├── sound.ts                # Web Audio API 合成按鍵與回饋音效（零外部音檔）
+│   ├── sound.ts                # 共用 Web Audio API 音訊引擎（單一 AudioContext、AudioSession playback、iOS 手勢解鎖與按鍵／回饋音效）
 │   ├── comboLogic.ts           # 音遊式連擊狀態機、Fever 等級、熱度進度與里程碑（純函式）
-│   ├── comboAudio.ts           # 純 Web Audio API 五聲音階爬升、泛音、狂熱和弦與斷連合成器
+│   ├── comboAudio.ts           # 共用音訊管線的五聲音階爬升、泛音、狂熱和弦與斷連合成器
 │   ├── ComboHud.tsx            # 連擊數字、狀態徽章、熱度進度條與斷連提示元件（支援手機緊湊模式）
 │   ├── useIsMobile.ts          # 行動裝置／觸控指標 media query hook
 │   ├── ArticleMode.tsx         # 文章練習介面（lazy chunk）
