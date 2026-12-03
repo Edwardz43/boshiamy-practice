@@ -160,4 +160,61 @@ const W = await import("/tmp/weaknessLogic.mjs");
   assert.equal(levelRes.e.level, 0);
 }
 
+// 3. selectCharPool tests
+{
+  const sampleChars = [
+    { c: "的", r: 1 },
+    { c: "我", r: 4 },
+    { c: "飛", r: 441 },
+    { c: "悲", r: 821 },
+    { c: "揮", r: 1000 },
+  ];
+
+  // review = false filters strictly by r <= diff
+  const normal100 = W.selectCharPool(sampleChars, 100, false, { 揮: 3, 我: 1 });
+  assert.deepEqual(
+    normal100.map((x) => x.c),
+    ["的", "我"],
+  );
+
+  // review = true ignores diff=100 and captures r=441, r=1000 missed chars; ignores 0/neg/non-missed/proto
+  const missMap = { 我: 2, 飛: 1, 揮: 4, 悲: 0, 的: -1 };
+  const reviewPool = W.selectCharPool(sampleChars, 100, true, missMap);
+  assert.deepEqual(
+    reviewPool.map((x) => x.c),
+    ["我", "飛", "揮"],
+  );
+
+  const protoChars = [...sampleChars, { c: "toString", r: 999 }];
+  const reviewProto = W.selectCharPool(protoChars, 100, true, { 揮: 1 });
+  assert.deepEqual(
+    reviewProto.map((x) => x.c),
+    ["揮"],
+  );
+
+  // Empty missChars returns []
+  assert.deepEqual(W.selectCharPool(sampleChars, 100, true, {}), []);
+}
+
+// 4. selectShortPool tests
+{
+  const oneTier = [{ c: "的" }, { c: "是" }];
+  const allShort = [{ c: "的" }, { c: "是" }, { c: "飛" }, { c: "我" }];
+
+  // review = false returns a shallow copy of tierShortChars
+  const normalShort = W.selectShortPool(allShort, oneTier, false, { 飛: 2 });
+  assert.deepEqual(normalShort, oneTier);
+  assert.notEqual(normalShort, oneTier, "must return a shallow copy");
+
+  // review = true ignores tierShortChars and picks missed 2-key chars from allShortChars
+  const reviewShort = W.selectShortPool(allShort, oneTier, true, { 飛: 1, 我: 2, 是: 0 });
+  assert.deepEqual(
+    reviewShort.map((x) => x.c),
+    ["飛", "我"],
+  );
+
+  // Empty missChars returns []
+  assert.deepEqual(W.selectShortPool(allShort, oneTier, true, {}), []);
+}
+
 console.log("test-weakness: ALL PASSED");

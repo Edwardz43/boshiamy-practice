@@ -90,7 +90,7 @@ import {
   pickReverseChoices,
   rootFilterCatLabel,
 } from "./rootFilterLogic";
-import { decayMissMap } from "./weaknessLogic";
+import { decayMissMap, selectCharPool, selectShortPool } from "./weaknessLogic";
 import {
   addWordbookChars,
   loadWordbookFromStorage,
@@ -856,19 +856,22 @@ export default function App(): JSX.Element {
     return map;
   }, []);
 
-  const pool = useMemo(() => {
-    const base = CHARS.filter((x) => x.r <= diff);
-    if (!review) return base;
-    const hit = base.filter((x) => (missChars[x.c] ?? 0) > 0);
-    return hit;
-  }, [diff, review, missChars]);
+  const pool = useMemo(
+    () => selectCharPool(CHARS, diff, review, missChars),
+    [diff, review, missChars],
+  );
 
+  const allShortPool = useMemo(() => filterShortPool(CHARS, "all"), []);
   const baseShortPool = useMemo(() => filterShortPool(CHARS, shortTier), [shortTier]);
-  const shortPool = useMemo(() => {
-    if (!review) return baseShortPool;
-    return baseShortPool.filter((x) => (missChars[x.c] ?? 0) > 0);
-  }, [baseShortPool, review, missChars]);
-  const allShortSet = useMemo(() => new Set(CHARS.filter(isShortCodeChar).map((x) => x.c)), []);
+  const shortPool = useMemo(
+    () => selectShortPool(allShortPool, baseShortPool, review, missChars),
+    [allShortPool, baseShortPool, review, missChars],
+  );
+  const hasWeakShort = useMemo(
+    () => allShortPool.some((x) => (missChars[x.c] ?? 0) > 0),
+    [allShortPool, missChars],
+  );
+  const allShortSet = useMemo(() => new Set(allShortPool.map((x) => x.c)), [allShortPool]);
 
   const rootCatCounts = useMemo(() => {
     const counts = {} as Record<RootFilterCat, number>;
@@ -1273,11 +1276,18 @@ export default function App(): JSX.Element {
       mode === "roots"
         ? Object.keys(missRoots).length > 0
         : mode === "short"
-          ? baseShortPool.some((x) => (missChars[x.c] ?? 0) > 0)
+          ? hasWeakShort
           : mode === "chars"
             ? Object.keys(missChars).length > 0
             : false;
     if (hasCurrentWeak) {
+      if (
+        mode === "roots" &&
+        rootCat !== "all" &&
+        !baseRootPool.some((x) => (missRoots[rootId(x)] ?? 0) > 0)
+      ) {
+        setRootCat("all");
+      }
       setReview(true);
       return;
     }
@@ -1291,6 +1301,9 @@ export default function App(): JSX.Element {
     } else if (Object.keys(missRoots).length > 0) {
       if (mode !== "roots") resetComboOnly();
       setMode("roots");
+      if (rootCat !== "all" && !baseRootPool.some((x) => (missRoots[rootId(x)] ?? 0) > 0)) {
+        setRootCat("all");
+      }
       setShortGrade(null);
       setShowShortTable(false);
       setPhase("idle");
@@ -1555,16 +1568,19 @@ export default function App(): JSX.Element {
         else if ((mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history") && c !== "KeyK") hit = false;
         else if (c === "KeyQ") {
           if (mode === "roots") setRootDir("forward");
-          else if (mode === "short") setShortTier("one");
-          else if (!runTimed) setDiff(100);
+          else if (mode === "short") {
+            if (!review) setShortTier("one");
+          } else if (!runTimed && !review) setDiff(100);
         } else if (c === "KeyW") {
           if (mode === "roots") setRootDir("reverse");
-          else if (mode === "short") setShortTier("two100");
-          else if (!runTimed) setDiff(300);
+          else if (mode === "short") {
+            if (!review) setShortTier("two100");
+          } else if (!runTimed && !review) setDiff(300);
         } else if (c === "KeyE" || c === "KeyT") {
           if (mode === "roots") hit = false;
-          else if (mode === "short") setShortTier(c === "KeyE" ? "two300" : "all");
-          else if (!runTimed) setDiff(c === "KeyE" ? 600 : 1000);
+          else if (mode === "short") {
+            if (!review) setShortTier(c === "KeyE" ? "two300" : "all");
+          } else if (!runTimed && !review) setDiff(c === "KeyE" ? 600 : 1000);
         } else if (c === "KeyJ") {
           if (mode === "short") setShowShortTable((s) => !s);
           else hit = false;
@@ -1573,7 +1589,7 @@ export default function App(): JSX.Element {
             mode === "roots"
               ? Object.keys(missRoots).length > 0
               : mode === "short"
-                ? baseShortPool.some((x) => (missChars[x.c] ?? 0) > 0)
+                ? hasWeakShort
                 : Object.keys(missChars).length > 0;
           if (review || can) setReview(!review);
         } else if (c === "KeyK") setShowKb((s) => !s);
@@ -1673,7 +1689,7 @@ export default function App(): JSX.Element {
     mode === "roots"
       ? missedRootList.length > 0
       : mode === "short"
-        ? baseShortPool.some((x) => (missChars[x.c] ?? 0) > 0)
+        ? hasWeakShort
         : missedCharList.length > 0;
 
   const activeKeys = useMemo(() => {
@@ -2040,7 +2056,11 @@ export default function App(): JSX.Element {
     } else if (mode === "chars" && charQ) {
       stageInner = (
         <div className="mobile-q">
-          <p className="mobile-caption">教育部字頻第 {charQ.r} 字</p>
+          <p className="mobile-caption">
+            {review
+              ? `複習弱點（全部範圍・剩 ${pool.length} 字）· 教育部字頻第 ${charQ.r} 字`
+              : `教育部字頻第 ${charQ.r} 字`}
+          </p>
           <div key={verdict === "idle" ? "idle" : "v-" + animTick} className={glyphAnimCls()}>
             {charQ.c}
           </div>
@@ -2111,7 +2131,9 @@ export default function App(): JSX.Element {
       stageInner = (
         <div className="mobile-q" data-testid="short-stage">
           <p className="mobile-caption">
-            {shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 {charQ.r} 字
+            {review
+              ? `複習弱點（全部簡碼・剩 ${shortPool.length} 字）· 教育部字頻第 ${charQ.r} 字`
+              : `${shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 ${charQ.r} 字`}
           </p>
           <div
             key={verdict === "idle" ? "idle" : "v-" + animTick}
@@ -2315,6 +2337,14 @@ export default function App(): JSX.Element {
           <p className="settings-label">
             {mode === "roots" ? "練習方向" : mode === "short" ? "簡碼範圍" : "常用字範圍"}
           </p>
+          {review && mode !== "roots" ? (
+            <p
+              data-testid="review-scope-note"
+              style={{ ...theme.font.caption, color: theme.text.tertiary, margin: "-2px 0 6px" }}
+            >
+              複習錯字涵蓋全部範圍，關閉複習後可調整。
+            </p>
+          ) : null}
           <div className={"settings-seg" + (mode === "roots" ? "" : " settings-seg-4")}>
             {mode === "roots" ? (
               <>
@@ -2341,6 +2371,7 @@ export default function App(): JSX.Element {
                     type="button"
                     data-testid={"short-tier-" + t.v}
                     className={"settings-chip" + (shortTier === t.v ? " is-on" : "")}
+                    disabled={review}
                     onClick={() => setShortTier(t.v)}
                   >
                     {t.label}
@@ -2353,8 +2384,9 @@ export default function App(): JSX.Element {
                   <button
                     key={d.v}
                     type="button"
+                    data-testid={"char-diff-" + d.v}
                     className={"settings-chip" + (diff === d.v ? " is-on" : "")}
-                    disabled={busyTimed}
+                    disabled={busyTimed || review}
                     onClick={() => setDiff(d.v)}
                   >
                     前{d.v}字
@@ -2916,8 +2948,10 @@ export default function App(): JSX.Element {
                     testId={"short-tier-" + t.v}
                     label={t.label}
                     kbd={"⌥" + t.key}
+                    title={review ? "複習錯字涵蓋全部簡碼，關閉複習後可切換分級" : undefined}
                     on={shortTier === t.v}
                     onClick={() => setShortTier(t.v)}
+                    disabled={review}
                   />
                 ))}
               </>
@@ -2926,11 +2960,13 @@ export default function App(): JSX.Element {
                 {DIFFS.map((d) => (
                   <Pill
                     key={d.v}
+                    testId={"char-diff-" + d.v}
                     label={"前" + d.v + "字"}
                     kbd={"⌥" + d.key}
+                    title={review ? "複習錯字涵蓋全部 1,000 字，關閉複習後可切換字數範圍" : undefined}
                     on={diff === d.v}
                     onClick={() => setDiff(d.v)}
-                    disabled={busyTimed}
+                    disabled={busyTimed || review}
                   />
                 ))}
               </>
@@ -3164,7 +3200,11 @@ export default function App(): JSX.Element {
           <section className="stage-card">
             {charQ ? (
               <div className="stage-center">
-                <div className="stage-meta">教育部字頻第 {charQ.r} 字</div>
+                <div className="stage-meta">
+                  {review
+                    ? `複習弱點（全部範圍・剩 ${pool.length} 字）· 教育部字頻第 ${charQ.r} 字`
+                    : `教育部字頻第 ${charQ.r} 字`}
+                </div>
                 <div
                   key={verdict === "idle" ? "idle" : "v-" + animTick}
                   className={"glyph-stage" + (verdict === "ok" ? " is-ok" : verdict === "bad" ? " is-bad" : "")}
@@ -3259,7 +3299,9 @@ export default function App(): JSX.Element {
               return (
                 <div className="stage-center">
                   <div className="stage-meta">
-                    {shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 {charQ.r} 字
+                    {review
+                      ? `複習弱點（全部簡碼・剩 ${shortPool.length} 字）· 教育部字頻第 ${charQ.r} 字`
+                      : `${shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 ${charQ.r} 字`}
                   </div>
                   <div
                     key={verdict === "idle" ? "idle" : "v-" + animTick}

@@ -127,3 +127,39 @@ export function buildKeyboardWeakness(params: {
 
   return out;
 }
+
+/**
+ * Selects the character drill pool. In review mode, includes all missed characters
+ * across the entire 1,000-char set regardless of `diff`.
+ */
+export function selectCharPool<T extends { c: string; r: number }>(
+  allChars: readonly T[],
+  diff: number,
+  review: boolean,
+  missChars: Record<string, number>,
+): T[] {
+  if (review) {
+    return allChars.filter(
+      (x) => Object.prototype.hasOwnProperty.call(missChars, x.c) && (missChars[x.c] ?? 0) > 0,
+    );
+  }
+  return allChars.filter((x) => x.r <= diff);
+}
+
+/**
+ * Selects the short-code drill pool. In review mode, includes all missed short-code
+ * characters across all tiers regardless of `tierShortChars`.
+ */
+export function selectShortPool<T extends { c: string }>(
+  allShortChars: readonly T[],
+  tierShortChars: readonly T[],
+  review: boolean,
+  missChars: Record<string, number>,
+): T[] {
+  if (review) {
+    return allShortChars.filter(
+      (x) => Object.prototype.hasOwnProperty.call(missChars, x.c) && (missChars[x.c] ?? 0) > 0,
+    );
+  }
+  return tierShortChars.slice();
+}

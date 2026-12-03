@@ -298,6 +298,291 @@ async function runScenario(name, ctxOpts, colorScheme) {
     cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
     await ctx.close();
   }
+
+  // 4) Cross-diff char weak review (diff=100 default + missed char at r=1000 "揮")
+  {
+    const ctx = await browser.newContext({ ...ctxOpts, locale: "zh-TW", colorScheme });
+    await addCspListener(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem(
+        "boshiamy-practice-stats-v1",
+        JSON.stringify({ ok: 10, tried: 12, streak: 0, missChars: { 揮: 1 }, missRoots: {} }),
+      );
+      localStorage.setItem("boshiamy-auto-next-v2", "0");
+    });
+    const p = await ctx.newPage();
+    hook(p);
+    await p.goto(BASE, { waitUntil: "networkidle" });
+
+    if (mobile) {
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile must have 0 inputs");
+      await p.click('[data-testid="mobile-weak-cta"]');
+    } else {
+      await p.click('[data-testid="today-review-cta"]');
+    }
+    await p.waitForTimeout(80);
+
+    assert.equal(
+      await p.locator('[data-testid="review-cleared-state"]').count(),
+      0,
+      name + ": cross-diff weak review must not prematurely show review-cleared-state",
+    );
+
+    const charGlyph = mobile
+      ? (await p.locator(".mobile-q .mobile-glyph").textContent())?.trim()
+      : (await p.locator(".stage-card .glyph-stage").textContent())?.trim();
+    assert.equal(charGlyph, "揮", name + ": should draw r=1000 missed char 揮");
+
+    const charCaption = mobile
+      ? await p.locator(".mobile-q .mobile-caption").first().textContent()
+      : await p.locator(".stage-card .stage-meta").first().textContent();
+    assert.match(charCaption || "", /複習弱點（全部範圍・剩 1 字）/, name + ": char caption should show full scope");
+    assert.match(charCaption || "", /教育部字頻第 1000 字/, name + ": char caption should show rank 1000");
+
+    if (mobile) {
+      await p.click(".gear-btn");
+      await p.waitForSelector('[data-testid="settings-sheet"]');
+      assert.equal(
+        await p.locator('[data-testid="review-scope-note"]').count(),
+        1,
+        name + ": mobile sheet should show review scope note",
+      );
+      for (const dv of [100, 300, 600, 1000]) {
+        assert.equal(
+          await p.locator(`[data-testid="char-diff-${dv}"]`).isDisabled(),
+          true,
+          name + `: mobile char-diff-${dv} must be disabled during review`,
+        );
+      }
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile sheet must stay 0 inputs");
+      const swSheet = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(swSheet <= 1, name + ": mobile sheet horizontal overflow: " + swSheet);
+      await p.click(".sheet-close");
+    } else {
+      for (const dv of [100, 300, 600, 1000]) {
+        const pill = p.locator(`[data-testid="char-diff-${dv}"]`);
+        assert.equal(await pill.isDisabled(), true, name + `: desktop char-diff-${dv} must be disabled during review`);
+        assert.match(
+          (await pill.getAttribute("title")) || "",
+          /複習錯字涵蓋全部 1,000 字/,
+          name + `: desktop char-diff-${dv} title should explain review scope`,
+        );
+      }
+      await p.keyboard.press("Alt+KeyT");
+      await p.waitForTimeout(40);
+      assert.match(
+        (await p.locator('[data-testid="char-diff-100"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": Alt+T during review must preserve original diff=100",
+      );
+    }
+
+    // Answer correctly to graduate 揮 and return to normal mode
+    if (mobile) {
+      for (const ch of "jnc") await p.click(`.os-key[aria-label="${ch}"]`);
+      await p.getByRole("button", { name: "送出", exact: true }).tap();
+    } else {
+      await p.fill('input[aria-label="嘸蝦米字碼"]', "jnc");
+      await p.keyboard.press("Enter");
+    }
+    await p.waitForSelector('[data-testid="weak-graduated-badge"]');
+    if (mobile) {
+      await p.getByRole("button", { name: "下一題", exact: true }).tap();
+    } else {
+      await p.keyboard.press("Enter");
+    }
+    await p.waitForSelector('[data-testid="review-cleared-state"]');
+    await p.click('[data-testid="review-back-normal-btn"]');
+    await p.waitForFunction(() => !document.querySelector('[data-testid="review-cleared-state"]'));
+
+    if (mobile) {
+      await p.click(".gear-btn");
+      await p.waitForSelector('[data-testid="settings-sheet"]');
+      assert.equal(await p.locator('[data-testid="review-scope-note"]').count(), 0, name + ": scope note should disappear");
+      assert.equal(await p.locator('[data-testid="char-diff-100"]').isDisabled(), false, name + ": char-diff-100 re-enabled");
+      assert.match(
+        (await p.locator('[data-testid="char-diff-100"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": original diff=100 preserved",
+      );
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile must stay 0 inputs");
+      const swAfter = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(swAfter <= 1, name + ": mobile horizontal overflow after exit: " + swAfter);
+      await p.click(".sheet-close");
+    } else {
+      assert.equal(await p.locator('[data-testid="char-diff-100"]').isDisabled(), false, name + ": char-diff-100 re-enabled");
+      assert.match(
+        (await p.locator('[data-testid="char-diff-100"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": original diff=100 preserved",
+      );
+    }
+
+    cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
+    await ctx.close();
+  }
+
+  // 5) Cross-tier short-code weak review (shortTier=one default + missed 2-key char "飛" r=441)
+  {
+    const ctx = await browser.newContext({ ...ctxOpts, locale: "zh-TW", colorScheme });
+    await addCspListener(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem(
+        "boshiamy-practice-stats-v1",
+        JSON.stringify({ ok: 10, tried: 12, streak: 0, missChars: { 飛: 1 }, missRoots: {} }),
+      );
+      localStorage.setItem("boshiamy-auto-next-v2", "0");
+    });
+    const p = await ctx.newPage();
+    hook(p);
+    await p.goto(BASE, { waitUntil: "networkidle" });
+
+    if (mobile) {
+      await p.click('[data-testid="mobile-mode-chip-short"]');
+    } else {
+      await p.keyboard.press("Alt+Digit7");
+    }
+    await p.waitForSelector('[data-testid="short-stage"]');
+
+    if (mobile) {
+      await p.click(".gear-btn");
+      await p.waitForSelector('[data-testid="settings-sheet"]');
+      const revBtn = p.locator('[data-testid="settings-sheet"] button.settings-chip:has-text("複習錯字")');
+      assert.equal(await revBtn.isDisabled(), false, name + ": short review button must be enabled for 2-key miss");
+      await revBtn.click();
+      assert.equal(
+        await p.locator('[data-testid="review-scope-note"]').count(),
+        1,
+        name + ": mobile short sheet should show review scope note",
+      );
+      for (const tier of ["one", "two100", "two300", "all"]) {
+        assert.equal(
+          await p.locator(`[data-testid="short-tier-${tier}"]`).isDisabled(),
+          true,
+          name + `: mobile short-tier-${tier} must be disabled during review`,
+        );
+      }
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile short sheet must have 0 inputs");
+      const swShort = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(swShort <= 1, name + ": mobile short sheet horizontal overflow: " + swShort);
+      await p.click(".sheet-close");
+    } else {
+      const revBtn = p.locator('.sub-toolbar button.ui-pill:has-text("複習錯字")');
+      assert.equal(await revBtn.isDisabled(), false, name + ": short review pill must be enabled for 2-key miss");
+      await revBtn.click();
+      for (const tier of ["one", "two100", "two300", "all"]) {
+        const pill = p.locator(`[data-testid="short-tier-${tier}"]`);
+        assert.equal(await pill.isDisabled(), true, name + `: desktop short-tier-${tier} must be disabled during review`);
+        assert.match(
+          (await pill.getAttribute("title")) || "",
+          /複習錯字涵蓋全部簡碼/,
+          name + `: desktop short-tier-${tier} title should explain review scope`,
+        );
+      }
+      await p.keyboard.press("Alt+KeyT");
+      await p.waitForTimeout(40);
+      assert.match(
+        (await p.locator('[data-testid="short-tier-one"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": Alt+T during short review must preserve original shortTier=one",
+      );
+    }
+
+    assert.equal((await p.locator('[data-testid="short-glyph"]').textContent())?.trim(), "飛", name + ": should draw 飛");
+    const shortCaption = mobile
+      ? await p.locator(".mobile-q .mobile-caption").first().textContent()
+      : await p.locator(".stage-card .stage-meta").first().textContent();
+    assert.match(shortCaption || "", /複習弱點（全部簡碼・剩 1 字）/, name + ": short caption should show full short scope");
+    assert.match(shortCaption || "", /教育部字頻第 441 字/, name + ": short caption should show rank 441");
+
+    // Answer fj to graduate and return to normal short mode
+    if (mobile) {
+      for (const ch of "fj") await p.click(`.os-key[aria-label="${ch}"]`);
+      await p.getByRole("button", { name: "送出", exact: true }).tap();
+    } else {
+      await p.fill('input[aria-label="嘸蝦米簡碼"]', "fj");
+      await p.keyboard.press("Enter");
+    }
+    await p.waitForSelector('[data-testid="weak-graduated-badge"]');
+    if (mobile) {
+      await p.getByRole("button", { name: "下一題", exact: true }).tap();
+    } else {
+      await p.keyboard.press("Enter");
+    }
+    await p.waitForSelector('[data-testid="review-cleared-state"]');
+    await p.click('[data-testid="review-back-normal-btn"]');
+    await p.waitForFunction(() => !document.querySelector('[data-testid="review-cleared-state"]'));
+
+    if (mobile) {
+      await p.click(".gear-btn");
+      await p.waitForSelector('[data-testid="settings-sheet"]');
+      assert.equal(await p.locator('[data-testid="review-scope-note"]').count(), 0, name + ": short scope note cleared");
+      assert.equal(await p.locator('[data-testid="short-tier-one"]').isDisabled(), false, name + ": short-tier-one re-enabled");
+      assert.match(
+        (await p.locator('[data-testid="short-tier-one"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": original shortTier=one preserved",
+      );
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile must stay 0 inputs");
+      await p.click(".sheet-close");
+    } else {
+      assert.equal(await p.locator('[data-testid="short-tier-one"]').isDisabled(), false, name + ": short-tier-one re-enabled");
+      assert.match(
+        (await p.locator('[data-testid="short-tier-one"]').getAttribute("class")) || "",
+        /\bis-on\b/,
+        name + ": original shortTier=one preserved",
+      );
+    }
+
+    cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
+    await ctx.close();
+  }
+
+  // 6) Global weak CTA auto-resets empty root sub-category back to "all"
+  {
+    const ctx = await browser.newContext({ ...ctxOpts, locale: "zh-TW", colorScheme });
+    await addCspListener(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem(
+        "boshiamy-practice-stats-v1",
+        JSON.stringify({ ok: 5, tried: 7, streak: 0, missChars: {}, missRoots: { "d:日": 2 } }),
+      );
+      localStorage.setItem("boshiamy-auto-next-v2", "0");
+    });
+    const p = await ctx.newPage();
+    hook(p);
+    await p.goto(BASE, { waitUntil: "networkidle" });
+
+    if (mobile) {
+      await p.click(".gear-btn");
+      await p.waitForSelector('[data-testid="settings-sheet"]');
+      await p.click('[data-testid="root-cat-硬背"]');
+      await p.click(".sheet-close");
+      await p.click('[data-testid="mobile-weak-cta"]');
+    } else {
+      await p.click('[data-testid="root-cat-硬背"]');
+      await p.click('[data-testid="today-review-cta"]');
+    }
+    await p.waitForTimeout(80);
+
+    assert.equal(
+      await p.locator('[data-testid="root-cat-empty"]').count(),
+      0,
+      name + ": global weak CTA must reset empty rootCat to all instead of showing root-cat-empty",
+    );
+    const rootGlyph = mobile
+      ? (await p.locator(".mobile-q .mobile-glyph").textContent())?.trim()
+      : (await p.locator(".stage-card .glyph-stage").textContent())?.trim();
+    assert.equal(rootGlyph, "日", name + ": should draw weak root 日 after resetting rootCat");
+    if (mobile) {
+      assert.equal(await p.locator("input").count(), 0, name + ": mobile must have 0 inputs");
+      const swRoot = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(swRoot <= 1, name + ": mobile horizontal overflow in root review: " + swRoot);
+    }
+
+    cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
+    await ctx.close();
+  }
 }
 
 try {
