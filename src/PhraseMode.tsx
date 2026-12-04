@@ -66,6 +66,8 @@ export default function PhraseMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileComboHud?: ReactNode;
+  isFever?: boolean;
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile, reps, soundOn } = props;
@@ -534,6 +536,8 @@ export default function PhraseMode(props: {
         header={header}
         modeStrip={props.mobileModeStrip}
         todayBar={props.mobileTodayBar}
+        comboHud={props.mobileComboHud}
+        isFever={props.isFever}
         stage={stageContent}
         footer={footer}
         sheets={props.mobileSheets}

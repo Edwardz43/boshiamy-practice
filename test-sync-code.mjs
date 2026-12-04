@@ -148,12 +148,37 @@ async function compressRawText(text) {
   assert.equal(decoded.data.bests?.timedBestByDiff["300"]?.score, 24);
   assert.deepEqual(decoded.data.settings, backup.settings);
 
-  // 3) Whitespace / CRLF tolerance
+  // 3) Whitespace / CRLF & prefix case-insensitivity tolerance
   const noisy = "  " + code.slice(0, 12) + "\r\n  " + code.slice(12, 40) + "\n\t " + code.slice(40) + " \r\n";
   const decodedNoisy = await S.decodeSyncCode(noisy);
   assert.equal(decodedNoisy.ok, true);
   assert.equal(decodedNoisy.data.bestCombo, 45);
   assert.equal(decodedNoisy.data.history.days["2026-11-30"].roots.ok, 14);
+
+  const lowerPrefixCode = "bsm1:" + code.slice(S.SYNC_CODE_PREFIX.length);
+  const decodedLowerPrefix = await S.decodeSyncCode(lowerPrefixCode);
+  assert.equal(decodedLowerPrefix.ok, true, "lowercase bsm1: prefix should decode");
+  assert.equal(decodedLowerPrefix.data.stats.ok, 1080);
+  assert.equal(decodedLowerPrefix.data.bestCombo, 45);
+  assert.equal(decodedLowerPrefix.data.history.days["2026-11-30"].roots.ok, 14);
+
+  const mixedPrefix1 = "  Bsm1:" + code.slice(S.SYNC_CODE_PREFIX.length);
+  const decodedMixed1 = await S.decodeSyncCode(mixedPrefix1);
+  assert.equal(decodedMixed1.ok, true, "mixed-case Bsm1: prefix should decode");
+  assert.equal(decodedMixed1.data.bestCombo, 45);
+
+  const mixedPrefix2 = "\n  bSm1:" + code.slice(S.SYNC_CODE_PREFIX.length, 30) + "\n" + code.slice(30) + "  ";
+  const decodedMixed2 = await S.decodeSyncCode(mixedPrefix2);
+  assert.equal(decodedMixed2.ok, true, "mixed-case bSm1: prefix with whitespace should decode");
+  assert.equal(decodedMixed2.data.stats.tried, 1200);
+
+  // Base64url payload must remain strictly case-sensitive
+  assert.notEqual(code.slice(S.SYNC_CODE_PREFIX.length), code.slice(S.SYNC_CODE_PREFIX.length).toLowerCase());
+  const fullLowered = await S.decodeSyncCode(code.toLowerCase());
+  assert.equal(fullLowered.ok, false, "lowercased Base64url payload must fail cleanly");
+
+  const emptyAfterLowerPrefix = await S.decodeSyncCode("bsm1:");
+  assert.equal(emptyAfterLowerPrefix.ok, false, "prefix-only bsm1: must fail cleanly");
 }
 
 // 4) Error & security protections (empty, bad prefix, bad base64, corrupted deflate, >512KB, Zip-bomb, prototype pollution)

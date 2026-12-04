@@ -88,6 +88,8 @@ export default function ArticleMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileComboHud?: ReactNode;
+  isFever?: boolean;
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile } = props;
@@ -1009,6 +1011,8 @@ export default function ArticleMode(props: {
         header={header}
         modeStrip={props.mobileModeStrip}
         todayBar={props.mobileTodayBar}
+        comboHud={props.mobileComboHud}
+        isFever={props.isFever}
         stage={stage}
         footer={footer}
         sheets={props.mobileSheets}

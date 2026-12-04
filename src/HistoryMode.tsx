@@ -860,6 +860,7 @@ export default function HistoryMode(props: {
               data-testid="sync-copy-fallback"
               aria-label="同步碼（請手動全選複製）"
               className="sync-textarea"
+              spellCheck={false}
               value={copyFallback}
               onKeyDown={(e) => e.stopPropagation()}
               onFocus={(e) => e.currentTarget.select()}
@@ -873,6 +874,10 @@ export default function HistoryMode(props: {
                 className="sync-textarea"
                 placeholder="貼上 BSM1: 開頭的同步碼…"
                 rows={3}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}

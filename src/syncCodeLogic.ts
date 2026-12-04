@@ -99,7 +99,7 @@ export async function decodeSyncCode(
   if (cleaned.length > MAX_SYNC_CODE_CHARS) {
     return { ok: false, error: "同步碼太長（上限 512 KB），請確認是否貼錯內容。" };
   }
-  if (!cleaned.startsWith(SYNC_CODE_PREFIX)) {
+  if (cleaned.slice(0, SYNC_CODE_PREFIX.length).toUpperCase() !== SYNC_CODE_PREFIX) {
     return { ok: false, error: "這不是有效的同步碼（應以 BSM1: 開頭）。" };
   }
 

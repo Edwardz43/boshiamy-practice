@@ -90,6 +90,8 @@ export function MobileShell(props: {
   header: ReactNode;
   modeStrip?: ReactNode;
   todayBar?: ReactNode;
+  comboHud?: ReactNode;
+  isFever?: boolean;
   stage: ReactNode;
   footer: ReactNode;
   sheets?: ReactNode;
@@ -104,7 +106,19 @@ export function MobileShell(props: {
       {props.header}
       {props.modeStrip}
       {props.todayBar}
-      <main className="mobile-stage">{props.stage}</main>
+      <main className="mobile-stage">
+        {props.comboHud != null || props.isFever ? (
+          <div
+            className={"mobile-stage-host" + (props.isFever ? " is-fever-stage" : "")}
+            data-fever={props.isFever ? "true" : undefined}
+          >
+            {props.comboHud}
+            {props.stage}
+          </div>
+        ) : (
+          props.stage
+        )}
+      </main>
       <footer className="mobile-footer">{props.footer}</footer>
       {props.sheets}
     </div>

@@ -59,6 +59,8 @@ export function WordbookPractice(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileComboHud?: ReactNode;
+  isFever?: boolean;
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile, reps, table, vars, wordbook, autoNext, soundOn } = props;
@@ -408,6 +410,8 @@ export function WordbookPractice(props: {
         header={header}
         modeStrip={props.mobileModeStrip}
         todayBar={props.mobileTodayBar}
+        comboHud={props.mobileComboHud}
+        isFever={props.isFever}
         stage={stageBody}
         footer={footer}
         sheets={props.mobileSheets}

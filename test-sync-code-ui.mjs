@@ -162,13 +162,19 @@ async function runCrossDeviceFlow(label, ctxAOpts, ctxBOpts, mobileA, mobileB) {
   const codeA = await A.page.evaluate(() => window.__copiedSyncText);
   assert.ok(codeA.startsWith("BSM1:"), "copied sync code should start with BSM1:");
 
-  // Step 2: B pastes A's code (with line breaks) & runs smart sync
+  // Step 2: B pastes A's code (with lowercase bsm1: prefix + line breaks) & runs smart sync
   await B.page.click('[data-testid="sync-paste-toggle"]');
   await B.page.waitForSelector('[data-testid="sync-paste-panel"]');
   assert.equal(await B.page.locator('[data-testid="history-sync-card"] input[type="text"]').count(), 0);
 
-  const noisyCodeA = codeA.slice(0, 15) + "\n" + codeA.slice(15);
-  await B.page.fill('[data-testid="sync-paste-input"]', noisyCodeA);
+  const pasteInput = B.page.locator('[data-testid="sync-paste-input"]');
+  assert.equal(await pasteInput.getAttribute("autocapitalize"), "none");
+  assert.equal(await pasteInput.getAttribute("autocorrect"), "off");
+  assert.equal(await pasteInput.getAttribute("autocomplete"), "off");
+  assert.equal(await pasteInput.getAttribute("spellcheck"), "false");
+
+  const noisyCodeA = "bsm1:" + codeA.slice(5, 15) + "\n" + codeA.slice(15);
+  await pasteInput.fill(noisyCodeA);
   await B.page.click('[data-testid="sync-decode-btn"]');
   await B.page.waitForSelector('[data-testid="history-import-panel"]');
 
@@ -299,7 +305,9 @@ await runCrossDeviceFlow(
   await openHistory(page, true);
   await page.click('[data-testid="sync-copy-btn"]');
   await page.waitForSelector('[data-testid="sync-copy-fallback"]');
-  const fallbackVal = await page.locator('[data-testid="sync-copy-fallback"]').inputValue();
+  const fallbackEl = page.locator('[data-testid="sync-copy-fallback"]');
+  assert.equal(await fallbackEl.getAttribute("spellcheck"), "false");
+  const fallbackVal = await fallbackEl.inputValue();
   assert.ok(fallbackVal.startsWith("BSM1:"), "fallback textarea should hold valid sync code");
   assert.equal(await page.locator('[data-testid="history-sync-card"] input[type="text"]').count(), 0);
 

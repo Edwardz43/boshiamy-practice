@@ -2638,139 +2638,127 @@ export default function App(): JSX.Element {
 
     if (mode === "lookup") {
       return (
-        <div
-          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
-          data-fever={isFever ? "true" : undefined}
-        >
-          {mobileComboHudEl}
-          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-            <LookupMode
-              theme={theme}
-              isMobile
-              reps={KEY_REPS}
-              wordbook={wordbook}
-              autoNext={autoNext}
-              soundOn={soundOn}
-              sheetOpen={showSettings || showKb}
-              startPracticeTick={wordbookPracticeTick}
-              prefillQuery={lookupPrefill.text}
-              prefillTick={lookupPrefill.tick}
-              onToggleWordbook={toggleWordbook}
-              onAddWordbookMany={addWordbookMany}
-              onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
-              onClearWordbook={() => setWordbook([])}
-              onWordbookAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
-                recordComboHit(correct);
-              }}
-              onOpenSettings={() => setShowSettings(true)}
-              mobileModeStrip={mobileModeStrip}
-              mobileTodayBar={mobileTodayBar}
-              mobileSheets={
-                <>
-                  {settingsSheet}
-                  {chartSheet}
-                  {shortTableSheet}
-                </>
-              }
-            />
-          </Suspense>
-        </div>
+        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+          <LookupMode
+            theme={theme}
+            isMobile
+            reps={KEY_REPS}
+            wordbook={wordbook}
+            autoNext={autoNext}
+            soundOn={soundOn}
+            sheetOpen={showSettings || showKb}
+            startPracticeTick={wordbookPracticeTick}
+            prefillQuery={lookupPrefill.text}
+            prefillTick={lookupPrefill.tick}
+            onToggleWordbook={toggleWordbook}
+            onAddWordbookMany={addWordbookMany}
+            onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
+            onClearWordbook={() => setWordbook([])}
+            onWordbookAttempt={({ ch, correct, ms }) => {
+              if (correct && ch) decayMissChar(ch);
+              setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              recordComboHit(correct);
+            }}
+            onOpenSettings={() => setShowSettings(true)}
+            mobileModeStrip={mobileModeStrip}
+            mobileTodayBar={mobileTodayBar}
+            mobileComboHud={mobileComboHudEl}
+            isFever={isFever}
+            mobileSheets={
+              <>
+                {settingsSheet}
+                {chartSheet}
+                {shortTableSheet}
+              </>
+            }
+          />
+        </Suspense>
       );
     }
 
     if (mode === "phrases") {
       return (
-        <div
-          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
-          data-fever={isFever ? "true" : undefined}
-        >
-          {mobileComboHudEl}
-          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-            <PhraseMode
-              theme={theme}
-              isMobile
-              reps={KEY_REPS}
-              sheetOpen={showSettings || showKb}
-              soundOn={soundOn}
-              wordbook={wordbook}
-              onToggleWordbook={toggleWordbook}
-              onLookupChar={openLookupFor}
-              onMiss={(ch) => {
-                if (CHAR_SET.has(ch)) markMissChar(ch);
-              }}
-              onAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
-                recordComboHit(correct);
-              }}
-              onActiveChange={setArticleActive}
-              onOpenSettings={() => setShowSettings(true)}
-              mobileModeStrip={mobileModeStrip}
-              mobileTodayBar={mobileTodayBar}
-              mobileSheets={
-                <>
-                  {settingsSheet}
-                  {chartSheet}
-                  {shortTableSheet}
-                </>
-              }
-            />
-          </Suspense>
-        </div>
+        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+          <PhraseMode
+            theme={theme}
+            isMobile
+            reps={KEY_REPS}
+            sheetOpen={showSettings || showKb}
+            soundOn={soundOn}
+            wordbook={wordbook}
+            onToggleWordbook={toggleWordbook}
+            onLookupChar={openLookupFor}
+            onMiss={(ch) => {
+              if (CHAR_SET.has(ch)) markMissChar(ch);
+            }}
+            onAttempt={({ ch, correct, ms }) => {
+              if (correct && ch) decayMissChar(ch);
+              setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              recordComboHit(correct);
+            }}
+            onActiveChange={setArticleActive}
+            onOpenSettings={() => setShowSettings(true)}
+            mobileModeStrip={mobileModeStrip}
+            mobileTodayBar={mobileTodayBar}
+            mobileComboHud={mobileComboHudEl}
+            isFever={isFever}
+            mobileSheets={
+              <>
+                {settingsSheet}
+                {chartSheet}
+                {shortTableSheet}
+              </>
+            }
+          />
+        </Suspense>
       );
     }
 
     if (mode === "article") {
       return (
-        <div
-          className={"mobile-mode-host" + (isFever ? " is-fever-stage" : "")}
-          data-fever={isFever ? "true" : undefined}
-        >
-          {mobileComboHudEl}
-          <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
-            <ArticleMode
-              theme={theme}
-              isMobile
-              reps={KEY_REPS}
-              sheetOpen={showSettings || showKb}
-              bestCpm={bests.articleBestCpm?.cpm}
-              wordbook={wordbook}
-              onToggleWordbook={toggleWordbook}
-              onAddWordbookMany={addWordbookMany}
-              onLookupChar={openLookupFor}
-              onMiss={(ch) => {
-                if (CHAR_SET.has(ch)) markMissChar(ch);
-              }}
-              onComboHit={(correct) => {
-                recordComboHit(correct);
-              }}
-              onAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
-              }}
-              onFinish={({ cpm, accuracy }) => {
-                const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
-                if (res.isNewBest) {
-                  setBests(res.bests);
-                  if (soundOn) playFanfareSound();
-                }
-              }}
-              onActiveChange={setArticleActive}
-              onOpenSettings={() => setShowSettings(true)}
-              mobileModeStrip={mobileModeStrip}
-              mobileTodayBar={mobileTodayBar}
-              mobileSheets={
-                <>
-                  {settingsSheet}
-                  {chartSheet}
-                  {shortTableSheet}
-                </>
+        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+          <ArticleMode
+            theme={theme}
+            isMobile
+            reps={KEY_REPS}
+            sheetOpen={showSettings || showKb}
+            bestCpm={bests.articleBestCpm?.cpm}
+            wordbook={wordbook}
+            onToggleWordbook={toggleWordbook}
+            onAddWordbookMany={addWordbookMany}
+            onLookupChar={openLookupFor}
+            onMiss={(ch) => {
+              if (CHAR_SET.has(ch)) markMissChar(ch);
+            }}
+            onComboHit={(correct) => {
+              recordComboHit(correct);
+            }}
+            onAttempt={({ ch, correct, ms }) => {
+              if (correct && ch) decayMissChar(ch);
+              setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+            }}
+            onFinish={({ cpm, accuracy }) => {
+              const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
+              if (res.isNewBest) {
+                setBests(res.bests);
+                if (soundOn) playFanfareSound();
               }
-            />
-          </Suspense>
-        </div>
+            }}
+            onActiveChange={setArticleActive}
+            onOpenSettings={() => setShowSettings(true)}
+            mobileModeStrip={mobileModeStrip}
+            mobileTodayBar={mobileTodayBar}
+            mobileComboHud={mobileComboHudEl}
+            isFever={isFever}
+            mobileSheets={
+              <>
+                {settingsSheet}
+                {chartSheet}
+                {shortTableSheet}
+              </>
+            }
+          />
+        </Suspense>
       );
     }
 
@@ -2837,21 +2825,15 @@ export default function App(): JSX.Element {
 
     // Timed already auto-advances after submit, so 送出 stays disabled until the next question.
     return (
-          <MobileShell
+      <MobileShell
         theme={theme}
         answer={qaAnswer}
         header={header}
         modeStrip={mobileModeStrip}
         todayBar={mobileTodayBar}
-        stage={
-          <div
-            className={"mobile-stage-host" + (isFever ? " is-fever-stage" : "")}
-            data-fever={isFever ? "true" : undefined}
-          >
-            {mobileComboHudEl}
-            {stageInner}
-          </div>
-        }
+        comboHud={mobileComboHudEl}
+        isFever={isFever}
+        stage={stageInner}
         footer={footer}
         sheets={
           <>

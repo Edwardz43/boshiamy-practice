@@ -42,6 +42,8 @@ export default function LookupMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileComboHud?: ReactNode;
+  isFever?: boolean;
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile } = props;
@@ -546,6 +548,8 @@ export default function LookupMode(props: {
         onOpenSettings={props.onOpenSettings}
         mobileModeStrip={props.mobileModeStrip}
         mobileTodayBar={props.mobileTodayBar}
+        mobileComboHud={props.mobileComboHud}
+        isFever={props.isFever}
         mobileSheets={props.mobileSheets}
       />
     );
