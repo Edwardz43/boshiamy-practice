@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+REPOMIX_VERSION="1.19.0"
 
 # 優先順序：
 # 1. 使用者明確設定的 BOSHIAMY_CONTEXT_DIR（不建議將含個人帳號的路徑寫入公開 repo）
@@ -33,7 +34,7 @@ fi
 OUT_FILE="${OUT_DIR%/}/boshiamy-context.md"
 
 mkdir -p "$OUT_DIR"
-npx --yes repomix --style markdown --output "$OUT_FILE"
+npx --yes "repomix@${REPOMIX_VERSION}" --style markdown --output "$OUT_FILE"
 
 echo ""
 echo "Context snapshot written to: $OUT_FILE"
