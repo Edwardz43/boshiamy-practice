@@ -95,7 +95,7 @@ export default function ArticleMode(props: {
   const { theme, isMobile } = props;
   const isTouch = useIsTouch();
   const wordbookSet = useMemo(() => new Set(props.wordbook ?? []), [props.wordbook]);
-  const [source, setSource] = useState<ArticleSource>("wiki");
+  const [source, setSource] = useState<ArticleSource>("offline");
   const [offlineId, setOfflineId] = useState<string>(OFFLINE_ARTICLES[0].id);
   const [customRaw, setCustomRaw] = useState<string>("");
   const [customEditing, setCustomEditing] = useState<boolean>(false);
@@ -122,6 +122,7 @@ export default function ArticleMode(props: {
   const [isNewBest, setIsNewBest] = useState(false);
   const offlineBagRef = useRef<DrawBag>(loadBagFromStorage(safeGetItem, "offlineArticles"));
   const offlinePickedRef = useRef<boolean>(false);
+  const initialOfflineIdRef = useRef<string | null>(null);
 
   const customPreview = useMemo(() => prepareCustomArticle(customRaw, CUSTOM_MAX_CHARS), [customRaw]);
   const offlineArt = useMemo(
@@ -274,7 +275,13 @@ export default function ArticleMode(props: {
   }
 
   useEffect(() => {
-    void loadWiki();
+    if (!initialOfflineIdRef.current) {
+      offlinePickedRef.current = true;
+      const first = drawOfflineArticle(offlineBagRef.current);
+      saveBagToStorage(safeSetItem, safeGetItem, "offlineArticles", offlineBagRef.current);
+      initialOfflineIdRef.current = first.id;
+    }
+    void loadOffline(initialOfflineIdRef.current);
     return () => {
       reqId.current++;
     };
@@ -489,8 +496,8 @@ export default function ArticleMode(props: {
     <div className="article-source-bar" role="tablist" aria-label="文章來源">
       {(
         [
-          ["wiki", "維基隨機"],
           ["offline", "離線精選"],
+          ["wiki", "維基隨機"],
           ["custom", "自訂貼上"],
         ] as [ArticleSource, string][]
       ).map(([v, label]) => (

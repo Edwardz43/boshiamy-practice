@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type CSSProperties, type JSX, type ReactNode, type TouchEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode, type TouchEvent } from "react";
 import type { GrokTheme } from "./theme";
 import { ModeIcon, type NavMode } from "./ThemePicker";
 
@@ -17,8 +17,57 @@ export function MobileModeStrip(props: {
   mode: NavMode;
   onChange: (mode: NavMode) => void;
 }): JSX.Element {
+  const navRef = useRef<HTMLElement | null>(null);
+  const btnRefs = useRef<Partial<Record<NavMode, HTMLButtonElement | null>>>({});
+  const [fadeLeft, setFadeLeft] = useState(false);
+  const [fadeRight, setFadeRight] = useState(false);
+
+  function updateFade(): void {
+    const el = navRef.current;
+    if (!el) return;
+    setFadeLeft(el.scrollLeft > 4);
+    setFadeRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    updateFade();
+    const raf = window.requestAnimationFrame(updateFade);
+    el.addEventListener("scroll", updateFade, { passive: true });
+    window.addEventListener("resize", updateFade);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFade) : null;
+    ro?.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      el.removeEventListener("scroll", updateFade);
+      window.removeEventListener("resize", updateFade);
+      ro?.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const btn = btnRefs.current[props.mode];
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (btn && typeof btn.scrollIntoView === "function") {
+      btn.scrollIntoView({ inline: "center", block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    }
+    const raf = window.requestAnimationFrame(updateFade);
+    return () => window.cancelAnimationFrame(raf);
+  }, [props.mode]);
+
   return (
-    <nav className="mobile-mode-strip" aria-label="快速切換模式" data-testid="mobile-mode-strip">
+    <nav
+      ref={navRef}
+      className={"mobile-mode-strip" + (fadeLeft ? " has-fade-left" : "") + (fadeRight ? " has-fade-right" : "")}
+      data-fade-left={fadeLeft ? "true" : "false"}
+      data-fade-right={fadeRight ? "true" : "false"}
+      aria-label="快速切換模式"
+      data-testid="mobile-mode-strip"
+    >
       {MOBILE_MODES.map((m, idx) => {
         const on = props.mode === m.value;
         const prev = idx > 0 ? MOBILE_MODES[idx - 1] : null;
@@ -27,6 +76,9 @@ export function MobileModeStrip(props: {
           <Fragment key={m.value}>
             {showDivider ? <span className="mobile-mode-divider" aria-hidden="true" /> : null}
             <button
+              ref={(el) => {
+                btnRefs.current[m.value] = el;
+              }}
               type="button"
               data-testid={"mobile-mode-chip-" + m.value}
               aria-current={on ? "page" : undefined}
@@ -52,6 +104,7 @@ export function MobileTodayBar(props: {
   weakCount: number;
   reviewOn: boolean;
   onWeakReview: () => void;
+  onExitWeakReview?: () => void;
 }): JSX.Element {
   return (
     <div className="mobile-today-bar" data-testid="mobile-today-bar">
@@ -70,7 +123,16 @@ export function MobileTodayBar(props: {
           {props.streakDays > 0 ? "🔥 " + props.streakDays + "天" : "首日"}
         </span>
       </div>
-      {props.weakCount > 0 && !props.reviewOn ? (
+      {props.reviewOn ? (
+        <button
+          type="button"
+          className="mobile-today-cta is-review-active"
+          data-testid="mobile-review-badge"
+          onClick={props.onExitWeakReview}
+        >
+          弱點複習中 · 結束
+        </button>
+      ) : props.weakCount > 0 ? (
         <button
           type="button"
           className="mobile-today-cta"
@@ -93,7 +155,7 @@ export function MobileShell(props: {
   comboHud?: ReactNode;
   isFever?: boolean;
   stage: ReactNode;
-  footer: ReactNode;
+  footer?: ReactNode;
   sheets?: ReactNode;
 }): JSX.Element {
   const style: CSSProperties = {
@@ -119,7 +181,7 @@ export function MobileShell(props: {
           props.stage
         )}
       </main>
-      <footer className="mobile-footer">{props.footer}</footer>
+      {props.footer != null ? <footer className="mobile-footer">{props.footer}</footer> : null}
       {props.sheets}
     </div>
   );

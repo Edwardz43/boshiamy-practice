@@ -967,16 +967,6 @@ export default function HistoryMode(props: {
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );
-    const footer = (
-      <div className="os-actions">
-        <button type="button" className="os-action" onClick={() => fileRef.current?.click()} style={{ minHeight: 52 }}>
-          匯入備份
-        </button>
-        <button type="button" className="os-action is-primary" onClick={doExport} style={{ minHeight: 52 }}>
-          匯出備份
-        </button>
-      </div>
-    );
     return (
       <MobileShell
         theme={theme}
@@ -984,7 +974,7 @@ export default function HistoryMode(props: {
         modeStrip={props.mobileModeStrip}
         todayBar={props.mobileTodayBar}
         stage={body}
-        footer={footer}
+        footer={null}
         sheets={props.mobileSheets}
       />
     );

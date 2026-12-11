@@ -225,7 +225,9 @@ async function testArticleMode(name, ctxOpts) {
   } else {
     await p.keyboard.press("Alt+Digit4");
   }
-  await p.waitForSelector('[data-testid="article-passage"]', { timeout: 15000 });
+  await p.waitForSelector('[data-testid="article-src-wiki"]', { timeout: 15000 });
+  await p.click('[data-testid="article-src-wiki"]');
+  await p.waitForSelector(".article-title a", { timeout: 15000 });
   // Give non-blocking opencc-chars.json fetch a moment to settle
   await p.waitForTimeout(200);
 

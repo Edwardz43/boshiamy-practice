@@ -59,9 +59,11 @@ await p.keyboard.press("Alt+Digit3");
 await p.waitForSelector('[role=tab][aria-selected="true"]:has-text("限時")', { timeout: 10000 });
 await p.waitForTimeout(300);
 
-// 文章 — Wikipedia fetch must still work
+// 文章 — switch to Wikipedia tab so Wikipedia fetch is still verified against CSP
 await p.keyboard.press("Alt+Digit4");
-await p.waitForSelector('[data-testid="article-passage"]', { timeout: 30000 });
+await p.waitForSelector('[data-testid="article-src-wiki"]', { timeout: 15000 });
+await p.click('[data-testid="article-src-wiki"]');
+await p.waitForSelector(".article-title a", { timeout: 30000 });
 const title = (await p.locator(".article-title a").textContent())?.trim() || "";
 const href = await p.locator(".article-title a").getAttribute("href");
 assert.ok(title.length > 0, "article title missing (Wikipedia fetch may have failed)");

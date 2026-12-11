@@ -173,7 +173,9 @@ async function runScenario(name, ctxOpts, colorScheme) {
     } else {
       await p.keyboard.press("Alt+Digit4");
     }
-    await p.waitForSelector('[data-testid="article-passage"]');
+    await p.waitForSelector('[data-testid="article-src-wiki"]', { timeout: 15000 });
+    await p.click('[data-testid="article-src-wiki"]');
+    await p.waitForSelector(".article-title a", { timeout: 15000 });
 
     // Miss first char ("的"), test article-star-btn toggle (add then remove so star-all adds it)
     if (mobile) {

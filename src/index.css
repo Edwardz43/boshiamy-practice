@@ -852,6 +852,12 @@ button, input, textarea { font: inherit; }
   font-size: 12px;
   font-weight: 500;
 }
+.stage-meta.is-review {
+  border: 1px solid var(--brand-primary);
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
+  font-weight: 600;
+}
 
 .glyph-stage {
   position: relative;
@@ -1374,6 +1380,18 @@ html.mobile-practice #root {
 .mobile-mode-strip::-webkit-scrollbar {
   display: none;
 }
+.mobile-mode-strip[data-fade-left="true"]:not([data-fade-right="true"]) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 100%);
+}
+.mobile-mode-strip[data-fade-right="true"]:not([data-fade-left="true"]) {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+.mobile-mode-strip[data-fade-left="true"][data-fade-right="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
 .mobile-mode-chip {
   flex: 0 0 auto;
   min-height: 30px;
@@ -1470,6 +1488,11 @@ html.mobile-practice #root {
   cursor: pointer;
   touch-action: manipulation;
 }
+.mobile-today-cta.is-review-active {
+  border-color: var(--brand-primary);
+  background: var(--brand-primary);
+  color: var(--brand-primary-text);
+}
 
 .mobile-brand-row {
   display: flex;
@@ -1543,6 +1566,9 @@ html.mobile-practice #root {
   max-width: 420px;
   text-align: center;
   margin: 0 auto;
+}
+.mobile-q:not(.article-q) {
+  margin: auto;
 }
 
 .mobile-glyph {
@@ -1625,6 +1651,10 @@ html.mobile-practice #root {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-secondary);
+}
+.mobile-caption.is-review {
+  color: var(--text-accent);
+  font-weight: 600;
 }
 
 .choice-grid {
@@ -2271,6 +2301,7 @@ html.mobile-practice #root {
   justify-content: flex-start;
   align-items: stretch;
   padding-top: 8px;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
 }
 .mobile-stage .history-wrap { margin: 0; max-width: none; padding-bottom: 8px; }
 .history-seg {

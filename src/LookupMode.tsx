@@ -150,7 +150,7 @@ export default function LookupMode(props: {
       className="code-textarea"
       value={value}
       rows={isMobile ? 3 : 4}
-      placeholder="輸入或貼上中文字，例如：嘸蝦米　　　也可以輸入英文字碼反查，例如：ab"
+      placeholder={"輸入或貼上中文字，例如：嘸蝦米\n也可以輸入英文字碼反查，例如：ab"}
       aria-label="查碼輸入"
       autoCapitalize="none"
       autoCorrect="off"

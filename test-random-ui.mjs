@@ -130,13 +130,11 @@ async function checkNoOverflow(p, label) {
   await p.waitForTimeout(50);
   assert.equal(await p.evaluate(() => localStorage.getItem("boshiamy-draw-order-v1")), "random");
 
-  // Article offline shuffle bag: 12 draws without duplicate + persisted in localStorage
-  expectAbort = true;
+  // Article offline shuffle bag: default opens offline directly, 12 draws without duplicate + persisted in localStorage
   await p.keyboard.press("Alt+Digit4");
-  await p.waitForSelector('[data-testid="article-fallback-offline"]');
-  expectAbort = false;
-  await p.click('[data-testid="article-fallback-offline"]');
   await p.waitForSelector('[data-testid="article-passage"]');
+  const defaultArtTitle = (await p.locator(".article-title").textContent())?.trim() || "";
+  assert.ok(defaultArtTitle.includes("離線精選"), "article mode should default to offline selection: " + defaultArtTitle);
 
   const titles = [];
   titles.push((await p.locator(".article-title").textContent())?.trim());

@@ -1976,7 +1976,9 @@ export default function App(): JSX.Element {
     } else if (mode === "roots" && rootQ && rootDir === "forward") {
       stageInner = (
         <div className="mobile-q">
-          <p className="mobile-caption">{rootQ.cat}</p>
+          <p className={"mobile-caption" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
+            {review ? `複習弱點（剩 ${rootPool.length} 個字根）· ${rootQ.cat}` : rootQ.cat}
+          </p>
           <div key={verdict === "idle" ? "idle" : "v-" + animTick} className={glyphAnimCls()}>
             {rootQ.glyph}
           </div>
@@ -2006,7 +2008,9 @@ export default function App(): JSX.Element {
     } else if (mode === "roots" && rootQ && rootDir === "reverse") {
       stageInner = (
         <div className="mobile-q">
-          <p className="mobile-caption">這個鍵的字根是哪一個？</p>
+          <p className={"mobile-caption" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
+            {review ? `複習弱點（剩 ${rootPool.length} 個字根）· 看按鍵認字根` : "這個鍵的字根是哪一個？"}
+          </p>
           <div
             key={verdict === "idle" ? "idle" : "v-" + animTick}
             className={glyphAnimCls()}
@@ -2056,7 +2060,7 @@ export default function App(): JSX.Element {
     } else if (mode === "chars" && charQ) {
       stageInner = (
         <div className="mobile-q">
-          <p className="mobile-caption">
+          <p className={"mobile-caption" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
             {review
               ? `複習弱點（全部範圍・剩 ${pool.length} 字）· 教育部字頻第 ${charQ.r} 字`
               : `教育部字頻第 ${charQ.r} 字`}
@@ -2130,7 +2134,7 @@ export default function App(): JSX.Element {
       const fc0 = fullCodesOf(charQ)[0];
       stageInner = (
         <div className="mobile-q" data-testid="short-stage">
-          <p className="mobile-caption">
+          <p className={"mobile-caption" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
             {review
               ? `複習弱點（全部簡碼・剩 ${shortPool.length} 字）· 教育部字頻第 ${charQ.r} 字`
               : `${shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 ${charQ.r} 字`}
@@ -2599,6 +2603,7 @@ export default function App(): JSX.Element {
         weakCount={totalWeakCount}
         reviewOn={review}
         onWeakReview={startWeakReview}
+        onExitWeakReview={() => setReview(false)}
       />
     );
 
@@ -3054,7 +3059,9 @@ export default function App(): JSX.Element {
             {rootQ ? (
               rootDir === "forward" ? (
                 <div className="stage-center">
-                  <div className="stage-meta">{rootQ.cat}</div>
+                  <div className={"stage-meta" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
+                    {review ? `複習弱點（剩 ${rootPool.length} 個字根）· ${rootQ.cat}` : rootQ.cat}
+                  </div>
                   <div
                     key={verdict === "idle" ? "idle" : "v-" + animTick}
                     className={"glyph-stage" + (verdict === "ok" ? " is-ok" : verdict === "bad" ? " is-bad" : "")}
@@ -3117,7 +3124,9 @@ export default function App(): JSX.Element {
                 </div>
               ) : (
                 <div className="stage-center">
-                  <div className="stage-meta">看按鍵認字根</div>
+                  <div className={"stage-meta" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
+                    {review ? `複習弱點（剩 ${rootPool.length} 個字根）· 看按鍵認字根` : "看按鍵認字根"}
+                  </div>
                   <div
                     key={verdict === "idle" ? "idle" : "v-" + animTick}
                     className={"glyph-stage is-reverse" + (verdict === "ok" ? " is-ok" : verdict === "bad" ? " is-bad" : "")}
@@ -3182,7 +3191,7 @@ export default function App(): JSX.Element {
           <section className="stage-card">
             {charQ ? (
               <div className="stage-center">
-                <div className="stage-meta">
+                <div className={"stage-meta" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
                   {review
                     ? `複習弱點（全部範圍・剩 ${pool.length} 字）· 教育部字頻第 ${charQ.r} 字`
                     : `教育部字頻第 ${charQ.r} 字`}
@@ -3280,7 +3289,7 @@ export default function App(): JSX.Element {
               const fc0 = fullCodesOf(charQ)[0];
               return (
                 <div className="stage-center">
-                  <div className="stage-meta">
+                  <div className={"stage-meta" + (review ? " is-review" : "")} data-review={review ? "true" : undefined}>
                     {review
                       ? `複習弱點（全部簡碼・剩 ${shortPool.length} 字）· 教育部字頻第 ${charQ.r} 字`
                       : `${shortTierTitle(shortTier, shortPool.length)} · 教育部字頻第 ${charQ.r} 字`}

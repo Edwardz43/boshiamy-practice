@@ -52,12 +52,16 @@ async function curArticleChar(p) {
 async function runScenario(name, ctxOpts, colorScheme) {
   const mobile = !!ctxOpts.isMobile;
 
-  // 1) F1: Wiki blocked -> fallback to offline -> switch offline article -> custom paste full flow
+  // 1) F1: Default offline immediate open (0 wiki requests) -> click wiki (blocked) -> fallback to offline -> switch offline article -> custom paste full flow
   {
     const ctx = await browser.newContext({ ...ctxOpts, locale: "zh-TW", colorScheme });
     await addCspListener(ctx);
-    await ctx.route("https://zh.wikipedia.org/**", (route) => route.abort());
-    let expectAbort = true;
+    let wikiHits = 0;
+    await ctx.route("https://zh.wikipedia.org/**", (route) => {
+      wikiHits += 1;
+      return route.abort();
+    });
+    let expectAbort = false;
     const p = await ctx.newPage();
     hook(p, () => expectAbort);
     await p.goto(BASE, { waitUntil: "networkidle" });
@@ -68,6 +72,13 @@ async function runScenario(name, ctxOpts, colorScheme) {
       await p.keyboard.press("Alt+Digit4");
     }
 
+    await p.waitForSelector('[data-testid="article-passage"]');
+    const defaultTitle = await p.locator(".article-title").textContent();
+    assert.ok(defaultTitle && defaultTitle.includes("離線精選"), name + ": default should open offline title");
+    assert.equal(wikiHits, 0, name + ": default article mode must not fetch Wikipedia");
+
+    expectAbort = true;
+    await p.click('[data-testid="article-src-wiki"]');
     await p.waitForSelector('[data-testid="article-fallback-offline"]');
     expectAbort = false;
     if (mobile) await checkNoOverflow(p, name + " wiki error");
