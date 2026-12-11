@@ -2103,15 +2103,21 @@ html.mobile-practice #root {
   max-width: 640px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
-  padding: 14px 16px;
+  padding: 20px 24px;
   font-size: 20px;
-  line-height: 1.9;
+  line-height: 2.05;
+  letter-spacing: 0.07em;
   text-align: left;
   overflow-wrap: anywhere;
   overflow-y: auto;
-  max-height: 40vh;
+  max-height: min(34vh, 270px);
 }
 .article-passage span { padding: 0 1px; }
+.article-passage span.article-cur-char {
+  margin: 0 2px;
+  padding: 1px 3px;
+  border-radius: 5px;
+}
 .article-flash { animation: flashOk 0.5s ease; border-radius: 4px; }
 .article-title { margin: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .article-title a { text-decoration: underline; }
@@ -2212,7 +2218,12 @@ html.mobile-practice #root {
   padding: 7px 11px;
   box-shadow: var(--shadow-sm);
 }
-.mobile-shell .article-passage { font-size: 18px; line-height: 1.75; max-height: 32dvh; padding: 8px 10px; }
+.mobile-shell .article-passage { font-size: 18px; line-height: 1.75; letter-spacing: 0; max-height: 32dvh; padding: 8px 10px; }
+.mobile-shell .article-passage span.article-cur-char {
+  margin: 0 1px;
+  padding: 0 2px;
+  border-radius: 4px;
+}
 .mobile-shell .article-q.is-bad .article-passage { max-height: min(18dvh, 108px); }
 .mobile-shell .article-cur-row .mobile-typed { width: auto; flex: 1 1 auto; }
 @media (max-height: 620px) {
@@ -3734,6 +3745,85 @@ html.mobile-practice #root {
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
+}
+
+/* U2 文章練習桌機排版 */
+.stage-card.article-desktop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 28px;
+}
+.article-desktop-head {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.article-desktop-toolbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.article-desktop-context {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.article-desktop-context .article-offline-select {
+  flex: 0 1 340px;
+  width: 100%;
+  max-width: 340px;
+}
+.article-desktop-card .article-custom-panel {
+  max-width: 640px;
+}
+.article-reading-wrap {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.article-desktop-card .article-progress-track {
+  height: 4px;
+  border: 0;
+  background: var(--bg-subtle);
+}
+.article-answer-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 4px;
+}
+.article-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.article-feedback-slot {
+  width: 100%;
+  max-width: 560px;
+  text-align: center;
+}
+.article-desktop-footer {
+  width: 100%;
+  max-width: 640px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  margin: 0;
+  text-align: center;
 }
 
 /* F2 字根分類專攻 */

@@ -617,7 +617,6 @@ export default function ArticleMode(props: {
             style = {
               background: bad ? theme.fill.dangerSoft : theme.fill.primarySoft,
               outline: "2px solid " + (bad ? theme.text.danger : theme.brand.primary),
-              borderRadius: 4,
             };
           else if (m === "ok")
             style = {
@@ -632,11 +631,12 @@ export default function ArticleMode(props: {
               borderRadius: 3,
               textDecoration: "underline wavy",
             };
+          const cls = [isCur ? "article-cur-char" : "", flash === i ? "article-flash" : ""].filter(Boolean).join(" ") || undefined;
           return (
             <span
               key={i}
               ref={isCur ? curRef : undefined}
-              className={flash === i ? "article-flash" : undefined}
+              className={cls}
               style={style}
             >
               {s.c}
@@ -736,11 +736,11 @@ export default function ArticleMode(props: {
         <p className="mobile-msg" style={{ color: theme.text.accent, fontWeight: theme.weight.semibold, margin: 0 }}>
           第一碼是 {hintOf(cur.k)}
         </p>
-      ) : (
+      ) : isMobile ? (
         <p className="mobile-caption" style={{ margin: 0 }}>
           打目前框起來的字，答對自動跳下一字；灰色的標點、外文和數字會自動略過。
         </p>
-      )
+      ) : null
     ) : null;
 
   const progress =
@@ -1027,11 +1027,19 @@ export default function ArticleMode(props: {
     );
   }
 
-  const btn = (label: string, kbd: string | null, onClick: () => void, primary?: boolean, disabled?: boolean): JSX.Element => (
+  const btn = (
+    label: string,
+    kbd: string | null,
+    onClick: () => void,
+    primary?: boolean,
+    disabled?: boolean,
+    testId?: string,
+  ): JSX.Element => (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      data-testid={testId}
       className={"ui-btn" + (primary ? " ui-btn-primary" : "")}
     >
       <span>{label}</span>
@@ -1042,26 +1050,54 @@ export default function ArticleMode(props: {
   return (
     <section
       data-testid="article-desktop"
-      className="stage-card"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        alignItems: "center",
-      }}
+      className="stage-card article-desktop-card"
     >
-      <div className="stage-meta">{progress}</div>
-      {sourceBar}
+      <div className="article-desktop-head">
+        <div className="article-desktop-toolbar">
+          {sourceBar}
+          <div className="stage-meta">{progress}</div>
+        </div>
+        {!isCustomEditorOpen && (status === "ready" || status === "done") ? (
+          <div className="article-desktop-context">
+            {source === "offline" ? (
+              <>
+                <select
+                  data-testid="article-offline-select"
+                  aria-label="選擇離線短文"
+                  className="article-offline-select"
+                  value={offlineId}
+                  onChange={(e) => handleOfflineSelect(e.target.value)}
+                >
+                  {OFFLINE_ARTICLES.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      [{a.category}] {a.title}
+                    </option>
+                  ))}
+                </select>
+                {art ? (
+                  <p className="article-title visually-hidden">
+                    離線精選 · {offlineArt.category}：{art.title}
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              titleRow
+            )}
+          </div>
+        ) : null}
+      </div>
       {customPanel}
-      {offlineBar}
-      {progressBar}
       {loadingEl}
       {errorEl}
-      {!isCustomEditorOpen && (status === "ready" || status === "done") ? titleRow : null}
-      {!isCustomEditorOpen && status === "ready" ? passage : null}
+      {!isCustomEditorOpen && status === "ready" ? (
+        <div className="article-reading-wrap">
+          {progressBar}
+          {passage}
+        </div>
+      ) : null}
       {!isCustomEditorOpen && status === "ready" && cur ? (
         <>
-          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", justifyContent: "center" }}>
+          <div className="article-answer-row">
             <div
               className={"glyph-stage" + (bad ? " is-bad" : "")}
               style={{ minWidth: 88, height: 88, fontSize: 48 }}
@@ -1088,7 +1124,7 @@ export default function ArticleMode(props: {
               style={{ width: 200, maxWidth: 200 }}
             />
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+          <div className="article-actions-row">
             {btn(bad ? "下一字" : "送出", "Enter", submit, true, !bad && typed.trim() === "")}
             {btn("提示", "/", () => setHintOn(true), false, bad)}
             {btn("跳過此字", "Esc", skip)}
@@ -1102,15 +1138,15 @@ export default function ArticleMode(props: {
                 <span>重新貼上文字</span>
               </button>
             ) : (
-              btn("換一篇", "⌥N", reloadCurrentSource)
+              btn("換一篇", "⌥N", reloadCurrentSource, false, false, source === "offline" ? "article-offline-next" : undefined)
             )}
           </div>
-          <div style={{ textAlign: "center", maxWidth: 560 }}>{curMsg}</div>
+          {curMsg ? <div className="article-feedback-slot">{curMsg}</div> : null}
         </>
       ) : null}
       {result}
       {!isCustomEditorOpen && status === "done" ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+        <div className="article-actions-row">
           {source === "custom" ? (
             <>
               <button
@@ -1125,20 +1161,17 @@ export default function ArticleMode(props: {
             </>
           ) : (
             <>
-              {btn("再一篇", "Enter", reloadCurrentSource, true)}
+              {btn("再一篇", "Enter", reloadCurrentSource, true, false, source === "offline" ? "article-offline-next" : undefined)}
               {btn("重打這篇", "R", retype)}
             </>
           )}
         </div>
       ) : null}
       {!isCustomEditorOpen && status === "error" ? btn("重試", "Enter", reloadCurrentSource, true) : null}
-      <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: 0, textAlign: "center" }}>
-        {source === "wiki"
-          ? "文章取自中文維基百科隨機條目的開頭（台灣正體），內容依 CC BY-SA 授權。"
-          : source === "offline"
-            ? "內建 12 篇台灣正體短文，完全離線秒開。"
-            : "貼上自己的文字（上限 600 字），僅在本機瀏覽器處理，不上傳任何資料。"}
-        {isCustomEditorOpen ? "" : "快捷鍵：空白鍵／Enter 送出，/ 提示，Esc 跳過此字，⌥N 換一篇。"}
+      <p className="article-desktop-footer" style={{ ...theme.font.caption, color: theme.text.tertiary }}>
+        {isCustomEditorOpen
+          ? "貼上自己的文字（上限 600 字），僅在本機瀏覽器處理，不上傳任何資料。"
+          : "空白鍵 / Enter 送出 · / 提示 · Esc 跳過 · ⌥N 換一篇"}
       </p>
     </section>
   );
