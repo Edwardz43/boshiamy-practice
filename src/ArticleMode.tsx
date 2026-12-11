@@ -1047,132 +1047,148 @@ export default function ArticleMode(props: {
     </button>
   );
 
+  const desktopToolbar = (
+    <div className="article-desktop-toolbar">
+      {sourceBar}
+      {!isCustomEditorOpen && (status === "ready" || status === "done") ? (
+        source === "offline" ? (
+          <>
+            <select
+              data-testid="article-offline-select"
+              aria-label="選擇離線短文"
+              className="article-offline-select"
+              value={offlineId}
+              onChange={(e) => handleOfflineSelect(e.target.value)}
+            >
+              {OFFLINE_ARTICLES.map((a) => (
+                <option key={a.id} value={a.id}>
+                  [{a.category}] {a.title}
+                </option>
+              ))}
+            </select>
+            {art ? (
+              <p className="article-title visually-hidden">
+                離線精選 · {offlineArt.category}：{art.title}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          titleRow
+        )
+      ) : null}
+      <div className="stage-meta article-toolbar-progress">{progress}</div>
+    </div>
+  );
+
+  const isDesktopReady = !isCustomEditorOpen && status === "ready" && cur != null;
+
   return (
     <section
       data-testid="article-desktop"
       className="stage-card article-desktop-card"
     >
-      <div className="article-desktop-head">
-        <div className="article-desktop-toolbar">
-          {sourceBar}
-          <div className="stage-meta">{progress}</div>
-        </div>
-        {!isCustomEditorOpen && (status === "ready" || status === "done") ? (
-          <div className="article-desktop-context">
-            {source === "offline" ? (
-              <>
-                <select
-                  data-testid="article-offline-select"
-                  aria-label="選擇離線短文"
-                  className="article-offline-select"
-                  value={offlineId}
-                  onChange={(e) => handleOfflineSelect(e.target.value)}
-                >
-                  {OFFLINE_ARTICLES.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      [{a.category}] {a.title}
-                    </option>
-                  ))}
-                </select>
-                {art ? (
-                  <p className="article-title visually-hidden">
-                    離線精選 · {offlineArt.category}：{art.title}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              titleRow
-            )}
-          </div>
-        ) : null}
-      </div>
-      {customPanel}
-      {loadingEl}
-      {errorEl}
-      {!isCustomEditorOpen && status === "ready" ? (
-        <div className="article-reading-wrap">
-          {progressBar}
-          {passage}
-        </div>
-      ) : null}
-      {!isCustomEditorOpen && status === "ready" && cur ? (
+      {desktopToolbar}
+      {isDesktopReady ? (
         <>
-          <div className="article-answer-row">
-            <div
-              className={"glyph-stage" + (bad ? " is-bad" : "")}
-              style={{ minWidth: 88, height: 88, fontSize: 48 }}
-            >
-              {cur.c}
+          {progressBar}
+          <div className="article-desktop-split">
+            <div className="article-col-reading">
+              {passage}
+              <p className="article-desktop-footer" style={{ ...theme.font.caption, color: theme.text.tertiary }}>
+                空白鍵 / Enter 送出 · / 提示 · Esc 跳過 · ⌥N 換一篇
+              </p>
             </div>
-            <input
-              ref={inputRef}
-              value={typed}
-              onChange={(e) => {
-                if (bad) return;
-                startClock();
-                setTyped(e.target.value.replace(/[^a-zA-Z]/g, "").toLowerCase().slice(0, 6));
-              }}
-              aria-label="文章練習字碼"
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
-              lang="en"
-              maxLength={6}
-              readOnly={bad}
-              className={"code-input" + (bad ? " is-bad" : "")}
-              style={{ width: 200, maxWidth: 200 }}
-            />
+            <div className="article-col-answer">
+              <div className="article-answer-row">
+                <div
+                  className={"glyph-stage" + (bad ? " is-bad" : "")}
+                  style={{ minWidth: 88, height: 88, fontSize: 48 }}
+                >
+                  {cur.c}
+                </div>
+                <input
+                  ref={inputRef}
+                  value={typed}
+                  onChange={(e) => {
+                    if (bad) return;
+                    startClock();
+                    setTyped(e.target.value.replace(/[^a-zA-Z]/g, "").toLowerCase().slice(0, 6));
+                  }}
+                  aria-label="文章練習字碼"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  lang="en"
+                  maxLength={6}
+                  readOnly={bad}
+                  className={"code-input" + (bad ? " is-bad" : "")}
+                  style={{ width: 200, maxWidth: 200 }}
+                />
+              </div>
+              <div className="article-actions-row">
+                {btn(bad ? "下一字" : "送出", "Enter", submit, true, !bad && typed.trim() === "")}
+                {btn("提示", "/", () => setHintOn(true), false, bad)}
+                {btn("跳過此字", "Esc", skip)}
+                {source === "custom" ? (
+                  <button
+                    type="button"
+                    className="ui-btn"
+                    data-testid="article-custom-edit"
+                    onClick={() => setCustomEditing(true)}
+                  >
+                    <span>重新貼上文字</span>
+                  </button>
+                ) : (
+                  btn("換一篇", "⌥N", reloadCurrentSource, false, false, source === "offline" ? "article-offline-next" : undefined)
+                )}
+              </div>
+              {curMsg ? (
+                <div className={"article-feedback-slot" + (bad ? " is-bad" : " is-hint")}>{curMsg}</div>
+              ) : (
+                <p className="article-idle-tip" style={{ ...theme.font.caption, color: theme.text.tertiary }}>
+                  輸入目前高亮字的字碼，空白鍵或 Enter 送出。
+                </p>
+              )}
+            </div>
           </div>
-          <div className="article-actions-row">
-            {btn(bad ? "下一字" : "送出", "Enter", submit, true, !bad && typed.trim() === "")}
-            {btn("提示", "/", () => setHintOn(true), false, bad)}
-            {btn("跳過此字", "Esc", skip)}
-            {source === "custom" ? (
-              <button
-                type="button"
-                className="ui-btn"
-                data-testid="article-custom-edit"
-                onClick={() => setCustomEditing(true)}
-              >
-                <span>重新貼上文字</span>
-              </button>
-            ) : (
-              btn("換一篇", "⌥N", reloadCurrentSource, false, false, source === "offline" ? "article-offline-next" : undefined)
-            )}
-          </div>
-          {curMsg ? <div className="article-feedback-slot">{curMsg}</div> : null}
         </>
-      ) : null}
-      {result}
-      {!isCustomEditorOpen && status === "done" ? (
-        <div className="article-actions-row">
-          {source === "custom" ? (
-            <>
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                data-testid="article-custom-edit"
-                onClick={() => setCustomEditing(true)}
-              >
-                <span>重新貼上文字</span>
-              </button>
-              {btn("重打這篇", "R", retype)}
-            </>
-          ) : (
-            <>
-              {btn("再一篇", "Enter", reloadCurrentSource, true, false, source === "offline" ? "article-offline-next" : undefined)}
-              {btn("重打這篇", "R", retype)}
-            </>
-          )}
+      ) : (
+        <div className="article-desktop-center">
+          {customPanel}
+          {loadingEl}
+          {errorEl}
+          {result}
+          {!isCustomEditorOpen && status === "done" ? (
+            <div className="article-actions-row">
+              {source === "custom" ? (
+                <>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-primary"
+                    data-testid="article-custom-edit"
+                    onClick={() => setCustomEditing(true)}
+                  >
+                    <span>重新貼上文字</span>
+                  </button>
+                  {btn("重打這篇", "R", retype)}
+                </>
+              ) : (
+                <>
+                  {btn("再一篇", "Enter", reloadCurrentSource, true, false, source === "offline" ? "article-offline-next" : undefined)}
+                  {btn("重打這篇", "R", retype)}
+                </>
+              )}
+            </div>
+          ) : null}
+          {!isCustomEditorOpen && status === "error" ? btn("重試", "Enter", reloadCurrentSource, true) : null}
+          <p className="article-desktop-footer" style={{ ...theme.font.caption, color: theme.text.tertiary }}>
+            {isCustomEditorOpen
+              ? "貼上自己的文字（上限 600 字），僅在本機瀏覽器處理，不上傳任何資料。"
+              : "空白鍵 / Enter 送出 · / 提示 · Esc 跳過 · ⌥N 換一篇"}
+          </p>
         </div>
-      ) : null}
-      {!isCustomEditorOpen && status === "error" ? btn("重試", "Enter", reloadCurrentSource, true) : null}
-      <p className="article-desktop-footer" style={{ ...theme.font.caption, color: theme.text.tertiary }}>
-        {isCustomEditorOpen
-          ? "貼上自己的文字（上限 600 字），僅在本機瀏覽器處理，不上傳任何資料。"
-          : "空白鍵 / Enter 送出 · / 提示 · Esc 跳過 · ⌥N 換一篇"}
-      </p>
+      )}
     </section>
   );
 }

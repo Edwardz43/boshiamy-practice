@@ -3747,56 +3747,63 @@ html.mobile-practice #root {
   gap: 8px;
 }
 
-/* U2 文章練習桌機排版 */
+/* U2 文章練習桌機雙欄排版 */
 .stage-card.article-desktop-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 20px;
-  padding: 24px 28px;
-}
-.article-desktop-head {
-  width: 100%;
-  max-width: 640px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: stretch;
+  gap: 14px;
+  padding: 20px 24px;
 }
 .article-desktop-toolbar {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.article-desktop-context {
-  width: 100%;
-  display: flex;
-  align-items: center;
   justify-content: flex-start;
-  min-width: 0;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding-right: 176px;
 }
-.article-desktop-context .article-offline-select {
-  flex: 0 1 340px;
-  width: 100%;
-  max-width: 340px;
+.article-desktop-toolbar .article-offline-select {
+  flex: 0 1 260px;
+  width: auto;
+  max-width: 280px;
 }
-.article-desktop-card .article-custom-panel {
-  max-width: 640px;
-}
-.article-reading-wrap {
-  width: 100%;
-  max-width: 640px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.article-toolbar-progress {
+  margin-left: auto;
 }
 .article-desktop-card .article-progress-track {
+  max-width: none;
   height: 4px;
   border: 0;
   background: var(--bg-subtle);
+}
+.article-desktop-split {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(380px, 0.88fr);
+  gap: 24px;
+  align-items: start;
+}
+.article-col-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.article-col-reading .article-passage {
+  max-width: none;
+  max-height: min(52vh, 420px);
+}
+.article-col-answer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 24px;
 }
 .article-answer-row {
   display: flex;
@@ -3804,26 +3811,72 @@ html.mobile-practice #root {
   justify-content: center;
   flex-wrap: wrap;
   gap: 16px;
-  margin-top: 4px;
+  width: 100%;
 }
 .article-actions-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   justify-content: center;
+  width: 100%;
 }
 .article-feedback-slot {
   width: 100%;
-  max-width: 560px;
   text-align: center;
+  border-radius: var(--radius-control);
+  padding: 12px 14px;
+}
+.article-feedback-slot.is-bad {
+  border: 1px solid color-mix(in srgb, var(--text-danger) 30%, var(--border-subtle));
+  background: var(--bg-base);
+}
+.article-feedback-slot.is-hint {
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 30%, var(--border-subtle));
+  background: var(--fill-primary-soft);
+}
+.article-idle-tip {
+  margin: 4px 0 0;
+  text-align: center;
+}
+.article-desktop-center {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.article-desktop-card .article-custom-panel {
+  max-width: 640px;
 }
 .article-desktop-footer {
   width: 100%;
-  max-width: 640px;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
   margin: 0;
+  text-align: left;
+}
+.article-desktop-center .article-desktop-footer {
   text-align: center;
+}
+@media (max-width: 960px) {
+  .article-desktop-toolbar {
+    padding-right: 0;
+  }
+  .article-desktop-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .article-col-answer {
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+    padding-left: 0;
+    padding-top: 16px;
+  }
+  .article-desktop-footer {
+    text-align: center;
+  }
 }
 
 /* F2 字根分類專攻 */

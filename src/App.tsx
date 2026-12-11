@@ -2508,7 +2508,7 @@ export default function App(): JSX.Element {
             清除紀錄
           </button>
         </div>
-        {mode === "lookup" || mode === "history" ? null : (
+        {mode === "lookup" || mode === "history" || mode === "article" ? null : (
         <div className="settings-block">
           <p className="settings-label">這輪最常錯的</p>
           {mode === "roots" ? (
@@ -3048,7 +3048,7 @@ export default function App(): JSX.Element {
           </section>
         ) : null}
 
-        <div className={"desktop-workspace" + (mode === "lookup" || mode === "history" ? " is-single" : "")}>
+        <div className={"desktop-workspace" + (mode === "lookup" || mode === "history" || mode === "article" ? " is-single" : "")}>
           <div
             className={"desktop-main-col" + (isFever ? " is-fever-stage" : "")}
             data-fever={isFever ? "true" : undefined}
@@ -3610,7 +3610,7 @@ export default function App(): JSX.Element {
         ) : null}
 
           </div>
-        {mode === "lookup" || mode === "history" ? null : (
+        {mode === "lookup" || mode === "history" || mode === "article" ? null : (
           <aside className="desktop-side-col" data-testid="desktop-sidebar">
             <section className={"stage-card side-card today-card" + (todayInfo.done ? " is-done" : "")} data-testid="today-card">
               <div className="today-card-top">
