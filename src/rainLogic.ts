@@ -1,4 +1,4 @@
-// Pure logic engine for F11 「落字雨」(arcade falling-character defense typing, no React).
+// Pure logic engine for F8 「落字雨」(arcade falling-character defense typing, no React).
 
 export const RAIN_DIFF_KEY = "boshiamy-rain-diff-v1";
 export const RAIN_LANES = 5;
