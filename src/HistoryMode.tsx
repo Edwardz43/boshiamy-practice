@@ -61,6 +61,7 @@ const FILTERS: { v: Filter; label: string }[] = [
   { v: "timed", label: "限時" },
   { v: "article", label: "文章" },
   { v: "puzzle", label: "猜字" },
+  { v: "rain", label: "落字雨" },
 ];
 
 export default function HistoryMode(props: {
@@ -372,7 +373,7 @@ export default function HistoryMode(props: {
   const bestCombo = props.bestCombo ?? 0;
 
   const bestsStrip =
-    bestTimedList.length > 0 || props.bests?.articleBestCpm || bestCombo > 0 ? (
+    bestTimedList.length > 0 || props.bests?.articleBestCpm || props.bests?.rainBest || bestCombo > 0 ? (
       <div className="history-bests-strip" data-testid="history-bests">
         <span className="history-bests-label">🏆 個人最佳</span>
         {bestTimedList.map((rec) => (
@@ -383,6 +384,11 @@ export default function HistoryMode(props: {
         {props.bests?.articleBestCpm ? (
           <span className="history-best-pill">
             文章最快：{props.bests.articleBestCpm.cpm} 字/分（{props.bests.articleBestCpm.accuracy}%）
+          </span>
+        ) : null}
+        {props.bests?.rainBest ? (
+          <span className="history-best-pill" data-testid="history-best-rain">
+            落字雨最高：{props.bests.rainBest.score} 分（第 {props.bests.rainBest.wave} 波）
           </span>
         ) : null}
         <span className="history-best-pill" data-testid="history-best-combo">

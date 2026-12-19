@@ -64,8 +64,8 @@ export function getOrCreateDeviceId(
   return id;
 }
 
-export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle";
-export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle"];
+export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle" | "rain";
+export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle", "rain"];
 export const MODE_LABEL: Record<DrillMode, string> = {
   roots: "字根",
   chars: "常用字",
@@ -74,6 +74,7 @@ export const MODE_LABEL: Record<DrillMode, string> = {
   timed: "限時",
   article: "文章",
   puzzle: "猜字",
+  rain: "落字雨",
 };
 
 export type ModeStats = {
@@ -91,6 +92,7 @@ export type DayRecord = {
   timed?: ModeStats;
   article?: ModeStats;
   puzzle?: ModeStats;
+  rain?: ModeStats;
 };
 
 export type HistoryStore = {
@@ -129,10 +131,18 @@ export type ArticleBest = {
   date: string;
 };
 
+export type RainBest = {
+  score: number;
+  wave: number;
+  hits: number;
+  date: string;
+};
+
 export type PersonalBests = {
   timedBestByDiff: Record<string, TimedRecord>;
   timedRecent: TimedRecord[];
   articleBestCpm?: ArticleBest;
+  rainBest?: RainBest;
 };
 
 const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
@@ -728,7 +738,8 @@ export function makeBackup(input: {
     if (
       Object.keys(cleanBests.timedBestByDiff).length > 0 ||
       cleanBests.timedRecent.length > 0 ||
-      cleanBests.articleBestCpm != null
+      cleanBests.articleBestCpm != null ||
+      cleanBests.rainBest != null
     ) {
       out.bests = cleanBests;
     }
@@ -993,6 +1004,23 @@ function sanitizeArticleBest(raw: unknown): ArticleBest | undefined {
   return { cpm, accuracy, date: r.date };
 }
 
+function sanitizeRainBest(raw: unknown): RainBest | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Partial<RainBest>;
+  if (typeof r.date !== "string" || !isDateKey(r.date)) return undefined;
+  const score = clampInt(r.score);
+  if (score <= 0) return undefined;
+  const wave = Math.max(1, clampInt(r.wave, 1));
+  const hits = clampInt(r.hits);
+  return { score, wave, hits, date: r.date };
+}
+
+function isBetterRain(a: RainBest, b: RainBest): boolean {
+  if (a.score !== b.score) return a.score > b.score;
+  if (a.wave !== b.wave) return a.wave > b.wave;
+  return a.hits > b.hits;
+}
+
 function isBetterTimed(a: TimedRecord, b: TimedRecord): boolean {
   if (a.score !== b.score) return a.score > b.score;
   const accA = a.tried > 0 ? a.score / a.tried : 0;
@@ -1020,6 +1048,8 @@ export function sanitizeBests(raw: unknown): PersonalBests {
   }
   const art = sanitizeArticleBest(r.articleBestCpm);
   if (art) out.articleBestCpm = art;
+  const rain = sanitizeRainBest(r.rainBest);
+  if (rain) out.rainBest = rain;
   return out;
 }
 
@@ -1046,9 +1076,14 @@ export function mergeBests(a: PersonalBests, b: PersonalBests): PersonalBests {
   if (cleanB.articleBestCpm && (!articleBestCpm || cleanB.articleBestCpm.cpm > articleBestCpm.cpm)) {
     articleBestCpm = cleanB.articleBestCpm;
   }
-  return articleBestCpm
-    ? { timedBestByDiff, timedRecent, articleBestCpm }
-    : { timedBestByDiff, timedRecent };
+  let rainBest = cleanA.rainBest;
+  if (cleanB.rainBest && (!rainBest || isBetterRain(cleanB.rainBest, rainBest))) {
+    rainBest = cleanB.rainBest;
+  }
+  const next: PersonalBests = { timedBestByDiff, timedRecent };
+  if (articleBestCpm) next.articleBestCpm = articleBestCpm;
+  if (rainBest) next.rainBest = rainBest;
+  return next;
 }
 
 export function recordTimedRun(
@@ -1072,9 +1107,9 @@ export function recordTimedRun(
   const nextRecent = VALID_DIFFS.has(key)
     ? [rec, ...clean.timedRecent].slice(0, MAX_TIMED_RECENT)
     : clean.timedRecent;
-  const next: PersonalBests = clean.articleBestCpm
-    ? { timedBestByDiff: nextByDiff, timedRecent: nextRecent, articleBestCpm: clean.articleBestCpm }
-    : { timedBestByDiff: nextByDiff, timedRecent: nextRecent };
+  const next: PersonalBests = { timedBestByDiff: nextByDiff, timedRecent: nextRecent };
+  if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
+  if (clean.rainBest) next.rainBest = clean.rainBest;
   return { bests: next, isNewBest, prevBest };
 }
 
@@ -1095,6 +1130,30 @@ export function recordArticleRun(
     timedRecent: clean.timedRecent,
     articleBestCpm: { cpm, accuracy, date },
   };
+  if (clean.rainBest) next.rainBest = clean.rainBest;
+  return { bests: next, isNewBest: true, prevBest };
+}
+
+export function recordRainRun(
+  bests: PersonalBests,
+  run: { score: number; wave: number; hits: number; date?: string },
+): { bests: PersonalBests; isNewBest: boolean; prevBest: RainBest | null } {
+  const clean = sanitizeBests(bests);
+  const prevBest = clean.rainBest ?? null;
+  const score = clampInt(run.score);
+  const wave = Math.max(1, clampInt(run.wave, 1));
+  const hits = clampInt(run.hits);
+  const date = run.date && isDateKey(run.date) ? run.date : localDate();
+  if (score <= 0) return { bests: clean, isNewBest: false, prevBest };
+  const rec: RainBest = { score, wave, hits, date };
+  const isNewBest = !prevBest || isBetterRain(rec, prevBest);
+  if (!isNewBest) return { bests: clean, isNewBest: false, prevBest };
+  const next: PersonalBests = {
+    timedBestByDiff: clean.timedBestByDiff,
+    timedRecent: clean.timedRecent,
+    rainBest: rec,
+  };
+  if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   return { bests: next, isNewBest: true, prevBest };
 }
 

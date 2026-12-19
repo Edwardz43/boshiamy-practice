@@ -1,14 +1,17 @@
 import { useState, type JSX, type ReactNode } from "react";
 import type { GrokTheme } from "./theme";
+import type { RainBest } from "./historyLogic";
 import { FUN_GAME_KEY, type PuzzleCharSource } from "./puzzleLogic";
 import CodePuzzleMode from "./CodePuzzleMode";
+import CharRainMode from "./CharRainMode";
 import { IconGearButton, MobileShell } from "./MobileChrome";
 import { BrandMark } from "./ThemePicker";
 
-export type FunGameId = "puzzle";
+export type FunGameId = "puzzle" | "rain";
 
 const FUN_GAMES: { id: FunGameId; label: string; shortLabel: string }[] = [
   { id: "puzzle", label: "看碼猜字", shortLabel: "猜字" },
+  { id: "rain", label: "落字雨", shortLabel: "落字雨" },
 ];
 
 function loadInitialGame(): FunGameId {
@@ -39,10 +42,13 @@ export default function FunHub(props: {
   soundOn?: boolean;
   wordbook?: string[];
   missChars?: Record<string, number>;
+  rainBest?: RainBest;
   onToggleWordbook?: (ch: string) => void;
+  onAddWordbookMany?: (chars: string[]) => void;
   onLookupChar?: (ch: string) => void;
   onMiss: (ch: string) => void;
-  onAttempt?: (info: { ch: string; correct: boolean; ms: number }) => void;
+  onAttempt?: (info: { game?: "puzzle" | "rain"; ch: string; correct: boolean; ms: number }) => void;
+  onRainFinish?: (run: { score: number; wave: number; hits: number }) => boolean;
   onActiveChange?: (info: { code: string; hintOn: boolean; bad: boolean; typed: string }) => void;
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
@@ -81,29 +87,50 @@ export default function FunHub(props: {
         })}
       </div>
       {!isMobile ? (
-        <span className="fun-hub-note">蝦米日報、落字雨等趣味模式將陸續收納於此</span>
+        <span className="fun-hub-note">蝦米日報等趣味模式將陸續收納於此</span>
       ) : null}
     </div>
   ) : null;
 
-  const gameContent = (
-    <CodePuzzleMode
-      theme={theme}
-      isMobile={isMobile}
-      chars={props.chars}
-      reps={props.reps}
-      sheetOpen={props.sheetOpen}
-      autoNext={props.autoNext}
-      soundOn={props.soundOn}
-      wordbook={props.wordbook}
-      missChars={props.missChars}
-      onToggleWordbook={props.onToggleWordbook}
-      onLookupChar={props.onLookupChar}
-      onMiss={props.onMiss}
-      onAttempt={props.onAttempt}
-      onActiveChange={props.onActiveChange}
-    />
-  );
+  const gameContent =
+    activeGame === "rain" ? (
+      <CharRainMode
+        theme={theme}
+        isMobile={isMobile}
+        chars={props.chars}
+        reps={props.reps}
+        sheetOpen={props.sheetOpen}
+        soundOn={props.soundOn}
+        wordbook={props.wordbook}
+        missChars={props.missChars}
+        rainBest={props.rainBest}
+        isFever={props.isFever}
+        onToggleWordbook={props.onToggleWordbook}
+        onAddWordbookMany={props.onAddWordbookMany}
+        onLookupChar={props.onLookupChar}
+        onMiss={props.onMiss}
+        onAttempt={(info) => props.onAttempt?.({ game: "rain", ...info })}
+        onRainFinish={props.onRainFinish}
+        onActiveChange={props.onActiveChange}
+      />
+    ) : (
+      <CodePuzzleMode
+        theme={theme}
+        isMobile={isMobile}
+        chars={props.chars}
+        reps={props.reps}
+        sheetOpen={props.sheetOpen}
+        autoNext={props.autoNext}
+        soundOn={props.soundOn}
+        wordbook={props.wordbook}
+        missChars={props.missChars}
+        onToggleWordbook={props.onToggleWordbook}
+        onLookupChar={props.onLookupChar}
+        onMiss={props.onMiss}
+        onAttempt={(info) => props.onAttempt?.({ game: "puzzle", ...info })}
+        onActiveChange={props.onActiveChange}
+      />
+    );
 
   if (isMobile) {
     return (

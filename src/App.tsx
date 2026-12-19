@@ -37,6 +37,7 @@ import {
   practiceStreakDays,
   recordArticleRun,
   recordAttempt,
+  recordRainRun,
   recordTimedRun,
   sanitizeDailyGoal,
   sanitizeStats,
@@ -823,6 +824,8 @@ export default function App(): JSX.Element {
       }
     }),
   );
+  const bestsRef = useRef<PersonalBests>(bests);
+  bestsRef.current = bests;
   const [wordbook, setWordbook] = useState<string[]>(() =>
     loadWordbookFromStorage((k) => {
       try {
@@ -1258,6 +1261,16 @@ export default function App(): JSX.Element {
       if (correct) playOkSound();
       else playBadSound();
     }
+  }
+
+  function handleRainFinish(run: { score: number; wave: number; hits: number }): boolean {
+    const res = recordRainRun(bestsRef.current, { ...run, date: localDate() });
+    if (res.isNewBest) {
+      bestsRef.current = res.bests;
+      setBests(res.bests);
+      if (soundOn) playFanfareSound();
+    }
+    return res.isNewBest;
   }
 
   function toggleSound(): void {
@@ -2700,16 +2713,20 @@ export default function App(): JSX.Element {
             soundOn={soundOn}
             wordbook={wordbook}
             missChars={missChars}
+            rainBest={bests.rainBest}
             onToggleWordbook={toggleWordbook}
+            onAddWordbookMany={addWordbookMany}
             onLookupChar={openLookupFor}
             onMiss={(ch) => {
               if (CHAR_SET.has(ch)) markMissChar(ch);
             }}
-            onAttempt={({ ch, correct, ms }) => {
+            onAttempt={({ game, ch, correct, ms }) => {
               if (correct && ch) decayMissChar(ch);
-              setHistory((h) => recordAttempt(h, "puzzle", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              const drillMode: DrillMode = game === "rain" ? "rain" : "puzzle";
+              setHistory((h) => recordAttempt(h, drillMode, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               recordComboHit(correct);
             }}
+            onRainFinish={handleRainFinish}
             onActiveChange={setArticleActive}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
@@ -3464,16 +3481,20 @@ export default function App(): JSX.Element {
               soundOn={soundOn}
               wordbook={wordbook}
               missChars={missChars}
+              rainBest={bests.rainBest}
               onToggleWordbook={toggleWordbook}
+              onAddWordbookMany={addWordbookMany}
               onLookupChar={openLookupFor}
               onMiss={(ch) => {
                 if (CHAR_SET.has(ch)) markMissChar(ch);
               }}
-              onAttempt={({ ch, correct, ms }) => {
+              onAttempt={({ game, ch, correct, ms }) => {
                 if (correct && ch) decayMissChar(ch);
-                setHistory((h) => recordAttempt(h, "puzzle", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+                const drillMode: DrillMode = game === "rain" ? "rain" : "puzzle";
+                setHistory((h) => recordAttempt(h, drillMode, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
+              onRainFinish={handleRainFinish}
               onActiveChange={setArticleActive}
               onOpenSettings={() => undefined}
             />

@@ -93,6 +93,7 @@ export function OnScreenKeyboard(props: {
   collapsible?: boolean;
   disabled?: boolean;
   submitLabel: string;
+  skipLabel?: string;
   submitDisabled?: boolean;
   hintDisabled?: boolean;
   onLetter: (letter: string) => void;
@@ -144,7 +145,7 @@ export function OnScreenKeyboard(props: {
         ) : null}
         {showKeys ? <ActionKey label="刪除" onPress={props.onDelete} disabled={props.disabled} /> : null}
         <ActionKey label="提示" onPress={props.onHint} disabled={props.hintDisabled} />
-        <ActionKey label="跳過" onPress={props.onSkip} />
+        <ActionKey label={props.skipLabel ?? "跳過"} onPress={props.onSkip} />
         <ActionKey
           label={props.submitLabel}
           onPress={props.onSubmit}
