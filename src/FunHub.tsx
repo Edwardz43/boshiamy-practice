@@ -59,7 +59,8 @@ export default function FunHub(props: {
     saveGame(id);
   }
 
-  const hubBar = (
+  const showHubBar = !isMobile || FUN_GAMES.length > 1;
+  const hubBar = showHubBar ? (
     <div className="fun-hub-bar" data-testid="fun-hub-bar" role="tablist" aria-label="趣味館遊戲">
       <div className="fun-hub-tabs">
         {FUN_GAMES.map((g) => {
@@ -83,7 +84,7 @@ export default function FunHub(props: {
         <span className="fun-hub-note">蝦米日報、落字雨等趣味模式將陸續收納於此</span>
       ) : null}
     </div>
-  );
+  ) : null;
 
   const gameContent = (
     <CodePuzzleMode

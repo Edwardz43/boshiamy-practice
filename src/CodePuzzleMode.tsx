@@ -16,9 +16,8 @@ import {
   type PuzzleQuestion,
   type PuzzleTier,
 } from "./puzzleLogic";
-import { getSimplifiedHints } from "./simplifiedLogic";
+import { formatCodeRoots, getSimplifiedHints } from "./simplifiedLogic";
 import { SimpHintBar } from "./SimpHintBar";
-import { KeycapBreakdown } from "./KeycapBreakdown";
 import { drawFromBag, loadBagFromStorage, saveBagToStorage, type DrawBag } from "./drawLogic";
 
 const CLUE_MODE_KEY = "boshiamy-puzzle-clue-v1";
@@ -286,7 +285,7 @@ export default function CodePuzzleMode(props: {
           className={"ui-pill" + (subMode === "char" ? " is-on" : "")}
           onClick={() => setSubMode("char")}
         >
-          看碼猜單字
+          {isMobile ? "猜單字" : "看碼猜單字"}
         </button>
         <button
           type="button"
@@ -326,11 +325,73 @@ export default function CodePuzzleMode(props: {
             setPeekClue(false);
           }}
         >
-          {showRootClue ? "字根線索：開" : "盲猜模式"}
+          {isMobile
+            ? showRootClue
+              ? "線索：開"
+              : "盲猜"
+            : showRootClue
+              ? "字根線索：開"
+              : "盲猜模式"}
         </button>
       </div>
     </div>
   );
+
+  const actionButtons =
+    question && verdict !== "idle" ? (
+      <>
+        {props.onToggleWordbook ? (
+          <button
+            type="button"
+            data-testid="puzzle-star-btn"
+            aria-pressed={inBook}
+            className={"ui-pill" + (inBook ? " is-on" : "")}
+            onClick={() => props.onToggleWordbook?.(question.answer)}
+          >
+            {inBook ? (isMobile ? "★ 已收藏" : "★ 已在生字本") : isMobile ? "☆ 生字本" : "☆ 加入生字本"}
+          </button>
+        ) : null}
+        {props.onLookupChar ? (
+          <button
+            type="button"
+            data-testid="puzzle-lookup-btn"
+            className="ui-pill"
+            onClick={() => props.onLookupChar?.(question.answer)}
+          >
+            查碼
+          </button>
+        ) : null}
+        <button
+          type="button"
+          data-testid="puzzle-next-btn"
+          className="ui-btn ui-btn-primary puzzle-next-btn"
+          onClick={nextQuestion}
+        >
+          下一題 {!isMobile ? <kbd className="kbd kbd-on-primary">Enter</kbd> : null}
+        </button>
+      </>
+    ) : question ? (
+      <>
+        {isMobile && !clueVisible ? (
+          <button
+            type="button"
+            className="ui-pill"
+            data-testid="puzzle-peek-btn"
+            onClick={() => setPeekClue(true)}
+          >
+            偷看線索
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="ui-pill"
+          data-testid="puzzle-skip-btn"
+          onClick={nextQuestion}
+        >
+          換一題 {!isMobile ? <kbd className="kbd">Esc</kbd> : null}
+        </button>
+      </>
+    ) : null;
 
   let body: JSX.Element;
   if (subMode === "idiom" && idiomStatus === "loading") {
@@ -359,13 +420,19 @@ export default function CodePuzzleMode(props: {
   } else {
     const idiomChars = question.idiom ? Array.from(question.idiom.text) : [];
     const chosenOpt = chosen ? question.options.find((o) => o.c === chosen) : undefined;
+    const altLabel = question.altCode && question.altCode.length <= 2 ? "簡碼" : "另一碼";
+    const metaText =
+      question.kind === "idiom"
+        ? isMobile
+          ? `成語填空 · ${sessionTried}題 · ${accText}`
+          : `成語語境填空 · 已答 ${sessionTried} 題 · 正確率 ${accText}`
+        : isMobile
+          ? `前${tier}${question.rank ? ` (#${question.rank})` : ""} · ${sessionTried}題 · ${accText}`
+          : `前 ${tier} 常用字${question.rank ? `（字頻 #${question.rank}）` : ""} · 已答 ${sessionTried} 題 · 正確率 ${accText}`;
+
     body = (
       <>
-        <div className="stage-meta puzzle-meta">
-          {question.kind === "idiom"
-            ? `成語語境填空 · 已答 ${sessionTried} 題 · 正確率 ${accText}`
-            : `前 ${tier} 常用字${question.rank ? `（字頻 #${question.rank}）` : ""} · 已答 ${sessionTried} 題 · 正確率 ${accText}`}
-        </div>
+        <div className="stage-meta puzzle-meta">{metaText}</div>
 
         {question.kind === "idiom" && question.idiom ? (
           <div
@@ -393,10 +460,20 @@ export default function CodePuzzleMode(props: {
         ) : null}
 
         <div className="puzzle-clue-section">
-          <div className="puzzle-code-clue" data-testid="puzzle-code-clue" aria-label={"字碼 " + question.shownCode.toUpperCase()}>
+          <div
+            className="puzzle-code-clue"
+            data-testid="puzzle-code-clue"
+            data-verdict={verdict}
+            aria-label={"字碼 " + question.shownCode.toUpperCase()}
+          >
             {clueSteps.map((step) => (
               <div key={step.key + "-" + step.step} className="puzzle-clue-cap">
-                <div className="puzzle-clue-key">
+                <div
+                  className={
+                    "puzzle-clue-key" +
+                    (verdict === "ok" ? " is-ok" : verdict === "bad" ? " is-bad" : "")
+                  }
+                >
                   <span className="puzzle-clue-step">{step.step}</span>
                   <span className="puzzle-clue-letter">{step.letter}</span>
                 </div>
@@ -410,20 +487,22 @@ export default function CodePuzzleMode(props: {
               </div>
             ))}
           </div>
-          {!clueVisible && verdict === "idle" ? (
+          {!isMobile && !clueVisible && verdict === "idle" ? (
             <button
               type="button"
               className="ui-pill puzzle-peek-btn"
               data-testid="puzzle-peek-btn"
               onClick={() => setPeekClue(true)}
             >
-              偷看線索 {!isMobile ? <kbd className="kbd">/</kbd> : null}
+              偷看線索 <kbd className="kbd">/</kbd>
             </button>
-          ) : (
+          ) : verdict === "idle" ? (
             <p className="puzzle-prompt-text">
-              {question.kind === "idiom" ? "這組字碼對應成語空格中的哪個字？" : "這組字碼對應下面哪一個字？"}
+              {question.kind === "idiom"
+                ? "這組字碼對應成語空格中的哪個字？"
+                : "這組字碼對應下面哪一個字？"}
             </p>
-          )}
+          ) : null}
         </div>
 
         <div className="puzzle-choices" data-testid="puzzle-choices" role="group" aria-label="四選一答案">
@@ -455,77 +534,64 @@ export default function CodePuzzleMode(props: {
 
         {verdict !== "idle" ? (
           <div className="puzzle-feedback" data-testid="puzzle-feedback">
-            <p
-              className={"puzzle-feedback-msg" + (verdict === "ok" ? " is-ok" : " is-bad")}
-            >
+            <p className={"puzzle-feedback-msg" + (verdict === "ok" ? " is-ok" : " is-bad")}>
               {verdict === "ok"
                 ? `答對了！「${question.answer}」就是 ${question.shownCode.toUpperCase()}`
                 : `可惜！這組碼是「${question.answer}」${chosenOpt ? `（「${chosenOpt.c}」是 ${chosenOpt.code.toUpperCase()}）` : ""}`}
             </p>
-            <KeycapBreakdown
-              code={question.shownCode}
-              altCode={question.altCode}
-              altLabel={question.altCode && question.altCode.length <= 2 ? "簡碼" : "另一碼"}
-              verdict={verdict}
-              reps={reps}
-              compact={isMobile}
-            />
-            <SimpHintBar
-              hints={simpHints}
-              reps={reps}
-              shownCodes={[question.shownCode, ...(question.altCode ? [question.altCode] : [])]}
-            />
-            <div className="puzzle-feedback-actions">
-              {props.onToggleWordbook ? (
-                <button
-                  type="button"
-                  data-testid="puzzle-star-btn"
-                  aria-pressed={inBook}
-                  className={"ui-pill" + (inBook ? " is-on" : "")}
-                  onClick={() => props.onToggleWordbook?.(question.answer)}
-                >
-                  {inBook ? "★ 已在生字本" : "☆ 加入生字本"}
-                </button>
-              ) : null}
-              {props.onLookupChar ? (
-                <button
-                  type="button"
-                  data-testid="puzzle-lookup-btn"
-                  className="ui-pill"
-                  onClick={() => props.onLookupChar?.(question.answer)}
-                >
-                  查碼
-                </button>
-              ) : null}
-              <button
-                type="button"
-                data-testid="puzzle-next-btn"
-                className="ui-btn ui-btn-primary puzzle-next-btn"
-                onClick={nextQuestion}
-              >
-                下一題 {!isMobile ? <kbd className="kbd kbd-on-primary">Enter</kbd> : null}
-              </button>
-            </div>
+            {question.altCode || simpHints.length > 0 ? (
+              <div className="puzzle-extra-hints">
+                {question.altCode ? (
+                  <span className="puzzle-alt-pill" data-testid="puzzle-alt-pill">
+                    <span className="puzzle-alt-badge">{altLabel}</span>
+                    <span className="puzzle-alt-code">{question.altCode.toUpperCase()}</span>
+                    {!isMobile ? (
+                      <span className="puzzle-alt-roots">（{formatCodeRoots(question.altCode, reps)}）</span>
+                    ) : null}
+                  </span>
+                ) : null}
+                <SimpHintBar
+                  hints={simpHints}
+                  reps={reps}
+                  compact={isMobile}
+                  shownCodes={[question.shownCode, ...(question.altCode ? [question.altCode] : [])]}
+                />
+              </div>
+            ) : null}
+            {!isMobile ? <div className="puzzle-feedback-actions">{actionButtons}</div> : null}
           </div>
-        ) : (
-          <div className="puzzle-idle-actions">
-            <button
-              type="button"
-              className="ui-pill"
-              data-testid="puzzle-skip-btn"
-              onClick={nextQuestion}
-            >
-              換一題 {!isMobile ? <kbd className="kbd">Esc</kbd> : null}
-            </button>
-          </div>
-        )}
+        ) : !isMobile ? (
+          <div className="puzzle-idle-actions">{actionButtons}</div>
+        ) : null}
       </>
+    );
+  }
+
+  if (isMobile) {
+    return (
+      <div
+        className="mobile-q puzzle-stage"
+        data-testid="puzzle-stage"
+        data-answer={question?.answer ?? ""}
+        data-code={question?.shownCode ?? ""}
+        data-submode={subMode}
+      >
+        <div className="puzzle-scroll-area">
+          {toolbar}
+          {body}
+        </div>
+        {actionButtons ? (
+          <div className="puzzle-mobile-dock" data-testid="puzzle-mobile-dock">
+            {actionButtons}
+          </div>
+        ) : null}
+      </div>
     );
   }
 
   return (
     <div
-      className={isMobile ? "mobile-q puzzle-stage" : "stage-center puzzle-stage"}
+      className="stage-center puzzle-stage"
       data-testid="puzzle-stage"
       data-answer={question?.answer ?? ""}
       data-code={question?.shownCode ?? ""}

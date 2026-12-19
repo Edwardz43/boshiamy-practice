@@ -37,6 +37,17 @@ async function checkNoOverflow(p, label) {
   assert.ok(sw <= 0, `${label}: horizontal overflow ${sw}px`);
 }
 
+async function assertInViewport(p, testId, vpHeight, label) {
+  const box = await p.locator(`[data-testid="${testId}"]`).boundingBox();
+  assert.ok(box, `${label}: missing ${testId}`);
+  assert.ok(box.y >= 0, `${label}: ${testId} top ${box.y} < 0`);
+  assert.ok(
+    box.y + box.height <= vpHeight + 1,
+    `${label}: ${testId} bottom ${Math.round(box.y + box.height)} exceeds viewport ${vpHeight}`,
+  );
+  return box;
+}
+
 // ---- Desktop (1280x900) ----
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "zh-TW" });
@@ -55,15 +66,17 @@ async function checkNoOverflow(p, label) {
   // Open Fun Hub via tab click
   await p.click('[data-testid="mode-tab-fun"]');
   await p.waitForSelector('[data-testid="fun-hub"]');
+  await p.waitForSelector('[data-testid="fun-hub-bar"]');
   await p.waitForSelector('[data-testid="puzzle-stage"]');
   await checkNoOverflow(p, "desktop-fun-initial");
 
   // Default clue mode shows code clue + root clues + 4 options
   await p.waitForSelector('[data-testid="puzzle-code-clue"]');
+  assert.equal(await p.getAttribute('[data-testid="puzzle-code-clue"]', "data-verdict"), "idle");
   assert.ok((await p.locator('[data-testid="puzzle-clue-roots"]').count()) >= 2, "root clues visible by default");
   assert.equal(await p.locator('[data-testid="puzzle-choices"] button').count(), 4, "4 choices rendered");
 
-  // Pick a WRONG option first and check feedback + KeycapBreakdown + star button
+  // Pick a WRONG option first and check inline clue key coloring (no duplicate KeycapBreakdown)
   const ans1 = await p.getAttribute('[data-testid="puzzle-stage"]', "data-answer");
   const wrongIdx = await p.evaluate((ans) => {
     for (let i = 0; i < 4; i++) {
@@ -75,7 +88,10 @@ async function checkNoOverflow(p, label) {
   assert.ok(wrongIdx >= 0, "must have a wrong option");
   await p.click(`[data-testid="puzzle-opt-${wrongIdx}"]`);
   await p.waitForSelector('[data-testid="puzzle-feedback"]');
-  await p.waitForSelector('[data-testid="keycap-breakdown"]');
+  assert.equal(await p.getAttribute('[data-testid="puzzle-code-clue"]', "data-verdict"), "bad");
+  assert.ok((await p.locator(".puzzle-clue-key.is-bad").count()) >= 2, "clue keys turn red on wrong guess");
+  assert.equal(await p.locator('[data-testid="keycap-breakdown"]').count(), 0, "no duplicate KeycapBreakdown");
+  await assertInViewport(p, "puzzle-next-btn", 900, "desktop-wrong");
   await p.click('[data-testid="puzzle-star-btn"]');
   assert.ok((await p.textContent('[data-testid="puzzle-star-btn"]'))?.includes("已在生字本"));
 
@@ -102,7 +118,10 @@ async function checkNoOverflow(p, label) {
   assert.ok(rightIdx >= 0, "must have a right option");
   await p.keyboard.press(String(rightIdx + 1));
   await p.waitForSelector('[data-testid="puzzle-feedback"]');
+  assert.equal(await p.getAttribute('[data-testid="puzzle-code-clue"]', "data-verdict"), "ok");
+  assert.ok((await p.locator(".puzzle-clue-key.is-ok").count()) >= 2, "clue keys turn green on right guess");
   assert.ok((await p.textContent('[data-testid="puzzle-feedback"]'))?.includes("答對了"));
+  await assertInViewport(p, "puzzle-next-btn", 900, "desktop-ok");
   await p.keyboard.press("Enter");
 
   // Switch to Idiom Fill-in-the-blank
@@ -132,10 +151,13 @@ async function checkNoOverflow(p, label) {
   await ctx.close();
 }
 
-// ---- Mobile (390x844) ----
-{
+// ---- Mobile viewports: 390x844 (iPhone standard) & 375x667 (iPhone SE) ----
+for (const vp of [
+  { name: "mobile-390x844", width: 390, height: 844 },
+  { name: "mobile-375x667", width: 375, height: 667 },
+]) {
   const ctx = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: { width: vp.width, height: vp.height },
     isMobile: true,
     hasTouch: true,
     locale: "zh-TW",
@@ -148,38 +170,70 @@ async function checkNoOverflow(p, label) {
   await p.click('[data-testid="mobile-mode-chip-fun"]');
   await p.waitForSelector('[data-testid="fun-hub"]');
   await p.waitForSelector('[data-testid="puzzle-stage"]');
-  await checkNoOverflow(p, "mobile-fun");
+  await p.waitForSelector('[data-testid="puzzle-mobile-dock"]');
+  assert.equal(await p.locator('[data-testid="fun-hub-bar"]').count(), 0, `${vp.name}: hide single-game hub bar on mobile`);
+  await checkNoOverflow(p, vp.name);
 
   // Strictly zero <input> on mobile
-  assert.equal(await p.locator("input").count(), 0, "mobile FunHub must have 0 <input> elements");
+  assert.equal(await p.locator("input").count(), 0, `${vp.name}: FunHub must have 0 <input> elements`);
 
-  // Check settings sheet has 9 mode buttons
-  await p.click('button[aria-label="設定"]');
-  await p.waitForSelector('[data-testid="settings-sheet"]');
-  assert.equal(await p.locator('.settings-seg-9 .settings-chip').count(), 9, "settings sheet should have 9 mode chips");
-  await p.click('button[aria-label="關閉"]');
+  // Check settings sheet has 9 mode buttons (only on first viewport)
+  if (vp.width === 390) {
+    await p.click('button[aria-label="設定"]');
+    await p.waitForSelector('[data-testid="settings-sheet"]');
+    assert.equal(await p.locator(".settings-seg-9 .settings-chip").count(), 9, "settings sheet should have 9 mode chips");
+    await p.click('button[aria-label="關閉"]');
+  }
 
-  // Answer one question by tap
-  const ans = await p.getAttribute('[data-testid="puzzle-stage"]', "data-answer");
-  const idx = await p.evaluate((a) => {
+  // Answer char question (wrong to show longest feedback message) & verify full visibility without scrolling
+  const charAns = await p.getAttribute('[data-testid="puzzle-stage"]', "data-answer");
+  const wrongIdx = await p.evaluate((a) => {
+    for (let i = 0; i < 4; i++) {
+      const btn = document.querySelector(`[data-testid="puzzle-opt-${i}"]`);
+      if (btn && btn.getAttribute("data-char") !== a) return i;
+    }
+    return -1;
+  }, charAns);
+  await p.click(`[data-testid="puzzle-opt-${wrongIdx}"]`);
+  await p.waitForSelector('[data-testid="puzzle-feedback"]');
+  await checkNoOverflow(p, `${vp.name}-char-feedback`);
+
+  const dockBox = await assertInViewport(p, "puzzle-mobile-dock", vp.height, `${vp.name}-char`);
+  await assertInViewport(p, "puzzle-star-btn", vp.height, `${vp.name}-char`);
+  await assertInViewport(p, "puzzle-lookup-btn", vp.height, `${vp.name}-char`);
+  await assertInViewport(p, "puzzle-next-btn", vp.height, `${vp.name}-char`);
+  const fbCharBox = await assertInViewport(p, "puzzle-feedback", vp.height, `${vp.name}-char`);
+  assert.ok(
+    fbCharBox.y + fbCharBox.height <= dockBox.y + 1,
+    `${vp.name}-char: puzzle-feedback bottom ${Math.round(fbCharBox.y + fbCharBox.height)} clipped by dock top ${Math.round(dockBox.y)}`,
+  );
+
+  // Switch to idiom submode on mobile, answer, and verify full visibility without scrolling
+  await p.click('[data-testid="puzzle-submode-idiom"]');
+  await p.waitForSelector('[data-testid="puzzle-idiom-row"]');
+  assert.equal(await p.locator("input").count(), 0, `${vp.name}: idiom puzzle must have 0 <input> elements`);
+  const idiomAns = await p.getAttribute('[data-testid="puzzle-stage"]', "data-answer");
+  const idiomIdx = await p.evaluate((a) => {
     for (let i = 0; i < 4; i++) {
       const btn = document.querySelector(`[data-testid="puzzle-opt-${i}"]`);
       if (btn && btn.getAttribute("data-char") === a) return i;
     }
     return -1;
-  }, ans);
-  await p.click(`[data-testid="puzzle-opt-${idx}"]`);
+  }, idiomAns);
+  await p.click(`[data-testid="puzzle-opt-${idiomIdx}"]`);
   await p.waitForSelector('[data-testid="puzzle-feedback"]');
-  await checkNoOverflow(p, "mobile-fun-feedback");
+  await checkNoOverflow(p, `${vp.name}-idiom-feedback`);
 
-  // Switch to idiom on mobile and still zero <input>
-  await p.click('[data-testid="puzzle-submode-idiom"]');
-  await p.waitForSelector('[data-testid="puzzle-idiom-row"]');
-  assert.equal(await p.locator("input").count(), 0, "mobile idiom puzzle must have 0 <input> elements");
-  await checkNoOverflow(p, "mobile-fun-idiom");
+  const dockIdiomBox = await assertInViewport(p, "puzzle-mobile-dock", vp.height, `${vp.name}-idiom`);
+  await assertInViewport(p, "puzzle-next-btn", vp.height, `${vp.name}-idiom`);
+  const fbIdiomBox = await assertInViewport(p, "puzzle-feedback", vp.height, `${vp.name}-idiom`);
+  assert.ok(
+    fbIdiomBox.y + fbIdiomBox.height <= dockIdiomBox.y + 1,
+    `${vp.name}-idiom: puzzle-feedback bottom ${Math.round(fbIdiomBox.y + fbIdiomBox.height)} clipped by dock top ${Math.round(dockIdiomBox.y)}`,
+  );
 
   const v = await p.evaluate(() => window.__cspViolations || []);
-  for (const x of v) cspViolations.push({ view: "mobile", ...x });
+  for (const x of v) cspViolations.push({ view: vp.name, ...x });
   await ctx.close();
 }
 
