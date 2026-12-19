@@ -64,8 +64,8 @@ export function getOrCreateDeviceId(
   return id;
 }
 
-export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article";
-export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article"];
+export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle";
+export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle"];
 export const MODE_LABEL: Record<DrillMode, string> = {
   roots: "字根",
   chars: "常用字",
@@ -73,6 +73,7 @@ export const MODE_LABEL: Record<DrillMode, string> = {
   phrases: "詞彙",
   timed: "限時",
   article: "文章",
+  puzzle: "猜字",
 };
 
 export type ModeStats = {
@@ -89,6 +90,7 @@ export type DayRecord = {
   phrases?: ModeStats;
   timed?: ModeStats;
   article?: ModeStats;
+  puzzle?: ModeStats;
 };
 
 export type HistoryStore = {

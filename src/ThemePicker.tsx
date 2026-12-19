@@ -1,7 +1,7 @@
 import { useEffect, useRef, type JSX } from "react";
 import { THEME_LIST, useThemeControl, type ColorMode } from "./theme";
 
-export type NavMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "lookup" | "history";
+export type NavMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
 
 export function BrandMark(props: { size?: number }): JSX.Element {
   const size = props.size ?? 34;
@@ -96,6 +96,12 @@ export function ModeIcon(props: { mode: NavMode }): JSX.Element {
         <svg {...common}>
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22V5.5z" />
           <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5a2.5 2.5 0 0 1 2.5 2V5.5z" />
+        </svg>
+      );
+    case "fun":
+      return (
+        <svg {...common}>
+          <path d="M12 3l2.2 5.2L19.5 10l-4.2 3.4 1.3 5.6L12 16l-4.6 3 1.3-5.6L4.5 10l5.3-1.8L12 3z" />
         </svg>
       );
     case "lookup":

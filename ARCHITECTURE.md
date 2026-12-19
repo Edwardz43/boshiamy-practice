@@ -38,6 +38,7 @@ node test-root-filter.mjs
 node test-combo.mjs
 node test-sync-code.mjs
 node test-sound.mjs
+node test-puzzle.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -55,6 +56,7 @@ node test-f1-f2-ui.mjs
 node test-random-ui.mjs
 node test-combo-ui.mjs
 node test-u1-polish-ui.mjs
+node test-puzzle-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -103,6 +105,7 @@ boshiamy-practice/
 │   ├── weaknessLogic.ts        # 弱點消退（decayMissMap）、全範圍抽題池篩選（selectCharPool／selectShortPool）與 26 鍵弱點熱區圖計算（純函式）
 │   ├── phraseLogic.ts          # 詞彙連打題庫（日常詞／成語／科技職場）與對表解析（純函式）
 │   ├── rootFilterLogic.ts      # 字根分類篩選與反向選擇題全體干擾選項抽樣（純函式）
+│   ├── puzzleLogic.ts          # 看碼猜字／成語填空出題、防歧義干擾項篩選與計分（純函式）
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
@@ -116,6 +119,8 @@ boshiamy-practice/
 │   ├── useIsMobile.ts          # 行動裝置／觸控指標 media query hook
 │   ├── ArticleMode.tsx         # 文章練習介面（lazy chunk）
 │   ├── PhraseMode.tsx          # 詞彙連打介面（lazy chunk）
+│   ├── FunHub.tsx              # 趣味館統一入口與子遊戲切換殼層（lazy chunk）
+│   ├── CodePuzzleMode.tsx      # 看碼猜字／成語填空互動測驗元件（手機零 <input>）
 │   ├── LookupMode.tsx          # 查碼與生字本入口介面（lazy chunk）
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
 │   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
@@ -156,7 +161,7 @@ boshiamy-practice/
 | Key | 型別／格式 | 說明 |
 | :--- | :--- | :--- |
 | `boshiamy-practice-stats-v1` | `SavedStats`（`{ ok, tried, streak, missChars, missRoots }`） | 累計答對／作答數、目前連對、錯字與錯字根計數 |
-| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
+| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`/`puzzle`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
 | `boshiamy-device-id-v1` | `dev_` + 8 碼英數字串 | 本機隨機裝置識別碼，讓跨裝置來回同步時可辨識各裝置獨立進度 |
 | `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM |
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
@@ -166,7 +171,9 @@ boshiamy-practice/
 | `boshiamy-theme-v1` | `"ink"` \| `"studio"` \| `"playful"` \| `"minimal"` | 外觀主題 ID |
 | `boshiamy-color-mode-v1` | `"system"` \| `"light"` \| `"dark"` | 淺色／深色／跟隨系統模式 |
 | `boshiamy-draw-order-v1` | `"random"` \| `"weighted"` | 常用字／簡碼／限時之出題順序（預設 `"random"` 完全隨機，可切換為 `"weighted"` 字頻優先） |
-| `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`）洗牌袋剩餘題目與冷卻紀錄持久化 |
+| `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`/`puzzle-char`/`puzzle-idiom`）洗牌袋剩餘題目與冷卻紀錄持久化 |
+| `boshiamy-fun-game-v1` | `"puzzle"` | 趣味館上次開啟的子遊戲 ID |
+| `boshiamy-puzzle-clue-v1` | `"1"` \| `"0"` | 看碼猜字預設是否顯示逐鍵字根線索（關閉即盲猜模式） |
 | `boshiamy-best-combo-v1` | 非負整數文字 | 歷史最高連擊數（同步納入個人最佳紀錄與備份匯出入） |
 | `boshiamy-combo-fx-v1` | `"1"` \| `"0"` | 連擊狂熱特效與五聲音階音效開關（預設 `"1"` 開啟） |
 
@@ -193,6 +200,7 @@ boshiamy-practice/
    - **詞彙連打（`phrases`）**：內建日常雙字詞、四字成語、科技與職場詞庫（lazy chunk），洗牌袋跨重載延續不重複。
    - **限時挑戰（`timed`）**：限時記分、難度分級（預設完全隨機洗牌袋，支援切換字頻加權）與個人最佳／近期紀錄。
    - **文章練習（`article`）**：預設即以內建 12 篇「離線精選」短文秒開即練（洗牌袋隨機選篇與「換一篇」12 篇不重複循環），免等待外部請求；支援主動切換「維基隨機」條目或「自訂貼上」文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
+   - **趣味館（`fun`，統一收納互動遊戲／益智模式，頂層分頁固定 9 頁 `⌥9`）**：首個上架 **F10「看碼猜字／成語填空」（`puzzle`）**，支援單字前 300／600／1000 分級與四字成語填空、字根線索／盲猜模式切換與偷看線索（`/`）、嚴格防歧義 4 選 1 干擾項（絕不出現同碼字），答後串接 `KeycapBreakdown`、`SimpHintBar`、生字本收藏、查碼跳轉、五聲音階連擊與弱點消退，手機單手點擊即可遊玩（零 `<input>`）。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。

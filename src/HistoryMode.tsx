@@ -60,6 +60,7 @@ const FILTERS: { v: Filter; label: string }[] = [
   { v: "phrases", label: "詞彙" },
   { v: "timed", label: "限時" },
   { v: "article", label: "文章" },
+  { v: "puzzle", label: "猜字" },
 ];
 
 export default function HistoryMode(props: {

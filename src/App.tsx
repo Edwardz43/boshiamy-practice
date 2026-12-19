@@ -107,6 +107,8 @@ const PhraseMode = lazy(() => import("./PhraseMode"));
 const LookupMode = lazy(() => import("./LookupMode"));
 // 紀錄（每日歷程、圖表、匯出匯入）is its own chunk, loaded on first open.
 const HistoryMode = lazy(() => import("./HistoryMode"));
+// 趣味館（看碼猜字等互動趣味模式統一入口）is its own chunk, loaded on first open.
+const FunHub = lazy(() => import("./FunHub"));
 
 const STORAGE_KEY = "boshiamy-practice-stats-v1";
 const AUTO_NEXT_KEY = "boshiamy-auto-next-v2";
@@ -203,7 +205,7 @@ type RootItem = {
   memo: string;
 };
 
-type Mode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "lookup" | "history";
+type Mode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
 type RootDir = "forward" | "reverse";
 type Diff = 100 | 300 | 600 | 1000;
 const DIFFS: { v: Diff; key: string; code: string }[] = [
@@ -480,7 +482,7 @@ function topMissed(map: Record<string, number>, limit: number): { id: string; n:
 function SegmentedControl(props: {
   value: NavMode;
   onChange: (v: NavMode) => void;
-  options: { value: NavMode; label: string; kbd: string; group: "practice" | "tools" }[];
+  options: { value: NavMode; label: string; kbd: string; group: "practice" | "fun" | "tools" }[];
 }): JSX.Element {
   return (
     <div role="tablist" className="mode-tabs">
@@ -494,6 +496,7 @@ function SegmentedControl(props: {
             <button
               type="button"
               role="tab"
+              data-testid={"mode-tab-" + opt.value}
               aria-selected={on}
               title={opt.label + "（" + opt.kbd + "）"}
               onClick={() => props.onChange(opt.value)}
@@ -542,7 +545,7 @@ function ShortcutsDialog(props: { onClose: () => void }): JSX.Element {
         { keys: ["Enter", "Space"], label: "送出與下一題" },
         { keys: ["/"], label: "提示字根／首碼" },
         { keys: ["Esc"], label: "跳過此題／關閉視窗" },
-        { keys: ["1–4"], label: "看按鍵認字根選答" },
+        { keys: ["1–4"], label: "看按鍵認字根／看碼猜字選答" },
         { keys: ["⌥N"], label: "文章練習換一篇" },
       ],
     },
@@ -555,6 +558,7 @@ function ShortcutsDialog(props: { onClose: () => void }): JSX.Element {
         { keys: ["⌥8"], label: "詞彙連打" },
         { keys: ["⌥4"], label: "文章練習" },
         { keys: ["⌥3"], label: "限時挑戰" },
+        { keys: ["⌥9"], label: "趣味館" },
         { keys: ["⌥5"], label: "查碼" },
         { keys: ["⌥6"], label: "紀錄" },
       ],
@@ -1007,7 +1011,7 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     if (isMobile || themeOpen || shortcutsOpen) return;
-    if (mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history") return;
+    if (mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
     if (mode === "timed" && phase !== "run") return;
     const t = window.setTimeout(() => focusInput(), 40);
     return () => window.clearTimeout(t);
@@ -1565,7 +1569,8 @@ export default function App(): JSX.Element {
         else if (c === "Digit6") switchMode("history");
         else if (c === "Digit7") switchMode("short");
         else if (c === "Digit8") switchMode("phrases");
-        else if ((mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history") && c !== "KeyK") hit = false;
+        else if (c === "Digit9") switchMode("fun");
+        else if ((mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") && c !== "KeyK") hit = false;
         else if (c === "KeyQ") {
           if (mode === "roots") setRootDir("forward");
           else if (mode === "short") {
@@ -1604,8 +1609,8 @@ export default function App(): JSX.Element {
         return;
       }
       if (!isMobile && shortcutsOpen) return;
-      // 文章練習 & 詞彙連打 handle their own keys; 查碼 is plain text entry (LookupMode).
-      if (mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history") return;
+      // 文章練習、詞彙連打與趣味館 handle their own keys; 查碼 is plain text entry (LookupMode).
+      if (mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
       const k = ev.key;
       if (isMobile) {
         const typing =
@@ -1694,11 +1699,11 @@ export default function App(): JSX.Element {
 
   const activeKeys = useMemo(() => {
     const s = new Set<string>();
-    const rawTyped = mode === "article" || mode === "phrases" ? articleActive.typed : typed;
+    const rawTyped = mode === "article" || mode === "phrases" || mode === "fun" ? articleActive.typed : typed;
     for (const ch of rawTyped.toLowerCase()) {
       if (ch >= "a" && ch <= "z") s.add(ch);
     }
-    if (mode === "article" || mode === "phrases") {
+    if (mode === "article" || mode === "phrases" || mode === "fun") {
       if (articleActive.bad) {
         for (const ch of articleActive.code) s.add(ch);
       } else if (articleActive.hintOn && articleActive.code[0]) {
@@ -1730,7 +1735,7 @@ export default function App(): JSX.Element {
     const map = new Map<string, number[]>();
     let kind: "hint" | "ok" | "bad" = "hint";
     let seq = "";
-    if (mode === "article" || mode === "phrases") {
+    if (mode === "article" || mode === "phrases" || mode === "fun") {
       if (articleActive.bad) {
         seq = articleActive.code;
         kind = "bad";
@@ -2297,7 +2302,7 @@ export default function App(): JSX.Element {
       >
         <div className="settings-block">
           <p className="settings-label">練習模式</p>
-          <div className="settings-seg settings-seg-8">
+          <div className="settings-seg settings-seg-9">
             {([
               ["roots", "字根練習"],
               ["short", "簡碼練習"],
@@ -2305,6 +2310,7 @@ export default function App(): JSX.Element {
               ["phrases", "詞彙連打"],
               ["article", "文章練習"],
               ["timed", "限時挑戰"],
+              ["fun", "趣味館"],
               ["lookup", "查碼"],
               ["history", "紀錄"],
             ] as [Mode, string][]).map(([v, label]) => (
@@ -2336,7 +2342,7 @@ export default function App(): JSX.Element {
           </div>
         </div>
         <MobileThemeSection />
-        {mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history" ? null : (
+        {mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history" ? null : (
         <div className="settings-block">
           <p className="settings-label">
             {mode === "roots" ? "練習方向" : mode === "short" ? "簡碼範圍" : "常用字範圍"}
@@ -2421,7 +2427,7 @@ export default function App(): JSX.Element {
         </div>
         ) : null}
         <div className="settings-block">
-          {mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history" ? null : (
+          {mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history" ? null : (
           <button
             type="button"
             className={"settings-chip" + (review ? " is-on" : "")}
@@ -2508,7 +2514,7 @@ export default function App(): JSX.Element {
             清除紀錄
           </button>
         </div>
-        {mode === "lookup" || mode === "history" || mode === "article" ? null : (
+        {mode === "lookup" || mode === "history" || mode === "article" || mode === "fun" ? null : (
         <div className="settings-block">
           <p className="settings-label">這輪最常錯的</p>
           {mode === "roots" ? (
@@ -2671,6 +2677,48 @@ export default function App(): JSX.Element {
             isFever={isFever}
             mobileSheets={
               <>
+                {settingsSheet}
+                {chartSheet}
+                {shortTableSheet}
+              </>
+            }
+          />
+        </Suspense>
+      );
+    }
+
+    if (mode === "fun") {
+      return (
+        <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
+          <FunHub
+            theme={theme}
+            isMobile
+            chars={CHARS}
+            reps={KEY_REPS}
+            sheetOpen={showSettings || showKb}
+            autoNext={autoNext}
+            soundOn={soundOn}
+            wordbook={wordbook}
+            missChars={missChars}
+            onToggleWordbook={toggleWordbook}
+            onLookupChar={openLookupFor}
+            onMiss={(ch) => {
+              if (CHAR_SET.has(ch)) markMissChar(ch);
+            }}
+            onAttempt={({ ch, correct, ms }) => {
+              if (correct && ch) decayMissChar(ch);
+              setHistory((h) => recordAttempt(h, "puzzle", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              recordComboHit(correct);
+            }}
+            onActiveChange={setArticleActive}
+            onOpenSettings={() => setShowSettings(true)}
+            mobileModeStrip={mobileModeStrip}
+            mobileTodayBar={mobileTodayBar}
+            mobileComboHud={mobileComboHudEl}
+            isFever={isFever}
+            mobileSheets={
+              <>
+                {comboToastEl}
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
@@ -2920,6 +2968,7 @@ export default function App(): JSX.Element {
             { value: "phrases", label: "詞彙連打", kbd: "⌥8", group: "practice" },
             { value: "article", label: "文章練習", kbd: "⌥4", group: "practice" },
             { value: "timed", label: "限時挑戰", kbd: "⌥3", group: "practice" },
+            { value: "fun", label: "趣味館", kbd: "⌥9", group: "fun" },
             { value: "lookup", label: "查碼", kbd: "⌥5", group: "tools" },
             { value: "history", label: "紀錄", kbd: "⌥6", group: "tools" },
           ]}
@@ -2927,7 +2976,7 @@ export default function App(): JSX.Element {
 
         <div className="sub-toolbar">
           <div className="sub-toolbar-group">
-            {mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history" ? null : mode === "short" ? (
+            {mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history" ? null : mode === "short" ? (
               <>
                 {SHORT_TIERS.map((t) => (
                   <Pill
@@ -2963,7 +3012,7 @@ export default function App(): JSX.Element {
                 <Pill label="看按鍵認字根" kbd="⌥W" on={rootDir === "reverse"} onClick={() => setRootDir("reverse")} />
               </>
             )}
-            {mode === "article" || mode === "phrases" || mode === "lookup" || mode === "history" ? null : (
+            {mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history" ? null : (
               <Pill
                 label="複習錯字"
                 kbd="⌥R"
@@ -3398,6 +3447,34 @@ export default function App(): JSX.Element {
                 setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
+              onOpenSettings={() => undefined}
+            />
+          </Suspense>
+        ) : null}
+
+        {mode === "fun" ? (
+          <Suspense fallback={<section className="stage-card">載入中…</section>}>
+            <FunHub
+              theme={theme}
+              isMobile={false}
+              chars={CHARS}
+              reps={KEY_REPS}
+              sheetOpen={themeOpen || shortcutsOpen}
+              autoNext={autoNext}
+              soundOn={soundOn}
+              wordbook={wordbook}
+              missChars={missChars}
+              onToggleWordbook={toggleWordbook}
+              onLookupChar={openLookupFor}
+              onMiss={(ch) => {
+                if (CHAR_SET.has(ch)) markMissChar(ch);
+              }}
+              onAttempt={({ ch, correct, ms }) => {
+                if (correct && ch) decayMissChar(ch);
+                setHistory((h) => recordAttempt(h, "puzzle", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+                recordComboHit(correct);
+              }}
+              onActiveChange={setArticleActive}
               onOpenSettings={() => undefined}
             />
           </Suspense>
