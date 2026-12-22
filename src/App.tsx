@@ -8,7 +8,7 @@ import {
   useState,
   type JSX,
 } from "react";
-import { isColorMode, isThemeId, useGrokTheme, useThemeControl } from "./theme";
+import { isColorMode, isGlyphFont, isGlyphSize, isThemeId, useGrokTheme, useThemeControl } from "./theme";
 import { useIsMobile, useIsTouch } from "./useIsMobile";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { BottomSheet, IconGearButton, MobileModeStrip, MobileShell, MobileTodayBar, ToggleRow } from "./MobileChrome";
@@ -527,6 +527,7 @@ function Pill(props: {
     <button
       type="button"
       data-testid={props.testId}
+      aria-pressed={props.on}
       title={hintTitle}
       onClick={props.onClick}
       disabled={props.disabled}
@@ -571,6 +572,7 @@ function ShortcutsDialog(props: { onClose: () => void }): JSX.Element {
         { keys: ["⌥R"], label: "切換複習錯字" },
         { keys: ["⌥K"], label: "開啟／收起字根表" },
         { keys: ["⌥J"], label: "開啟／收起簡碼表" },
+        { keys: ["⌥Z"], label: "切換專注模式" },
         { keys: ["⌥P"], label: "切換外觀主題" },
         { keys: ["?"], label: "開啟／關閉快捷鍵總表" },
       ],
@@ -739,8 +741,20 @@ function ShortCodeChart(props: { items: CharItem[]; tier: ShortTier }): JSX.Elem
 }
 
 export default function App(): JSX.Element {
-  const { theme, themeId, colorMode, setThemeId, setColorMode, clearPreview } = useThemeControl();
+  const {
+    theme,
+    themeId,
+    colorMode,
+    glyphFont,
+    glyphSize,
+    setThemeId,
+    setColorMode,
+    setGlyphFont,
+    setGlyphSize,
+    clearPreview,
+  } = useThemeControl();
   const [themeOpen, setThemeOpen] = useState<boolean>(false);
+  const [zenMode, setZenMode] = useState<boolean>(false);
   const [animTick, setAnimTick] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -1032,6 +1046,12 @@ export default function App(): JSX.Element {
   }, [autoNext]);
 
   useEffect(() => {
+    if (isMobile || mode === "lookup" || mode === "history") {
+      setZenMode(false);
+    }
+  }, [isMobile, mode]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(DAILY_GOAL_KEY, String(dailyGoal));
     } catch {
@@ -1183,7 +1203,17 @@ export default function App(): JSX.Element {
       {
         stats: { ok, tried, streak, missChars, missRoots },
         history,
-        settings: { autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder },
+        settings: {
+          autoNext,
+          theme: themeId,
+          colorMode,
+          dailyGoal,
+          sound: soundOn,
+          comboFx,
+          drawOrder,
+          glyphFont,
+          glyphSize,
+        },
         bests,
         wordbook,
         bestCombo: comboStateRef.current.bestCombo,
@@ -1213,6 +1243,8 @@ export default function App(): JSX.Element {
       if (next.settings.drawOrder === "random" || next.settings.drawOrder === "weighted") {
         setDrawOrder(next.settings.drawOrder);
       }
+      if (isGlyphFont(next.settings.glyphFont)) setGlyphFont(next.settings.glyphFont);
+      if (isGlyphSize(next.settings.glyphSize)) setGlyphSize(next.settings.glyphSize);
     }
   }
 
@@ -1407,7 +1439,7 @@ export default function App(): JSX.Element {
     noteAttempt("roots", good);
     if (good) decayMissRoot(rootQ, true);
     else markMissRoot(rootQ);
-    if (good && autoNext && isMobile) scheduleAutoNext(() => nextRoot());
+    if (good && autoNext) scheduleAutoNext(() => nextRoot());
   }
 
   function submitChar(raw: string, timed: boolean): void {
@@ -1434,7 +1466,7 @@ export default function App(): JSX.Element {
         setVerdict("idle");
         nextChar();
       }, good ? 450 : 900);
-    } else if (good && autoNext && isMobile) {
+    } else if (good && autoNext) {
       scheduleAutoNext(() => nextChar());
     }
   }
@@ -1450,7 +1482,7 @@ export default function App(): JSX.Element {
     setUsedSelect(res.kind === "select");
     if (res.ok) decayMissChar(charQ.c, true);
     else markMissChar(charQ.c);
-    if (res.ok && autoNext && isMobile) {
+    if (res.ok && autoNext) {
       scheduleAutoNext(() => nextShort());
     }
   }
@@ -1480,8 +1512,10 @@ export default function App(): JSX.Element {
   }
 
   function switchMode(v: Mode): void {
+    clearAutoNext();
     if (v !== mode) resetComboOnly();
     setMode(v);
+    if (v === "lookup" || v === "history") setZenMode(false);
     setReview(false);
     setShortGrade(null);
     setGraduatedBanner(null);
@@ -1501,7 +1535,7 @@ export default function App(): JSX.Element {
     noteAttempt("roots", good);
     if (good) decayMissRoot(rootQ, true);
     else markMissRoot(rootQ);
-    if (good && autoNext && isMobile) scheduleAutoNext(() => nextRoot());
+    if (good && autoNext) scheduleAutoNext(() => nextRoot());
   }
 
   function typeLetter(letter: string): void {
@@ -1571,6 +1605,13 @@ export default function App(): JSX.Element {
             if (o) clearPreview();
             return !o;
           });
+          return;
+        }
+        if (c === "KeyZ" && !isMobile) {
+          if (mode !== "lookup" && mode !== "history") {
+            ev.preventDefault();
+            setZenMode((z) => !z);
+          }
           return;
         }
         let hit = true;
@@ -2031,7 +2072,7 @@ export default function App(): JSX.Element {
           </p>
           <div
             key={verdict === "idle" ? "idle" : "v-" + animTick}
-            className={glyphAnimCls()}
+            className={glyphAnimCls("is-reverse")}
             style={{ color: theme.text.accent }}
           >
             {up(rootQ.key)}
@@ -2634,7 +2675,7 @@ export default function App(): JSX.Element {
             isMobile
             history={history}
             stats={{ ok, tried, streak, missChars, missRoots }}
-            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder }}
+            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize }}
             bests={bests}
             bestCombo={comboState.bestCombo}
             wordbook={wordbook}
@@ -2917,8 +2958,27 @@ export default function App(): JSX.Element {
     );
   }
 
+  const isZenEligible = mode !== "lookup" && mode !== "history";
+  const zenActive = !isMobile && zenMode && isZenEligible;
+
   return (
-    <div className="app-page">
+    <div
+      className={"app-page" + (zenActive ? " is-zen" : "")}
+      data-zen={zenActive ? "true" : undefined}
+      data-mode={mode}
+    >
+      {zenActive ? (
+        <button
+          type="button"
+          className="ui-pill zen-exit-btn"
+          data-testid="zen-exit-btn"
+          title="退出專注模式（⌥Z）"
+          onClick={() => setZenMode(false)}
+        >
+          <span>退出專注</span>
+          <kbd className="kbd">⌥Z</kbd>
+        </button>
+      ) : null}
       <div className="app-wrap">
         <header className="app-topbar">
           <div className="app-brand">
@@ -3053,6 +3113,15 @@ export default function App(): JSX.Element {
                 onClick={() => setDrawOrder((d) => (d === "random" ? "weighted" : "random"))}
               />
             ) : null}
+            {mode === "roots" || mode === "chars" || mode === "short" ? (
+              <Pill
+                testId="auto-next-toggle"
+                label="自動下一題"
+                title="答對後 0.6 秒自動切換下一題"
+                on={autoNext}
+                onClick={() => setAutoNext((v) => !v)}
+              />
+            ) : null}
             {mode === "short" ? (
               <Pill
                 testId="short-table-toggle"
@@ -3069,18 +3138,33 @@ export default function App(): JSX.Element {
               onClick={() => setShowKb(!showKb)}
             />
           </div>
-          <button
-            type="button"
-            className={"ui-pill shortcuts-trigger" + (shortcutsOpen ? " is-on" : "")}
-            data-testid="shortcuts-btn"
-            aria-expanded={shortcutsOpen}
-            aria-haspopup="dialog"
-            title="開啟快捷鍵總表（?）"
-            onClick={() => setShortcutsOpen((o) => !o)}
-          >
-            <span className="shortcuts-q-mark" aria-hidden="true">?</span>
-            <span>快捷鍵</span>
-          </button>
+          <div className="sub-toolbar-right">
+            {isZenEligible ? (
+              <button
+                type="button"
+                className={"ui-pill zen-mode-toggle" + (zenMode ? " is-on" : "")}
+                data-testid="zen-mode-toggle"
+                aria-pressed={zenMode}
+                title="切換專注模式（⌥Z）"
+                onClick={() => setZenMode((z) => !z)}
+              >
+                <span>專注模式</span>
+                <kbd className="kbd">⌥Z</kbd>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={"ui-pill shortcuts-trigger" + (shortcutsOpen ? " is-on" : "")}
+              data-testid="shortcuts-btn"
+              aria-expanded={shortcutsOpen}
+              aria-haspopup="dialog"
+              title="開啟快捷鍵總表（?）"
+              onClick={() => setShortcutsOpen((o) => !o)}
+            >
+              <span className="shortcuts-q-mark" aria-hidden="true">?</span>
+              <span>快捷鍵</span>
+            </button>
+          </div>
         </div>
 
         {mode === "roots" ? (
@@ -3101,14 +3185,14 @@ export default function App(): JSX.Element {
         ) : null}
 
         {mode === "short" && showShortTable ? (
-          <section className="stage-card">
+          <section className="stage-card aux-chart-card">
             <h2 style={{ ...theme.font.heading3, margin: "0 0 12px", fontWeight: theme.weight.semibold }}>簡碼速查表</h2>
             <ShortCodeChart items={baseShortPool} tier={shortTier} />
           </section>
         ) : null}
 
         {showKb ? (
-          <section className="stage-card">
+          <section className="stage-card aux-chart-card">
             <h2 style={{ ...theme.font.heading3, margin: "0 0 12px", fontWeight: theme.weight.semibold }}>鍵盤字根表</h2>
             <KeyboardChart activeKeys={activeKeys} stepMap={kbStepInfo.map} stepKind={kbStepInfo.kind} />
           </section>
@@ -3533,7 +3617,7 @@ export default function App(): JSX.Element {
               isMobile={false}
               history={history}
               stats={{ ok, tried, streak, missChars, missRoots }}
-              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder }}
+              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize }}
               bests={bests}
               bestCombo={comboState.bestCombo}
               wordbook={wordbook}

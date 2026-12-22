@@ -262,6 +262,8 @@ button, input, textarea { font: inherit; }
   right: 0;
   width: 332px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
   padding: 14px;
   border-radius: var(--radius-card);
   border: 1px solid var(--border-default);
@@ -504,6 +506,20 @@ button, input, textarea { font: inherit; }
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.sub-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.glyph-pref-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.glyph-pref-seg {
+  grid-template-columns: repeat(2, 1fr);
 }
 .shortcuts-trigger {
   min-height: 34px;
@@ -5367,5 +5383,140 @@ html.mobile-practice #root {
   }
   .rain-stage.is-mobile .os-key {
     min-height: 32px;
+  }
+}
+
+/* ---- F3: 桌機專注模式（Zen Mode） ---- */
+.zen-mode-toggle {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.zen-exit-btn {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 50;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-sm);
+  opacity: 0.85;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+.zen-exit-btn:hover,
+.zen-exit-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--brand-primary);
+}
+.app-page.is-zen .app-topbar,
+.app-page.is-zen .mode-tabs,
+.app-page.is-zen .sub-toolbar,
+.app-page.is-zen .root-cat-bar,
+.app-page.is-zen .aux-chart-card,
+.app-page.is-zen .desktop-side-col,
+.app-page.is-zen .footer-bar {
+  display: none !important;
+}
+.app-page.is-zen .app-wrap {
+  max-width: 720px;
+  min-height: calc(100dvh - 52px);
+  justify-content: center;
+  margin: 0 auto;
+}
+.app-page.is-zen[data-mode="article"] .app-wrap {
+  max-width: 1080px;
+}
+.app-page.is-zen .desktop-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.app-page.is-zen .desktop-main-col > .stage-card {
+  padding: 28px 26px;
+  box-shadow: var(--shadow-md);
+}
+.app-page.is-zen .glyph-stage {
+  min-width: 148px;
+  height: 148px;
+  font-size: 86px;
+}
+
+/* ---- F4: 字格字體（黑體／楷體）與字級微調 ---- */
+.glyph-stage:not(.is-reverse),
+.mobile-glyph:not(.is-reverse),
+.phrase-char,
+.article-cur-glyph,
+.desktop-choice-btn,
+.choice-btn,
+.lookup-glyph:not(.lookup-glyph-code),
+.lookup-vglyph,
+.short-table-char {
+  font-family: var(--font-glyph, var(--font-sans));
+}
+.mobile-glyph.is-reverse {
+  font-family: var(--font-mono);
+}
+.desktop-choice-btn > div,
+.choice-btn .choice-num {
+  font-family: var(--font-sans);
+}
+
+/* 楷體字重保護：避免瀏覽器施加合成粗體導致筆畫糊掉 */
+[data-glyph-font="kai"] .glyph-stage:not(.is-reverse),
+[data-glyph-font="kai"] .mobile-glyph:not(.is-reverse),
+[data-glyph-font="kai"] .phrase-char,
+[data-glyph-font="kai"] .article-cur-glyph,
+[data-glyph-font="kai"] .desktop-choice-btn,
+[data-glyph-font="kai"] .choice-btn,
+[data-glyph-font="kai"] .lookup-glyph:not(.lookup-glyph-code),
+[data-glyph-font="kai"] .lookup-vglyph,
+[data-glyph-font="kai"] .short-table-char {
+  font-weight: 400;
+}
+
+/* 字格偏大模式 */
+[data-glyph-size="lg"] .glyph-stage {
+  font-size: 90px;
+  min-width: 148px;
+  height: 148px;
+}
+[data-glyph-size="lg"] .app-page.is-zen .glyph-stage {
+  font-size: 98px;
+  min-width: 162px;
+  height: 162px;
+}
+[data-glyph-size="lg"] .mobile-glyph {
+  font-size: clamp(50px, min(16vw, 12.5dvh), 92px);
+}
+[data-glyph-size="lg"] .phrase-char {
+  font-size: 54px;
+  min-width: 76px;
+  height: 84px;
+}
+[data-glyph-size="lg"] .article-cur-glyph {
+  font-size: 46px;
+}
+@media (max-width: 720px) {
+  [data-glyph-size="lg"] .phrase-char {
+    font-size: 38px;
+    min-width: 56px;
+    height: 64px;
+  }
+}
+@media (max-height: 620px) {
+  [data-glyph-size="lg"] .mobile-glyph {
+    font-size: clamp(42px, 10.5dvh, 62px);
+  }
+  [data-glyph-size="lg"] .article-cur-glyph {
+    font-size: 32px;
+  }
+}
+@media (max-height: 520px) {
+  [data-glyph-size="lg"] .mobile-glyph {
+    font-size: 44px;
   }
 }

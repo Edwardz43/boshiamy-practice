@@ -13,9 +13,13 @@ import {
 
 export type ThemeId = "ink" | "studio" | "playful" | "minimal";
 export type ColorMode = "system" | "light" | "dark";
+export type GlyphFont = "sans" | "kai";
+export type GlyphSize = "md" | "lg";
 
 export const THEME_KEY = "boshiamy-theme-v1";
 export const COLOR_MODE_KEY = "boshiamy-color-mode-v1";
+export const GLYPH_FONT_KEY = "boshiamy-glyph-font-v1";
+export const GLYPH_SIZE_KEY = "boshiamy-glyph-size-v1";
 
 export function isThemeId(v: unknown): v is ThemeId {
   return v === "ink" || v === "studio" || v === "playful" || v === "minimal";
@@ -24,6 +28,16 @@ export function isThemeId(v: unknown): v is ThemeId {
 export function isColorMode(v: unknown): v is ColorMode {
   return v === "system" || v === "light" || v === "dark";
 }
+
+export function isGlyphFont(v: unknown): v is GlyphFont {
+  return v === "sans" || v === "kai";
+}
+
+export function isGlyphSize(v: unknown): v is GlyphSize {
+  return v === "md" || v === "lg";
+}
+
+const KAI_FAMILY = '"BiauKai", "DFKai-SB", "Kaiti TC", "STKaiti", "TW-Kai", "AR PL UKai TW", serif';
 
 export type ThemeMeta = {
   id: ThemeId;
@@ -425,6 +439,26 @@ function readStoredColorMode(): ColorMode {
   return "system";
 }
 
+function readStoredGlyphFont(): GlyphFont {
+  try {
+    const raw = localStorage.getItem(GLYPH_FONT_KEY);
+    if (isGlyphFont(raw)) return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "sans";
+}
+
+function readStoredGlyphSize(): GlyphSize {
+  try {
+    const raw = localStorage.getItem(GLYPH_SIZE_KEY);
+    if (isGlyphSize(raw)) return raw;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "md";
+}
+
 function getSystemDark(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
@@ -476,19 +510,33 @@ export function applyThemeToDom(theme: GrokTheme): void {
   if (meta) meta.setAttribute("content", theme.metaThemeColor);
 }
 
+export function applyGlyphPrefsToDom(font: GlyphFont, size: GlyphSize): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.glyphFont = font;
+  root.dataset.glyphSize = size;
+  root.style.setProperty("--font-glyph", font === "kai" ? KAI_FAMILY : family);
+  root.style.setProperty("--glyph-scale", size === "lg" ? "1.18" : "1");
+}
+
 export function initThemeFromStorage(): void {
   const id = readStoredTheme();
   const mode = readStoredColorMode();
   const theme = resolveTheme(id, mode, getSystemDark());
   applyThemeToDom(theme);
+  applyGlyphPrefsToDom(readStoredGlyphFont(), readStoredGlyphSize());
 }
 
 export type ThemeContextValue = {
   themeId: ThemeId;
   colorMode: ColorMode;
+  glyphFont: GlyphFont;
+  glyphSize: GlyphSize;
   theme: GrokTheme;
   setThemeId: (id: ThemeId) => void;
   setColorMode: (mode: ColorMode) => void;
+  setGlyphFont: (font: GlyphFont) => void;
+  setGlyphSize: (size: GlyphSize) => void;
   setPreview: (id: ThemeId | null, mode?: ColorMode | null) => void;
   clearPreview: () => void;
 };
@@ -498,9 +546,13 @@ const fallbackTheme = THEMES.ink.light;
 const ThemeContext = createContext<ThemeContextValue>({
   themeId: "ink",
   colorMode: "system",
+  glyphFont: "sans",
+  glyphSize: "md",
   theme: fallbackTheme,
   setThemeId: () => undefined,
   setColorMode: () => undefined,
+  setGlyphFont: () => undefined,
+  setGlyphSize: () => undefined,
   setPreview: () => undefined,
   clearPreview: () => undefined,
 });
@@ -508,6 +560,8 @@ const ThemeContext = createContext<ThemeContextValue>({
 export function ThemeProvider(props: { children: ReactNode }): JSX.Element {
   const [themeId, setThemeIdState] = useState<ThemeId>(readStoredTheme);
   const [colorMode, setColorModeState] = useState<ColorMode>(readStoredColorMode);
+  const [glyphFont, setGlyphFontState] = useState<GlyphFont>(readStoredGlyphFont);
+  const [glyphSize, setGlyphSizeState] = useState<GlyphSize>(readStoredGlyphSize);
   const [previewThemeId, setPreviewThemeId] = useState<ThemeId | null>(null);
   const [previewColorMode, setPreviewColorMode] = useState<ColorMode | null>(null);
   const [systemDark, setSystemDark] = useState<boolean>(getSystemDark);
@@ -539,6 +593,24 @@ export function ThemeProvider(props: { children: ReactNode }): JSX.Element {
     }
   }, []);
 
+  const setGlyphFont = useCallback((font: GlyphFont): void => {
+    setGlyphFontState(font);
+    try {
+      localStorage.setItem(GLYPH_FONT_KEY, font);
+    } catch {
+      /* ignore quota / private mode */
+    }
+  }, []);
+
+  const setGlyphSize = useCallback((size: GlyphSize): void => {
+    setGlyphSizeState(size);
+    try {
+      localStorage.setItem(GLYPH_SIZE_KEY, size);
+    } catch {
+      /* ignore quota / private mode */
+    }
+  }, []);
+
   const setPreview = useCallback((id: ThemeId | null, mode?: ColorMode | null): void => {
     setPreviewThemeId(id);
     if (mode !== undefined) setPreviewColorMode(mode);
@@ -561,17 +633,25 @@ export function ThemeProvider(props: { children: ReactNode }): JSX.Element {
     applyThemeToDom(theme);
   }, [theme]);
 
+  useEffect(() => {
+    applyGlyphPrefsToDom(glyphFont, glyphSize);
+  }, [glyphFont, glyphSize]);
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       themeId,
       colorMode,
+      glyphFont,
+      glyphSize,
       theme,
       setThemeId,
       setColorMode,
+      setGlyphFont,
+      setGlyphSize,
       setPreview,
       clearPreview,
     }),
-    [themeId, colorMode, theme, setThemeId, setColorMode, setPreview, clearPreview],
+    [themeId, colorMode, glyphFont, glyphSize, theme, setThemeId, setColorMode, setGlyphFont, setGlyphSize, setPreview, clearPreview],
   );
 
   return createElement(ThemeContext.Provider, { value }, props.children);

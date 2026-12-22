@@ -116,6 +116,8 @@ export type BackupSettings = {
   sound?: boolean;
   drawOrder?: "random" | "weighted";
   comboFx?: boolean;
+  glyphFont?: "sans" | "kai";
+  glyphSize?: "md" | "lg";
 };
 
 export type TimedRecord = {
@@ -149,6 +151,8 @@ const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
 const VALID_COLOR_MODES = new Set(["system", "light", "dark"]);
 const VALID_DIFFS = new Set(["100", "300", "600", "1000"]);
 const VALID_DRAW_ORDERS = new Set(["random", "weighted"]);
+const VALID_GLYPH_FONTS = new Set(["sans", "kai"]);
+const VALID_GLYPH_SIZES = new Set(["md", "lg"]);
 
 export function sanitizeDailyGoal(raw: unknown): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
@@ -174,6 +178,12 @@ export function sanitizeSettings(raw: unknown): BackupSettings {
     out.drawOrder = r.drawOrder as "random" | "weighted";
   }
   if (typeof r.comboFx === "boolean") out.comboFx = r.comboFx;
+  if (typeof r.glyphFont === "string" && VALID_GLYPH_FONTS.has(r.glyphFont)) {
+    out.glyphFont = r.glyphFont as "sans" | "kai";
+  }
+  if (typeof r.glyphSize === "string" && VALID_GLYPH_SIZES.has(r.glyphSize)) {
+    out.glyphSize = r.glyphSize as "md" | "lg";
+  }
   return out;
 }
 

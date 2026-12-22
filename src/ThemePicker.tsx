@@ -1,5 +1,5 @@
 import { useEffect, useRef, type JSX } from "react";
-import { THEME_LIST, useThemeControl, type ColorMode } from "./theme";
+import { THEME_LIST, useThemeControl, type ColorMode, type GlyphFont, type GlyphSize } from "./theme";
 
 export type NavMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
 
@@ -152,6 +152,16 @@ const COLOR_MODES: { value: ColorMode; label: string }[] = [
   { value: "dark", label: "深色" },
 ];
 
+const GLYPH_FONTS: { value: GlyphFont; label: string }[] = [
+  { value: "sans", label: "預設黑體" },
+  { value: "kai", label: "楷體" },
+];
+
+const GLYPH_SIZES: { value: GlyphSize; label: string }[] = [
+  { value: "md", label: "標準" },
+  { value: "lg", label: "偏大" },
+];
+
 function SwatchDots(props: { colors: [string, string, string, string] }): JSX.Element {
   return (
     <span className="swatch-dots" aria-hidden="true">
@@ -166,7 +176,19 @@ export function DesktopThemeBar(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
-  const { themeId, colorMode, theme, setThemeId, setColorMode, setPreview, clearPreview } = useThemeControl();
+  const {
+    themeId,
+    colorMode,
+    glyphFont,
+    glyphSize,
+    theme,
+    setThemeId,
+    setColorMode,
+    setGlyphFont,
+    setGlyphSize,
+    setPreview,
+    clearPreview,
+  } = useThemeControl();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const currentMeta = THEME_LIST.find((t) => t.id === themeId) ?? THEME_LIST[0];
 
@@ -298,6 +320,47 @@ export function DesktopThemeBar(props: {
               );
             })}
           </div>
+
+          <div className="theme-popover-head" style={{ marginTop: 12 }}>
+            <span className="theme-popover-title">字格排版</span>
+            <span className="theme-popover-hint">僅影響題目字格</span>
+          </div>
+          <div className="glyph-pref-stack">
+            <div className="color-mode-seg glyph-pref-seg" role="group" aria-label="字格字體">
+              {GLYPH_FONTS.map((opt) => {
+                const on = glyphFont === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-testid={"glyph-font-" + opt.value}
+                    aria-pressed={on}
+                    className={"color-mode-chip" + (on ? " is-on" : "")}
+                    onClick={() => setGlyphFont(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="color-mode-seg glyph-pref-seg" role="group" aria-label="字格大小">
+              {GLYPH_SIZES.map((opt) => {
+                const on = glyphSize === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-testid={"glyph-size-" + opt.value}
+                    aria-pressed={on}
+                    className={"color-mode-chip" + (on ? " is-on" : "")}
+                    onClick={() => setGlyphSize(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
@@ -305,7 +368,8 @@ export function DesktopThemeBar(props: {
 }
 
 export function MobileThemeSection(): JSX.Element {
-  const { themeId, colorMode, theme, setThemeId, setColorMode } = useThemeControl();
+  const { themeId, colorMode, glyphFont, glyphSize, theme, setThemeId, setColorMode, setGlyphFont, setGlyphSize } =
+    useThemeControl();
   return (
     <div className="settings-block" data-testid="mobile-theme-section">
       <p className="settings-label">外觀主題</p>
@@ -352,6 +416,43 @@ export function MobileThemeSection(): JSX.Element {
             </button>
           );
         })}
+      </div>
+      <p className="settings-label" style={{ marginTop: 12 }}>字格字體與大小</p>
+      <div className="glyph-pref-stack">
+        <div className="color-mode-seg glyph-pref-seg" role="group" aria-label="字格字體">
+          {GLYPH_FONTS.map((opt) => {
+            const on = glyphFont === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={"glyph-font-" + opt.value}
+                aria-pressed={on}
+                className={"color-mode-chip" + (on ? " is-on" : "")}
+                onClick={() => setGlyphFont(opt.value)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="color-mode-seg glyph-pref-seg" role="group" aria-label="字格大小">
+          {GLYPH_SIZES.map((opt) => {
+            const on = glyphSize === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={"glyph-size-" + opt.value}
+                aria-pressed={on}
+                className={"color-mode-chip" + (on ? " is-on" : "")}
+                onClick={() => setGlyphSize(opt.value)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

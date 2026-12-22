@@ -59,6 +59,7 @@ node test-combo-ui.mjs
 node test-u1-polish-ui.mjs
 node test-puzzle-ui.mjs
 node test-rain-ui.mjs
+node test-f3-f4-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -169,11 +170,13 @@ boshiamy-practice/
 | `boshiamy-device-id-v1` | `dev_` + 8 碼英數字串 | 本機隨機裝置識別碼，讓跨裝置來回同步時可辨識各裝置獨立進度 |
 | `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm?, rainBest? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM、落字雨最高分與波次 |
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
-| `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關 |
+| `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關（桌機／手機／生字本一致生效，0.6 秒自動切換） |
 | `boshiamy-daily-goal-v1` | 數字字串（預設 `"50"`，範圍 10–1000） | 每日目標題數（快捷選項 30／50／100／200） |
 | `boshiamy-sound-v1` | `"1"` \| `"0"` | Web Audio 音效開關 |
 | `boshiamy-theme-v1` | `"ink"` \| `"studio"` \| `"playful"` \| `"minimal"` | 外觀主題 ID |
 | `boshiamy-color-mode-v1` | `"system"` \| `"light"` \| `"dark"` | 淺色／深色／跟隨系統模式 |
+| `boshiamy-glyph-font-v1` | `"sans"` \| `"kai"` | 題目字格字體（預設黑體／系統楷體 fallback，不載入外部字型） |
+| `boshiamy-glyph-size-v1` | `"md"` \| `"lg"` | 題目字格大小（標準／偏大） |
 | `boshiamy-draw-order-v1` | `"random"` \| `"weighted"` | 常用字／簡碼／限時之出題順序（預設 `"random"` 完全隨機，可切換為 `"weighted"` 字頻優先） |
 | `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`/`puzzle-char`/`puzzle-idiom`）洗牌袋剩餘題目與冷卻紀錄持久化 |
 | `boshiamy-fun-game-v1` | `"puzzle"` \| `"rain"` | 趣味館上次開啟的子遊戲 ID |
@@ -217,8 +220,10 @@ boshiamy-practice/
    - **弱點消退機制**：全練習模式（含限時挑戰與生字本複習）答對既有弱點字／字根時自動消退錯誤次數，歸零即移出弱點並顯示畢業回饋；常用字與簡碼模式開啟複習錯字時自動涵蓋全部 1,000 字／全部簡碼並暫時鎖定範圍按鈕（不覆寫原設定），複習清空後顯示溫和完成提示。
    - **26 鍵鍵盤弱點熱區圖**：以 QWERTY 三排鍵帽視覺化呈現 26 鍵失誤分布（支援綜合／字根／拆字切換），點選鍵帽可展開該鍵弱點字根與錯字並串接查碼與生字本。
    - **跨裝置壓縮同步碼與防重複智慧同步**：支援一鍵複製／貼上以瀏覽器原生 `CompressionStream("deflate-raw")` 編碼之 `BSM1:` 同步碼（具 512 KB 編碼上限與 2 MB 串流解壓 Zip-bomb 防護），搭配分裝置每日貢獻紀錄與冪等智慧同步（`sync`），在 Mac 與 iPhone 間反覆來回同步絕不灌水；同時保留 JSON 備份檔匯出／分享／合併／覆蓋匯入。
-4. **外觀、音效與行動端體驗**：
+4. **外觀、音效、專注手感與行動端體驗**：
    - 四套主題（文房墨綠、鍵盤工作室、晴朗練功、極簡）× 明暗模式切換。
+   - **F3 桌機專注模式與跨裝置自動換題**：桌機練習模式支援「專注模式（`⌥Z`）」，隱藏頂欄、模式列、工具列、右側邊欄與頁尾，保留居中放大主舞台與右上浮動「退出專注」鈕（`Esc` 維持跳題不誤退）；「答對自動下一題」移除手機限制，於桌機字根／常用字／簡碼工具列補上開關並與手機設定同步。
+   - **F4 楷體字格與字級切換**：桌機主題彈窗與手機設定抽屜提供「預設黑體／楷體」與「標準／偏大」切換（純系統字型 fallback、不改 CSP），僅套用於題目大字格與字卡（反向認字根英文鍵帽維持等寬字體），並對楷體套用字重保護避免筆畫糊掉；設定納入 `BackupSettings` 白名單與備份還原。
    - **音遊式連擊與狂熱系統（Combo & Fever Mode）**：全 8 種練習與遊戲模式串接連擊狀態機（`idle` → `warm` → `hot` → `fever` 30+），搭配純 Web Audio C 大調五聲音階爬升／泛音／琶音和弦與柔和斷連音、`ComboHud` 浮層、Fever 舞台光暈、特效開關、`prefers-reduced-motion` 降級與個人最高連擊紀錄持久化。
    - 完整手機 RWD 佈局（`MobileChrome` 底部導覽＋設定抽屜＋`OnScreenKeyboard` 虛擬英文鍵盤，嚴守手機端零 `<input>`）。
 

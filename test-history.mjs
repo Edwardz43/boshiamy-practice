@@ -449,4 +449,57 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.equal(mergedLegacy.bestCombo, 45);
 }
 
+// F4: glyphFont / glyphSize allowlist & backup round-trip
+{
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphFont: "sans", glyphSize: "md" }).glyphFont, "sans");
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphFont: "kai", glyphSize: "lg" }).glyphFont, "kai");
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphFont: "kai", glyphSize: "lg" }).glyphSize, "lg");
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphSize: "md" }).glyphSize, "md");
+
+  const badGlyph = H.sanitizeSettings(
+    JSON.parse('{"autoNext":true,"glyphFont":"comic-sans","glyphSize":"xxl","__proto__":{"polluted":true}}'),
+  );
+  assert.equal(badGlyph.glyphFont, undefined);
+  assert.equal(badGlyph.glyphSize, undefined);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphFont: 123, glyphSize: ["lg"] }).glyphFont, undefined);
+  assert.equal(H.sanitizeSettings({ autoNext: false, glyphFont: 123, glyphSize: ["lg"] }).glyphSize, undefined);
+
+  const glyphBackup = H.makeBackup({
+    stats: statsB,
+    history: histB,
+    settings: { autoNext: true, glyphFont: "kai", glyphSize: "lg" },
+    exportedAt: "2026-12-22T00:00:00.000Z",
+  });
+  const parsedGlyph = H.parseBackup(H.backupToJson(glyphBackup));
+  assert.equal(parsedGlyph.ok, true);
+  assert.equal(parsedGlyph.data.settings.glyphFont, "kai");
+  assert.equal(parsedGlyph.data.settings.glyphSize, "lg");
+
+  const curGlyph = { stats: statsA, history: hist, settings: { autoNext: false, glyphFont: "sans", glyphSize: "md" } };
+  const mergedGlyph = H.applyBackup(curGlyph, parsedGlyph.data, "merge");
+  assert.equal(mergedGlyph.settings.glyphFont, "sans");
+  assert.equal(mergedGlyph.settings.glyphSize, "md");
+
+  const replacedGlyph = H.applyBackup(curGlyph, parsedGlyph.data, "replace");
+  assert.equal(replacedGlyph.settings.glyphFont, "kai");
+  assert.equal(replacedGlyph.settings.glyphSize, "lg");
+
+  const legacyGlyph = H.parseBackup(
+    JSON.stringify({
+      version: 1,
+      exportedAt: "2026-11-19T00:00:00.000Z",
+      stats: statsB,
+      history: { days: {} },
+      settings: { autoNext: false },
+    }),
+  );
+  assert.equal(legacyGlyph.ok, true);
+  assert.equal(legacyGlyph.data.settings.glyphFont, undefined);
+  assert.equal(legacyGlyph.data.settings.glyphSize, undefined);
+  const replacedLegacy = H.applyBackup(curGlyph, legacyGlyph.data, "replace");
+  assert.equal(replacedLegacy.settings.glyphFont, undefined);
+  assert.equal(replacedLegacy.settings.glyphSize, undefined);
+}
+
 console.log("ALL OK");
