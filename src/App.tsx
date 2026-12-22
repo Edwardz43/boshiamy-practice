@@ -1,7 +1,9 @@
 import {
   Fragment,
   lazy,
+  startTransition,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -813,6 +815,38 @@ export default function App(): JSX.Element {
     bad: false,
     typed: "",
   });
+  const latestActiveRef = useRef<{ code: string; hintOn: boolean; bad: boolean; typed: string }>({
+    code: "",
+    hintOn: false,
+    bad: false,
+    typed: "",
+  });
+  const showKbRef = useRef<boolean>(showKb);
+  showKbRef.current = showKb;
+  const handleActiveChange = useCallback(
+    (next: { code: string; hintOn: boolean; bad: boolean; typed: string }): void => {
+      const prev = latestActiveRef.current;
+      if (
+        prev.code === next.code &&
+        prev.hintOn === next.hintOn &&
+        prev.bad === next.bad &&
+        prev.typed === next.typed
+      ) {
+        return;
+      }
+      latestActiveRef.current = next;
+      if (!showKbRef.current) return;
+      startTransition(() => {
+        setArticleActive(next);
+      });
+    },
+    [],
+  );
+  useEffect(() => {
+    if (showKb) {
+      setArticleActive(latestActiveRef.current);
+    }
+  }, [showKb]);
 
   const saved = useMemo(() => loadStats(), []);
   const [ok, setOk] = useState<number>(saved.ok);
@@ -2768,7 +2802,7 @@ export default function App(): JSX.Element {
               recordComboHit(correct);
             }}
             onRainFinish={handleRainFinish}
-            onActiveChange={setArticleActive}
+            onActiveChange={handleActiveChange}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
@@ -2807,7 +2841,7 @@ export default function App(): JSX.Element {
               setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               recordComboHit(correct);
             }}
-            onActiveChange={setArticleActive}
+            onActiveChange={handleActiveChange}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
@@ -2855,7 +2889,7 @@ export default function App(): JSX.Element {
                 if (soundOn) playFanfareSound();
               }
             }}
-            onActiveChange={setArticleActive}
+            onActiveChange={handleActiveChange}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
@@ -3579,7 +3613,7 @@ export default function App(): JSX.Element {
                 recordComboHit(correct);
               }}
               onRainFinish={handleRainFinish}
-              onActiveChange={setArticleActive}
+              onActiveChange={handleActiveChange}
               onOpenSettings={() => undefined}
             />
           </Suspense>
@@ -3604,7 +3638,7 @@ export default function App(): JSX.Element {
                 setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
               }}
-              onActiveChange={setArticleActive}
+              onActiveChange={handleActiveChange}
               onOpenSettings={() => undefined}
             />
           </Suspense>
@@ -3662,7 +3696,7 @@ export default function App(): JSX.Element {
                   if (soundOn) playFanfareSound();
                 }
               }}
-              onActiveChange={setArticleActive}
+              onActiveChange={handleActiveChange}
               onOpenSettings={() => undefined}
             />
           </Suspense>

@@ -19,15 +19,32 @@ function hook(p) {
   });
 }
 
+function daysAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+const D0 = daysAgo(7);
+const D1 = daysAgo(6);
+const D2 = daysAgo(5);
+const D3 = daysAgo(4);
+const D4 = daysAgo(3);
+const D5 = daysAgo(2);
+const D6 = daysAgo(1);
+const D3_MD = D3.slice(5);
+const D6_MD = D6.slice(5);
+
 const SEEDED_HISTORY = {
   days: {
-    "2026-11-13": { date: "2026-11-13", roots: { tried: 20, ok: 12, ms: 48000 } },
-    "2026-11-14": { date: "2026-11-14", roots: { tried: 18, ok: 13, ms: 36000 }, chars: { tried: 15, ok: 11, ms: 30000 } },
-    "2026-11-15": { date: "2026-11-15", chars: { tried: 30, ok: 24, ms: 54000 }, timed: { tried: 20, ok: 16, ms: 60000 } },
-    "2026-11-16": { date: "2026-11-16", article: { tried: 80, ok: 70, ms: 180000 } },
-    "2026-11-17": { date: "2026-11-17", roots: { tried: 25, ok: 20, ms: 40000 }, chars: { tried: 22, ok: 19, ms: 33000 } },
-    "2026-11-18": { date: "2026-11-18", roots: { tried: 16, ok: 14, ms: 24000 }, article: { tried: 60, ok: 54, ms: 120000 } },
-    "2026-11-19": { date: "2026-11-19", roots: { tried: 12, ok: 11, ms: 18000 }, chars: { tried: 18, ok: 16, ms: 27000 }, timed: { tried: 14, ok: 12, ms: 60000 } },
+    [D0]: { date: D0, roots: { tried: 20, ok: 12, ms: 48000 } },
+    [D1]: { date: D1, roots: { tried: 18, ok: 13, ms: 36000 }, chars: { tried: 15, ok: 11, ms: 30000 } },
+    [D2]: { date: D2, chars: { tried: 30, ok: 24, ms: 54000 }, timed: { tried: 20, ok: 16, ms: 60000 } },
+    [D3]: { date: D3, article: { tried: 80, ok: 70, ms: 180000 } },
+    [D4]: { date: D4, roots: { tried: 25, ok: 20, ms: 40000 }, chars: { tried: 22, ok: 19, ms: 33000 } },
+    [D5]: { date: D5, roots: { tried: 16, ok: 14, ms: 24000 }, article: { tried: 60, ok: 54, ms: 120000 } },
+    [D6]: { date: D6, roots: { tried: 12, ok: 11, ms: 18000 }, chars: { tried: 18, ok: 16, ms: 27000 }, timed: { tried: 14, ok: 12, ms: 60000 } },
   },
 };
 const SEEDED_STATS = {
@@ -117,8 +134,8 @@ async function runView(name, ctxOpts, scheme) {
   await p.waitForSelector('[data-testid="history-chart-speed"]');
   await p.waitForSelector('[data-testid="history-table"]');
   const table = await p.locator('[data-testid="history-table"]').innerText();
-  assert.match(table, /11-19/);
-  assert.match(table, /11-16/);
+  assert.match(table, new RegExp(D6_MD));
+  assert.match(table, new RegExp(D3_MD));
   assert.match(table, /字根/);
   assert.match(table, /文章/);
   const summary = await p.locator('[data-testid="history-summary"]').innerText();
@@ -147,7 +164,7 @@ async function runView(name, ctxOpts, scheme) {
   const exported = JSON.parse(fs.readFileSync(dlPath, "utf8"));
   assert.equal(exported.version, 1);
   assert.equal(exported.stats.ok, 292);
-  assert.equal(exported.history.days["2026-11-19"].chars.tried, 18);
+  assert.equal(exported.history.days[D6].chars.tried, 18);
   assert.equal(exported.settings.autoNext, false);
   console.log(name, "export ok", download.suggestedFilename());
 
@@ -163,9 +180,9 @@ async function runView(name, ctxOpts, scheme) {
   // replace import with a smaller backup
   const smaller = {
     version: 1,
-    exportedAt: "2026-11-19T00:00:00.000Z",
+    exportedAt: `${D6}T00:00:00.000Z`,
     stats: { ok: 1, tried: 2, streak: 1, missChars: { 天: 1 }, missRoots: {} },
-    history: { days: { "2026-11-19": { date: "2026-11-19", roots: { tried: 2, ok: 1, ms: 2000 } } } },
+    history: { days: { [D6]: { date: D6, roots: { tried: 2, ok: 1, ms: 2000 } } } },
     settings: { autoNext: true },
   };
   await p.locator('[data-testid="history-import-input"]').setInputFiles({
@@ -180,12 +197,12 @@ async function runView(name, ctxOpts, scheme) {
   assert.equal(replaced.stats.ok, 1);
   assert.equal(replaced.stats.tried, 2);
   assert.equal(replaced.stats.missChars["天"], 1);
-  assert.ok(!replaced.history.days["2026-11-16"]);
-  assert.equal(replaced.history.days["2026-11-19"].roots.tried, 2);
+  assert.ok(!replaced.history.days[D3]);
+  assert.equal(replaced.history.days[D6].roots.tried, 2);
   assert.equal(replaced.autoNext, "1");
   const table2 = await p.locator('[data-testid="history-table"]').innerText();
   assert.match(table2, /1 \/ 2/);
-  assert.doesNotMatch(table2, /11-16/);
+  assert.doesNotMatch(table2, new RegExp(D3_MD));
 
   // merge import (exported original) back on top
   await p.locator('[data-testid="history-import-input"]').setInputFiles({
@@ -199,8 +216,8 @@ async function runView(name, ctxOpts, scheme) {
   assert.equal(merged.stats.ok, 293);
   assert.equal(merged.stats.tried, 352);
   assert.equal(merged.stats.streak, 1, "merge keeps current streak");
-  assert.equal(merged.history.days["2026-11-19"].roots.tried, 14);
-  assert.equal(merged.history.days["2026-11-16"].article.tried, 80);
+  assert.equal(merged.history.days[D6].roots.tried, 14);
+  assert.equal(merged.history.days[D3].article.tried, 80);
   assert.equal(merged.autoNext, "1", "merge keeps current settings");
   console.log(name, "import merge/replace ok");
 
