@@ -771,6 +771,7 @@ export default function App(): JSX.Element {
   const [review, setReview] = useState<boolean>(false);
   const [showKb, setShowKb] = useState<boolean>(false);
   const [showShortTable, setShowShortTable] = useState<boolean>(false);
+  const [showMissed, setShowMissed] = useState<boolean>(false);
   const isMobile = useIsMobile();
   const isTouch = useIsTouch();
   const [showSettings, setShowSettings] = useState<boolean>(false);
@@ -1581,6 +1582,7 @@ export default function App(): JSX.Element {
       setLookupPrefill((p) => (p.text ? { ...p, text: "" } : p));
     }
     if (v !== "short") setShowShortTable(false);
+    setShowMissed(false);
     if (v !== "timed") setPhase("idle");
   }
 
@@ -3020,6 +3022,13 @@ export default function App(): JSX.Element {
 
   const isZenEligible = mode !== "lookup" && mode !== "history";
   const zenActive = !isMobile && zenMode && isZenEligible;
+  const showDesktopTodayBar = mode !== "lookup" && mode !== "history" && mode !== "article";
+  const currentMissedCount =
+    mode === "roots"
+      ? missedRootList.length
+      : mode === "short"
+        ? missedShortList.length
+        : missedCharList.length;
 
   return (
     <div
@@ -3258,7 +3267,76 @@ export default function App(): JSX.Element {
           </section>
         ) : null}
 
-        <div className={"desktop-workspace" + (mode === "lookup" || mode === "history" || mode === "article" ? " is-single" : "")}>
+        {showDesktopTodayBar ? (
+          <div
+            className={"desktop-today-bar" + (todayInfo.done ? " is-done" : "")}
+            data-testid="today-card"
+          >
+            <div className="desktop-today-left">
+              <span className="desktop-today-text">
+                {todayInfo.done ? "✓ " : ""}今日 <strong>{todayInfo.tried}</strong> / {dailyGoal} 題
+              </span>
+              <span className="desktop-today-track" aria-hidden="true">
+                <span
+                  className={"desktop-today-fill" + (todayInfo.done ? " is-done" : "")}
+                  style={{ width: todayInfo.pct + "%" }}
+                />
+              </span>
+              <button
+                type="button"
+                className="today-goal-btn"
+                data-testid="daily-goal-btn"
+                title="點擊切換每日目標（30／50／100／200 題）"
+                onClick={cycleDailyGoal}
+              >
+                目標 {dailyGoal}
+              </button>
+              <span className="today-dot" aria-hidden="true">·</span>
+              <span className={streakDays > 0 ? "today-streak-on" : "today-streak-off"}>
+                {streakDays > 0 ? "🔥 連續 " + streakDays + " 天" : "今天開始累積天數"}
+              </span>
+            </div>
+            <div className="desktop-today-actions">
+              {totalWeakCount > 0 ? (
+                <button
+                  type="button"
+                  className={"desktop-today-cta" + (review ? " is-active" : "")}
+                  data-testid="today-review-cta"
+                  disabled={review}
+                  onClick={startWeakReview}
+                >
+                  {review ? "弱點複習中" : `弱點複習 (${totalWeakCount}) →`}
+                </button>
+              ) : null}
+              {wordbook.length > 0 ? (
+                <button
+                  type="button"
+                  className="desktop-today-cta"
+                  data-testid="today-wordbook-cta"
+                  onClick={() => {
+                    switchMode("lookup");
+                    setWordbookPracticeTick((t) => t + 1);
+                  }}
+                >
+                  ★ 生字本 ({wordbook.length})
+                </button>
+              ) : null}
+              {currentMissedCount > 0 ? (
+                <button
+                  type="button"
+                  className={"desktop-today-cta is-subtle" + (showMissed ? " is-on" : "")}
+                  data-testid="desktop-missed-toggle"
+                  aria-expanded={showMissed}
+                  onClick={() => setShowMissed((v) => !v)}
+                >
+                  {showMissed ? "收起常錯" : `常錯 (${currentMissedCount})`}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="desktop-workspace">
           <div
             className={"desktop-main-col" + (isFever ? " is-fever-stage" : "")}
             data-fever={isFever ? "true" : undefined}
@@ -3854,194 +3932,107 @@ export default function App(): JSX.Element {
         ) : null}
 
           </div>
-        {mode === "lookup" || mode === "history" || mode === "article" ? null : (
-          <aside className="desktop-side-col" data-testid="desktop-sidebar">
-            <section className={"stage-card side-card today-card" + (todayInfo.done ? " is-done" : "")} data-testid="today-card">
-              <div className="today-card-top">
-                <div className="today-ring-wrap" aria-hidden="true">
-                  <svg className="today-ring" width="46" height="46" viewBox="0 0 46 46">
-                    <circle className="today-ring-bg" cx="23" cy="23" r="18" />
-                    <circle
-                      className="today-ring-fg"
-                      cx="23"
-                      cy="23"
-                      r="18"
-                      strokeDasharray={113.097}
-                      strokeDashoffset={113.097 * (1 - todayInfo.pct / 100)}
-                    />
-                  </svg>
-                  <span className="today-ring-pct">{todayInfo.done ? "✓" : todayInfo.pct + "%"}</span>
-                </div>
-                <div className="today-info">
-                  <div className="today-head-row">
-                    <h2 style={{ ...theme.font.heading3, margin: 0, fontWeight: theme.weight.semibold }}>今日練功</h2>
-                    <button
-                      type="button"
-                      className="today-goal-btn"
-                      data-testid="daily-goal-btn"
-                      title="點擊切換每日目標（30／50／100／200 題）"
-                      onClick={cycleDailyGoal}
-                    >
-                      目標 {dailyGoal} 題
-                    </button>
-                  </div>
-                  <div className="today-metrics">
-                    <span>
-                      已練 <strong>{todayInfo.tried}</strong> / {dailyGoal} 題
-                    </span>
-                    <span className="today-dot" aria-hidden="true">·</span>
-                    <span className={streakDays > 0 ? "today-streak-on" : "today-streak-off"}>
-                      {streakDays > 0 ? "🔥 連續 " + streakDays + " 天" : "今天開始累積天數"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              {totalWeakCount > 0 ? (
-                <button
-                  type="button"
-                  className="today-review-cta"
-                  data-testid="today-review-cta"
-                  disabled={review}
-                  onClick={startWeakReview}
-                >
-                  <span>{review ? "正在複習弱點字中" : "你有 " + totalWeakCount + " 個弱點待複習"}</span>
-                  {review ? null : <span aria-hidden="true">→</span>}
-                </button>
-              ) : (
-                <p className="today-clean-note">
-                  {todayInfo.done ? "今日目標已達成，手感保持得很好！" : "目前沒有積累弱點字，繼續保持。"}
-                </p>
-              )}
-              {wordbook.length > 0 ? (
-                <button
-                  type="button"
-                  className="today-review-cta"
-                  data-testid="today-wordbook-cta"
-                  onClick={() => {
-                    switchMode("lookup");
-                    setWordbookPracticeTick((t) => t + 1);
-                  }}
-                >
-                  <span>★ 複習生字本（{wordbook.length} 字）</span>
-                  <span aria-hidden="true">→</span>
-                </button>
-              ) : null}
-            </section>
-            <section className="stage-card side-card">
-              <div className="side-card-head">
-                <h2 style={{ ...theme.font.heading3, margin: 0, fontWeight: theme.weight.semibold }}>嘸蝦米鍵盤字根圖</h2>
-                <span className="side-card-badge">即時拆碼</span>
-              </div>
-              <KeyboardChart
-                activeKeys={activeKeys}
-                stepMap={kbStepInfo.map}
-                stepKind={kbStepInfo.kind}
-                compact
-              />
-            </section>
-            <section className="stage-card side-card">
-              <h2 style={{ ...theme.font.heading3, margin: "0 0 8px", fontWeight: theme.weight.semibold }}>這輪最常錯的</h2>
-              {mode === "roots" ? (
-                missedRootList.length === 0 ? (
-                  <p style={{ ...theme.font.body1, color: theme.text.secondary, margin: 0 }}>還沒有錯的字根。</p>
-                ) : (
-                  <div className="missed-grid">
-                    {missedRootList.map((x) => {
-                      const [k, g] = x.id.split(":");
-                      return (
-                        <div key={x.id} className="missed-card">
-                          <span className="missed-card-glyph">{g}</span>
-                          <span className="missed-card-code">{up(k)} 鍵</span>
-                          <span className="missed-card-count">錯 {x.n} 次</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : mode === "short" ? (
-                missedShortList.length === 0 ? (
-                  <p style={{ ...theme.font.body1, color: theme.text.secondary, margin: 0 }}>
-                    還沒有簡碼錯字。可用「複習錯字」專攻常錯的題。
-                  </p>
-                ) : (
-                  <div className="missed-grid">
-                    {missedShortList.map((x) => {
-                      const item = CHARS.find((c) => c.c === x.id);
-                      const sc = item ? fmtCodes(shortCodesOf(item)) : "";
-                      const fc = item && fullCodesOf(item).length > 0 ? fmtCodes(fullCodesOf(item)) : "";
-                      const starred = wordbookSet.has(x.id);
-                      return (
-                        <div key={x.id} className="missed-card is-interactive">
-                          <button
-                            type="button"
-                            className={"missed-card-star" + (starred ? " is-starred" : "")}
-                            data-testid="sidebar-missed-star"
-                            data-char={x.id}
-                            aria-pressed={starred}
-                            aria-label={(starred ? "移出生字本：" : "加入生字本：") + x.id}
-                            onClick={() => toggleWordbook(x.id)}
-                          >
-                            {starred ? "★" : "☆"}
-                          </button>
-                          <button
-                            type="button"
-                            className="missed-card-main"
-                            data-testid="sidebar-missed-lookup"
-                            data-char={x.id}
-                            title={"查「" + x.id + "」字碼"}
-                            onClick={() => openLookupFor(x.id)}
-                          >
-                            <span className="missed-card-glyph">{x.id}</span>
-                            <span className="missed-card-code">簡碼 {sc}</span>
-                            {fc ? <span className="missed-card-full">全碼 {fc}</span> : null}
-                            <span className="missed-card-count">錯 {x.n} 次</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : missedCharList.length === 0 ? (
-                <p style={{ ...theme.font.body1, color: theme.text.secondary, margin: 0 }}>還沒有錯字。可用「複習錯字」專攻常錯的題。</p>
-              ) : (
-                <div className="missed-grid">
-                  {missedCharList.map((x) => {
-                    const item = CHARS.find((c) => c.c === x.id);
-                    const starred = wordbookSet.has(x.id);
-                    return (
-                      <div key={x.id} className="missed-card is-interactive">
-                        <button
-                          type="button"
-                          className={"missed-card-star" + (starred ? " is-starred" : "")}
-                          data-testid="sidebar-missed-star"
-                          data-char={x.id}
-                          aria-pressed={starred}
-                          aria-label={(starred ? "移出生字本：" : "加入生字本：") + x.id}
-                          onClick={() => toggleWordbook(x.id)}
-                        >
-                          {starred ? "★" : "☆"}
-                        </button>
-                        <button
-                          type="button"
-                          className="missed-card-main"
-                          data-testid="sidebar-missed-lookup"
-                          data-char={x.id}
-                          title={"查「" + x.id + "」字碼"}
-                          onClick={() => openLookupFor(x.id)}
-                        >
-                          <span className="missed-card-glyph">{x.id}</span>
-                          <span className="missed-card-code">{item ? fmtCodes(item.k.slice(0, 2)) : ""}</span>
-                          <span className="missed-card-count">錯 {x.n} 次</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </aside>
-        )}
         </div>
+
+        {showDesktopTodayBar && showMissed && currentMissedCount > 0 ? (
+          <section className="stage-card desktop-missed-panel" data-testid="desktop-missed-panel">
+            <div className="desktop-missed-head">
+              <h2 style={{ ...theme.font.heading3, margin: 0, fontWeight: theme.weight.semibold }}>這輪最常錯的</h2>
+              <button
+                type="button"
+                className="desktop-today-cta is-subtle"
+                onClick={() => setShowMissed(false)}
+              >
+                收起
+              </button>
+            </div>
+            {mode === "roots" ? (
+              <div className="missed-grid">
+                {missedRootList.map((x) => {
+                  const [k, g] = x.id.split(":");
+                  return (
+                    <div key={x.id} className="missed-card">
+                      <span className="missed-card-glyph">{g}</span>
+                      <span className="missed-card-code">{up(k)} 鍵</span>
+                      <span className="missed-card-count">錯 {x.n} 次</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : mode === "short" ? (
+              <div className="missed-grid">
+                {missedShortList.map((x) => {
+                  const item = CHARS.find((c) => c.c === x.id);
+                  const sc = item ? fmtCodes(shortCodesOf(item)) : "";
+                  const fc = item && fullCodesOf(item).length > 0 ? fmtCodes(fullCodesOf(item)) : "";
+                  const starred = wordbookSet.has(x.id);
+                  return (
+                    <div key={x.id} className="missed-card is-interactive">
+                      <button
+                        type="button"
+                        className={"missed-card-star" + (starred ? " is-starred" : "")}
+                        data-testid="sidebar-missed-star"
+                        data-char={x.id}
+                        aria-pressed={starred}
+                        aria-label={(starred ? "移出生字本：" : "加入生字本：") + x.id}
+                        onClick={() => toggleWordbook(x.id)}
+                      >
+                        {starred ? "★" : "☆"}
+                      </button>
+                      <button
+                        type="button"
+                        className="missed-card-main"
+                        data-testid="sidebar-missed-lookup"
+                        data-char={x.id}
+                        title={"查「" + x.id + "」字碼"}
+                        onClick={() => openLookupFor(x.id)}
+                      >
+                        <span className="missed-card-glyph">{x.id}</span>
+                        <span className="missed-card-code">簡碼 {sc}</span>
+                        {fc ? <span className="missed-card-full">全碼 {fc}</span> : null}
+                        <span className="missed-card-count">錯 {x.n} 次</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="missed-grid">
+                {missedCharList.map((x) => {
+                  const item = CHARS.find((c) => c.c === x.id);
+                  const starred = wordbookSet.has(x.id);
+                  return (
+                    <div key={x.id} className="missed-card is-interactive">
+                      <button
+                        type="button"
+                        className={"missed-card-star" + (starred ? " is-starred" : "")}
+                        data-testid="sidebar-missed-star"
+                        data-char={x.id}
+                        aria-pressed={starred}
+                        aria-label={(starred ? "移出生字本：" : "加入生字本：") + x.id}
+                        onClick={() => toggleWordbook(x.id)}
+                      >
+                        {starred ? "★" : "☆"}
+                      </button>
+                      <button
+                        type="button"
+                        className="missed-card-main"
+                        data-testid="sidebar-missed-lookup"
+                        data-char={x.id}
+                        title={"查「" + x.id + "」字碼"}
+                        onClick={() => openLookupFor(x.id)}
+                      >
+                        <span className="missed-card-glyph">{x.id}</span>
+                        <span className="missed-card-code">{item ? fmtCodes(item.k.slice(0, 2)) : ""}</span>
+                        <span className="missed-card-count">錯 {x.n} 次</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : null}
 
         <footer className="footer-bar">
           <details className="sources-details">

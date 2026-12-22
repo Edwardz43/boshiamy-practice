@@ -110,9 +110,6 @@ export default function FunHub(props: {
           );
         })}
       </div>
-      {!isMobile ? (
-        <span className="fun-hub-note">每日挑戰、益智與街機模式統一收納於此</span>
-      ) : null}
     </div>
   ) : null;
 

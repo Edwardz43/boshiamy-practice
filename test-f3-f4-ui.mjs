@@ -77,13 +77,17 @@ function isKaiFontFamily(ff) {
   await p.keyboard.press("Alt+Digit2");
   await p.waitForSelector(".glyph-stage");
 
+  // Single-column desktop layout: no sidebar, compact today bar visible
+  assert.equal(await p.locator(".desktop-side-col").count(), 0, "desktop-side-col must be removed");
+  assert.equal(await p.locator('[data-testid="today-card"]').isVisible(), true, "today bar visible in normal mode");
+
   // --- F3: Desktop Zen Mode ---
   await p.click('[data-testid="zen-mode-toggle"]');
   await p.waitForSelector('.app-page[data-zen="true"]');
   assert.equal(await p.locator('[data-testid="zen-exit-btn"]').isVisible(), true);
   assert.equal(await p.locator(".app-topbar").isVisible(), false, "topbar hidden in zen mode");
   assert.equal(await p.locator(".mode-tabs").isVisible(), false, "mode-tabs hidden in zen mode");
-  assert.equal(await p.locator(".desktop-side-col").isVisible(), false, "side-col hidden in zen mode");
+  assert.equal(await p.locator('[data-testid="today-card"]').isVisible(), false, "today bar hidden in zen mode");
   assert.equal(await p.locator(".footer-bar").isVisible(), false, "footer hidden in zen mode");
   await checkNoOverflow(p, "desktop zen light");
 
@@ -106,6 +110,7 @@ function isKaiFontFamily(ff) {
   await p.click('[data-testid="zen-exit-btn"]');
   await p.waitForFunction(() => !document.querySelector('.app-page[data-zen="true"]'));
   assert.equal(await p.locator(".app-topbar").isVisible(), true);
+  assert.equal(await p.locator('[data-testid="today-card"]').isVisible(), true, "today bar visible after exiting zen mode");
 
   // Alt+Z toggles zen mode on and off
   await p.keyboard.press("Alt+KeyZ");
@@ -197,6 +202,42 @@ function isKaiFontFamily(ff) {
 
   const v = await p.evaluate(() => window.__cspViolations || []);
   cspViolations.push(...v.map((x) => ({ ctx: "desktop", ...x })));
+  await ctx.close();
+}
+
+// 1b) Desktop collapsible missed panel
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    locale: "zh-TW",
+    colorScheme: "dark",
+  });
+  await addCspListener(ctx);
+  await ctx.addInitScript(() => {
+    localStorage.setItem(
+      "boshiamy-practice-stats-v1",
+      JSON.stringify({ ok: 10, tried: 12, streak: 1, missChars: { 我: 2 }, missRoots: { "d:日": 1 } }),
+    );
+  });
+  const p = await ctx.newPage();
+  hook(p);
+  await p.goto(BASE, { waitUntil: "networkidle" });
+  await p.keyboard.press("Alt+Digit2");
+  await p.waitForSelector(".glyph-stage");
+
+  assert.equal(await p.locator('[data-testid="desktop-missed-panel"]').count(), 0, "missed panel should be collapsed by default");
+  const toggle = p.locator('[data-testid="desktop-missed-toggle"]');
+  assert.equal(await toggle.isVisible(), true, "missed toggle button should be visible");
+  await toggle.click();
+  await p.waitForSelector('[data-testid="desktop-missed-panel"]');
+  assert.equal(await p.locator('[data-testid="sidebar-missed-star"]').count(), 1, "star button inside missed panel");
+  assert.equal(await p.locator('[data-testid="sidebar-missed-lookup"]').count(), 1, "lookup button inside missed panel");
+  await toggle.click();
+  assert.equal(await p.locator('[data-testid="desktop-missed-panel"]').count(), 0, "missed panel should collapse again");
+  await checkNoOverflow(p, "desktop missed panel");
+
+  const v = await p.evaluate(() => window.__cspViolations || []);
+  cspViolations.push(...v.map((x) => ({ ctx: "desktop-missed", ...x })));
   await ctx.close();
 }
 

@@ -19,7 +19,7 @@ button, input, textarea { font: inherit; }
   background: var(--bg-base);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  padding: 20px 18px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 18px calc(28px + env(safe-area-inset-bottom, 0px));
 }
 .app-wrap {
   width: 100%;
@@ -27,51 +27,32 @@ button, input, textarea { font: inherit; }
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
 }
 .desktop-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(350px, 0.98fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
   width: 100%;
   min-width: 0;
 }
-.desktop-workspace.is-single {
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (max-width: 1020px) {
-  .desktop-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.desktop-main-col,
-.desktop-side-col {
+.desktop-main-col {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
-.side-card {
-  padding: 18px 18px;
+.desktop-missed-panel {
+  padding: 16px 18px;
 }
-.side-card-head {
+.desktop-missed-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
-}
-.side-card-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--fill-primary-soft);
-  color: var(--text-accent);
 }
 .missed-grid {
   display: grid;
@@ -615,73 +596,53 @@ button, input, textarea { font: inherit; }
   flex-shrink: 0;
 }
 
-/* 今日練功卡 */
-.today-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: border-color 0.2s ease;
-}
-.today-card.is-done {
-  border-color: var(--text-success);
-}
-.today-card-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.today-ring-wrap {
-  position: relative;
-  width: 46px;
-  height: 46px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.today-ring {
-  transform: rotate(-90deg);
-  display: block;
-}
-.today-ring-bg {
-  fill: none;
-  stroke: var(--border-subtle);
-  stroke-width: 4.5;
-}
-.today-ring-fg {
-  fill: none;
-  stroke: var(--brand-primary);
-  stroke-width: 4.5;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.35s ease, stroke 0.2s ease;
-}
-.today-card.is-done .today-ring-fg {
-  stroke: var(--text-success);
-}
-.today-ring-pct {
-  position: absolute;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.today-card.is-done .today-ring-pct {
-  color: var(--text-success);
-  font-size: 14px;
-}
-.today-info {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.today-head-row {
+/* 桌機精簡單行今日進度條 */
+.desktop-today-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 36px;
+  padding: 5px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.2s ease;
+}
+.desktop-today-bar.is-done {
+  border-color: color-mix(in srgb, var(--text-success) 55%, var(--border-subtle));
+}
+.desktop-today-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+}
+.desktop-today-text strong {
+  color: var(--text-primary);
+}
+.desktop-today-track {
+  width: 84px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.desktop-today-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-primary);
+  transition: width 0.3s ease;
+}
+.desktop-today-fill.is-done {
+  background: var(--text-success);
 }
 .today-goal-btn {
   border: 1px solid var(--border-default);
@@ -699,18 +660,6 @@ button, input, textarea { font: inherit; }
   border-color: var(--brand-primary);
   color: var(--text-accent);
 }
-.today-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.today-metrics strong {
-  color: var(--text-primary);
-}
 .today-dot {
   color: var(--text-tertiary);
 }
@@ -721,36 +670,53 @@ button, input, textarea { font: inherit; }
 .today-streak-off {
   color: var(--text-tertiary);
 }
-.today-review-cta {
+.desktop-today-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: var(--radius-control);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.desktop-today-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
   border: 1px solid var(--brand-primary);
   background: var(--fill-primary-soft);
   color: var(--text-accent);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.08s ease, background-color 0.14s ease;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
-.today-review-cta:hover:not(:disabled) {
-  transform: translateY(-1px);
+.desktop-today-cta:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+  background: color-mix(in srgb, var(--brand-primary) 18%, var(--bg-elevated));
 }
-.today-review-cta:disabled {
-  opacity: 0.72;
+.desktop-today-cta:disabled {
+  opacity: 0.7;
   cursor: default;
   border-color: var(--border-default);
   background: var(--bg-base);
   color: var(--text-secondary);
 }
-.today-clean-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-tertiary);
+.desktop-today-cta.is-subtle {
+  border-color: var(--border-default);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+}
+.desktop-today-cta.is-subtle:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+.desktop-today-cta.is-subtle.is-on {
+  border-color: var(--brand-primary);
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
 }
 
 /* 共用按鈕與膠囊 */
@@ -4222,7 +4188,8 @@ html.mobile-practice #root {
 .fun-hub-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  padding: 18px 22px;
+  gap: 12px;
 }
 
 .mobile-stage:has(.fun-hub-mobile-body) {
@@ -4249,7 +4216,12 @@ html.mobile-practice #root {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 10px;
+  padding-right: 176px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.fun-hub-mobile-body .fun-hub-bar {
+  padding-right: 12px;
 }
 
 .fun-hub-tabs {
@@ -4261,11 +4233,6 @@ html.mobile-practice #root {
 
 .fun-hub-tab {
   font-weight: 600;
-}
-
-.fun-hub-note {
-  font-size: 12px;
-  color: var(--text-tertiary);
 }
 
 .puzzle-stage {
@@ -4321,6 +4288,11 @@ html.mobile-practice #root {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.fun-hub-card .puzzle-toolbar {
+  max-width: 760px;
+  margin: 0 auto;
 }
 
 .puzzle-toolbar-group {
@@ -4750,6 +4722,11 @@ html.mobile-practice #root {
   gap: 12px;
 }
 
+.rain-stage:not(.is-mobile) {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
 .rain-stage.is-mobile {
   flex: 1 1 auto;
   min-height: 0;
@@ -4828,7 +4805,7 @@ html.mobile-practice #root {
 .rain-arena {
   position: relative;
   width: 100%;
-  height: 360px;
+  height: clamp(260px, calc(100dvh - 410px), 380px);
   border-radius: 16px;
   border: 1.5px solid var(--border-default);
   background:
@@ -5418,7 +5395,8 @@ html.mobile-practice #root {
 .app-page.is-zen .sub-toolbar,
 .app-page.is-zen .root-cat-bar,
 .app-page.is-zen .aux-chart-card,
-.app-page.is-zen .desktop-side-col,
+.app-page.is-zen .desktop-today-bar,
+.app-page.is-zen .desktop-missed-panel,
 .app-page.is-zen .footer-bar {
   display: none !important;
 }
@@ -5430,6 +5408,12 @@ html.mobile-practice #root {
 }
 .app-page.is-zen[data-mode="article"] .app-wrap {
   max-width: 1080px;
+}
+.app-page.is-zen[data-mode="fun"] .app-wrap {
+  max-width: 920px;
+}
+.app-page.is-zen .rain-arena {
+  height: clamp(320px, calc(100dvh - 260px), 480px);
 }
 .app-page.is-zen .desktop-workspace {
   grid-template-columns: minmax(0, 1fr);

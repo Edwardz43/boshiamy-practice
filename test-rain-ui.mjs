@@ -75,6 +75,13 @@ async function assertInViewport(p, testId, vpHeight, label) {
   await p.waitForSelector('[data-testid="rain-drop"]');
   await checkNoOverflow(p, "desktop-rain-playing");
 
+  // Single-column desktop: no sidebar, centered wide arena
+  assert.equal(await p.locator(".desktop-side-col").count(), 0, "desktop-side-col should be removed");
+  const arenaBox = await p.locator('[data-testid="rain-arena"]').boundingBox();
+  assert.ok(arenaBox && arenaBox.width >= 720, `expected wide rain-arena >= 720px, got ${arenaBox?.width}`);
+  const arenaCenter = arenaBox.x + arenaBox.width / 2;
+  assert.ok(Math.abs(arenaCenter - 1280 / 2) <= 4, `expected centered rain-arena, center=${arenaCenter}`);
+
   // Read first drop code and verify prefix lock + exact shot
   const code = await p.locator('[data-testid="rain-drop"]').first().getAttribute("data-code");
   assert.ok(code && code.length >= 1, "drop should expose data-code");
@@ -117,6 +124,33 @@ async function assertInViewport(p, testId, vpHeight, label) {
 
   const v = await p.evaluate(() => window.__cspViolations || []);
   for (const x of v) cspViolations.push({ view: "desktop", ...x });
+  await ctx.close();
+}
+
+// ---- Desktop laptop viewport (1280x760, dark): arena + input fit on one screen ----
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 760 },
+    locale: "zh-TW",
+    colorScheme: "dark",
+  });
+  await attachCsp(ctx);
+  const p = await ctx.newPage();
+  hook(p);
+  await p.goto(BASE, { waitUntil: "networkidle" });
+  await p.click('[data-testid="mode-tab-fun"]');
+  await p.waitForSelector('[data-testid="fun-hub-bar"]');
+  await p.click('[data-testid="fun-game-rain"]');
+  await p.waitForSelector('[data-testid="rain-start-btn"]');
+  await p.click('[data-testid="rain-start-btn"]');
+  await p.waitForSelector('[data-testid="rain-input"]');
+  await checkNoOverflow(p, "desktop-1280x760-rain");
+  const arenaBox = await p.locator('[data-testid="rain-arena"]').boundingBox();
+  const inputBox = await p.locator('[data-testid="rain-input"]').boundingBox();
+  assert.ok(arenaBox && arenaBox.y + arenaBox.height <= 762, `rain-arena bottom ${arenaBox ? Math.round(arenaBox.y + arenaBox.height) : "null"} > 762`);
+  assert.ok(inputBox && inputBox.y + inputBox.height <= 762, `rain-input bottom ${inputBox ? Math.round(inputBox.y + inputBox.height) : "null"} > 762`);
+  const v = await p.evaluate(() => window.__cspViolations || []);
+  for (const x of v) cspViolations.push({ view: "desktop-1280x760", ...x });
   await ctx.close();
 }
 
