@@ -40,6 +40,7 @@ node test-sync-code.mjs
 node test-sound.mjs
 node test-puzzle.mjs
 node test-rain.mjs
+node test-daily.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -60,6 +61,7 @@ node test-u1-polish-ui.mjs
 node test-puzzle-ui.mjs
 node test-rain-ui.mjs
 node test-f3-f4-ui.mjs
+node test-daily-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -110,6 +112,7 @@ boshiamy-practice/
 │   ├── rootFilterLogic.ts      # 字根分類篩選與反向選擇題全體干擾選項抽樣（純函式）
 │   ├── puzzleLogic.ts          # 看碼猜字／成語填空出題、防歧義干擾項篩選與計分（純函式）
 │   ├── rainLogic.ts            # 落字雨波次、速度曲線、車道分配、前綴鎖定與命中判定（純函式）
+│   ├── dailyChallengeLogic.ts  # 蝦米日報日期種子確定性抽題（6 常用＋5 簡碼＋3 弱點＋1 魔王）、評級與 Emoji 戰績卡（純函式）
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
@@ -126,6 +129,7 @@ boshiamy-practice/
 │   ├── FunHub.tsx              # 趣味館統一入口與子遊戲切換殼層（lazy chunk）
 │   ├── CodePuzzleMode.tsx      # 看碼猜字／成語填空互動測驗元件（手機零 <input>）
 │   ├── CharRainMode.tsx        # 落字雨街機防禦打字遊戲元件（手機零 <input>）
+│   ├── DailyChallengeMode.tsx  # 蝦米日報每日挑戰與戰績分享卡元件（手機零 <input>）
 │   ├── LookupMode.tsx          # 查碼與生字本入口介面（lazy chunk）
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
 │   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
@@ -166,9 +170,9 @@ boshiamy-practice/
 | Key | 型別／格式 | 說明 |
 | :--- | :--- | :--- |
 | `boshiamy-practice-stats-v1` | `SavedStats`（`{ ok, tried, streak, missChars, missRoots }`） | 累計答對／作答數、目前連對、錯字與錯字根計數 |
-| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`/`puzzle`/`rain`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
+| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`/`puzzle`/`rain`/`daily`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
 | `boshiamy-device-id-v1` | `dev_` + 8 碼英數字串 | 本機隨機裝置識別碼，讓跨裝置來回同步時可辨識各裝置獨立進度 |
-| `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm?, rainBest? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM、落字雨最高分與波次 |
+| `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm?, rainBest?, dailyChallenge? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM、落字雨最高分與波次、蝦米日報近 60 天正式紀錄與最長連勝 |
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
 | `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關（桌機／手機／生字本一致生效，0.6 秒自動切換） |
 | `boshiamy-daily-goal-v1` | 數字字串（預設 `"50"`，範圍 10–1000） | 每日目標題數（快捷選項 30／50／100／200） |
@@ -179,7 +183,7 @@ boshiamy-practice/
 | `boshiamy-glyph-size-v1` | `"md"` \| `"lg"` | 題目字格大小（標準／偏大） |
 | `boshiamy-draw-order-v1` | `"random"` \| `"weighted"` | 常用字／簡碼／限時之出題順序（預設 `"random"` 完全隨機，可切換為 `"weighted"` 字頻優先） |
 | `boshiamy-draw-bags-v1` | `Record<string, DrawBag>` | 各練習模式（`roots`/`chars`/`short`/`phrases`/`offlineArticles`/`wordbook`/`puzzle-char`/`puzzle-idiom`）洗牌袋剩餘題目與冷卻紀錄持久化 |
-| `boshiamy-fun-game-v1` | `"puzzle"` \| `"rain"` | 趣味館上次開啟的子遊戲 ID |
+| `boshiamy-fun-game-v1` | `"daily"` \| `"puzzle"` \| `"rain"` | 趣味館上次開啟的子遊戲 ID（預設 `"puzzle"`） |
 | `boshiamy-puzzle-clue-v1` | `"1"` \| `"0"` | 看碼猜字預設是否顯示逐鍵字根線索（關閉即盲猜模式） |
 | `boshiamy-rain-diff-v1` | `"chill"` \| `"normal"` \| `"turbo"` | 落字雨難度設定（悠閒／標準／狂風） |
 | `boshiamy-best-combo-v1` | 非負整數文字 | 歷史最高連擊數（同步納入個人最佳紀錄與備份匯出入） |
@@ -209,6 +213,7 @@ boshiamy-practice/
    - **限時挑戰（`timed`）**：限時記分、難度分級（預設完全隨機洗牌袋，支援切換字頻加權）與個人最佳／近期紀錄。
    - **文章練習（`article`）**：預設即以內建 12 篇「離線精選」短文秒開即練（洗牌袋隨機選篇與「換一篇」12 篇不重複循環），免等待外部請求；支援主動切換「維基隨機」條目或「自訂貼上」文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
    - **趣味館（`fun`，統一收納互動遊戲／益智模式，頂層分頁固定 9 頁 `⌥9`）**：
+     - **F7「蝦米日報（Daily Challenge）」（`daily`）**：收納於趣味館 `FunHub.tsx`，以本地日期 `YYYY-MM-DD` 確定性種子（FNV-1a + Mulberry32）固定生成 15 題（6 常用字＋5 嚴格簡碼＋3 個人弱點加權＋1 題精選台灣正體多筆畫魔王字）；當日首次完賽鎖定正式成績並累計日報連勝（`dailyChallenge` 納入 `PersonalBests`、JSON 備份與 `BSM1:` 同步碼），完賽產出 Wordle 風格 15 格 Emoji 戰績卡（🟩 ≤3s 秒殺／🟨 穩過／🟥 失誤／👑 魔王通關）支援一鍵複製與無限練習重玩；未完賽時分頁顯示小圓點提醒，手機端零 `<input>`。
      - **F10「看碼猜字／成語填空」（`puzzle`）**：支援單字前 300／600／1000 分級與四字成語填空、字根線索／盲猜模式切換與偷看線索（`/`）、嚴格防歧義 4 選 1 干擾項（絕不出現同碼字），答後串接 `KeycapBreakdown`、`SimpHintBar`、生字本收藏、查碼跳轉、五聲音階連擊與弱點消退，手機單手點擊即可遊玩（零 `<input>`）。
      - **F8「落字雨」（`rain`）**：街機防禦打字遊戲，支援悠閒／標準／狂風難度、5 車道落下與首碼前綴自動鎖定、`✨ 簡碼流星` 高分加成與 `+♥ 弱點字` 擊落回血、波次加速與升級提示、切頁／開抽屜自動暫停、個人最高分紀錄持久化（含 `BSM1:` 同步碼與 JSON 備份），結算頁可一鍵收藏漏接字或查碼；手機端自動放慢落速並搭配 `OnScreenKeyboard`（零 `<input>`）。
 2. **查碼與生字本（`lookup`）**：

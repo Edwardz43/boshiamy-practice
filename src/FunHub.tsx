@@ -1,15 +1,22 @@
 import { useState, type JSX, type ReactNode } from "react";
 import type { GrokTheme } from "./theme";
-import type { RainBest } from "./historyLogic";
+import {
+  localDate,
+  type DailyChallengeStore,
+  type DailyRunRecord,
+  type RainBest,
+} from "./historyLogic";
 import { FUN_GAME_KEY, type PuzzleCharSource } from "./puzzleLogic";
+import DailyChallengeMode from "./DailyChallengeMode";
 import CodePuzzleMode from "./CodePuzzleMode";
 import CharRainMode from "./CharRainMode";
 import { IconGearButton, MobileShell } from "./MobileChrome";
 import { BrandMark } from "./ThemePicker";
 
-export type FunGameId = "puzzle" | "rain";
+export type FunGameId = "daily" | "puzzle" | "rain";
 
 const FUN_GAMES: { id: FunGameId; label: string; shortLabel: string }[] = [
+  { id: "daily", label: "蝦米日報", shortLabel: "日報" },
   { id: "puzzle", label: "看碼猜字", shortLabel: "猜字" },
   { id: "rain", label: "落字雨", shortLabel: "落字雨" },
 ];
@@ -43,12 +50,20 @@ export default function FunHub(props: {
   wordbook?: string[];
   missChars?: Record<string, number>;
   rainBest?: RainBest;
+  dailyStore?: DailyChallengeStore;
   onToggleWordbook?: (ch: string) => void;
   onAddWordbookMany?: (chars: string[]) => void;
   onLookupChar?: (ch: string) => void;
   onMiss: (ch: string) => void;
-  onAttempt?: (info: { game?: "puzzle" | "rain"; ch: string; correct: boolean; ms: number }) => void;
+  onAttempt?: (info: { game?: "daily" | "puzzle" | "rain"; ch: string; correct: boolean; ms: number }) => void;
   onRainFinish?: (run: { score: number; wave: number; hits: number }) => boolean;
+  onDailyFinish?: (run: DailyRunRecord) => {
+    recorded: boolean;
+    alreadyDone: boolean;
+    streak: number;
+    bestStreak: number;
+    isNewBestStreak: boolean;
+  };
   onActiveChange?: (info: { code: string; hintOn: boolean; bad: boolean; typed: string }) => void;
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
@@ -64,6 +79,8 @@ export default function FunHub(props: {
     setActiveGame(id);
     saveGame(id);
   }
+
+  const todayDailyDone = Boolean(props.dailyStore?.runs[localDate()]);
 
   const showHubBar = !isMobile || FUN_GAMES.length > 1;
   const hubBar = showHubBar ? (
@@ -81,19 +98,45 @@ export default function FunHub(props: {
               className={"ui-pill fun-hub-tab" + (on ? " is-on" : "")}
               onClick={() => selectGame(g.id)}
             >
-              {isMobile ? g.shortLabel : g.label}
+              <span>{isMobile ? g.shortLabel : g.label}</span>
+              {g.id === "daily" && !todayDailyDone ? (
+                <span
+                  className="fun-hub-dot"
+                  data-testid="daily-unread-dot"
+                  aria-label="今日尚未完成"
+                />
+              ) : null}
             </button>
           );
         })}
       </div>
       {!isMobile ? (
-        <span className="fun-hub-note">蝦米日報等趣味模式將陸續收納於此</span>
+        <span className="fun-hub-note">每日挑戰、益智與街機模式統一收納於此</span>
       ) : null}
     </div>
   ) : null;
 
   const gameContent =
-    activeGame === "rain" ? (
+    activeGame === "daily" ? (
+      <DailyChallengeMode
+        theme={theme}
+        isMobile={isMobile}
+        chars={props.chars}
+        reps={props.reps}
+        sheetOpen={props.sheetOpen}
+        soundOn={props.soundOn}
+        wordbook={props.wordbook}
+        missChars={props.missChars}
+        dailyStore={props.dailyStore}
+        onToggleWordbook={props.onToggleWordbook}
+        onAddWordbookMany={props.onAddWordbookMany}
+        onLookupChar={props.onLookupChar}
+        onMiss={props.onMiss}
+        onAttempt={(info) => props.onAttempt?.({ game: "daily", ...info })}
+        onDailyFinish={props.onDailyFinish}
+        onActiveChange={props.onActiveChange}
+      />
+    ) : activeGame === "rain" ? (
       <CharRainMode
         theme={theme}
         isMobile={isMobile}

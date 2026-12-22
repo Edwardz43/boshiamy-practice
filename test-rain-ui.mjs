@@ -138,7 +138,7 @@ for (const vp of [
 
   await p.click('[data-testid="mobile-mode-chip-fun"]');
   await p.waitForSelector('[data-testid="fun-hub-bar"]');
-  assert.equal(await p.locator(".fun-hub-tab").count(), 2, `${vp.name}: should show 2 game tabs`);
+  assert.equal(await p.locator(".fun-hub-tab").count(), 3, `${vp.name}: should show 3 game tabs`);
   await p.click('[data-testid="fun-game-rain"]');
   await p.waitForSelector('[data-testid="rain-stage"]');
   await checkNoOverflow(p, `${vp.name}-rain-idle`);

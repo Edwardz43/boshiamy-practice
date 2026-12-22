@@ -64,8 +64,8 @@ export function getOrCreateDeviceId(
   return id;
 }
 
-export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle" | "rain";
-export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle", "rain"];
+export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle" | "rain" | "daily";
+export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle", "rain", "daily"];
 export const MODE_LABEL: Record<DrillMode, string> = {
   roots: "字根",
   chars: "常用字",
@@ -75,6 +75,7 @@ export const MODE_LABEL: Record<DrillMode, string> = {
   article: "文章",
   puzzle: "猜字",
   rain: "落字雨",
+  daily: "日報",
 };
 
 export type ModeStats = {
@@ -93,6 +94,7 @@ export type DayRecord = {
   article?: ModeStats;
   puzzle?: ModeStats;
   rain?: ModeStats;
+  daily?: ModeStats;
 };
 
 export type HistoryStore = {
@@ -140,11 +142,29 @@ export type RainBest = {
   date: string;
 };
 
+export const MAX_DAILY_RUNS = 60;
+export type DailyTile = "fast" | "ok" | "miss";
+export type DailyRunRecord = {
+  date: string;
+  ok: number;
+  total: number;
+  ms: number;
+  maxCombo: number;
+  tiles: DailyTile[];
+  bossOk: boolean;
+};
+
+export type DailyChallengeStore = {
+  runs: Record<string, DailyRunRecord>;
+  bestStreak: number;
+};
+
 export type PersonalBests = {
   timedBestByDiff: Record<string, TimedRecord>;
   timedRecent: TimedRecord[];
   articleBestCpm?: ArticleBest;
   rainBest?: RainBest;
+  dailyChallenge?: DailyChallengeStore;
 };
 
 const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
@@ -749,7 +769,8 @@ export function makeBackup(input: {
       Object.keys(cleanBests.timedBestByDiff).length > 0 ||
       cleanBests.timedRecent.length > 0 ||
       cleanBests.articleBestCpm != null ||
-      cleanBests.rainBest != null
+      cleanBests.rainBest != null ||
+      cleanBests.dailyChallenge != null
     ) {
       out.bests = cleanBests;
     }
@@ -1038,6 +1059,95 @@ function isBetterTimed(a: TimedRecord, b: TimedRecord): boolean {
   return accA > accB;
 }
 
+const VALID_DAILY_TILES = new Set<DailyTile>(["fast", "ok", "miss"]);
+
+export function calcDailyStreak(runs: Record<string, DailyRunRecord>, endDate: string): number {
+  if (!isDateKey(endDate)) return 0;
+  let streak = 0;
+  let cur = endDate;
+  while (Object.prototype.hasOwnProperty.call(runs, cur) && runs[cur]) {
+    streak++;
+    cur = addDays(cur, -1);
+  }
+  return streak;
+}
+
+export function calcActiveDailyStreak(runs: Record<string, DailyRunRecord>, today: string): number {
+  if (!isDateKey(today)) return 0;
+  const atToday = calcDailyStreak(runs, today);
+  if (atToday > 0) return atToday;
+  return calcDailyStreak(runs, addDays(today, -1));
+}
+
+export function calcMaxDailyStreak(runs: Record<string, DailyRunRecord>): number {
+  const dates = Object.keys(runs).filter(isDateKey).sort();
+  let best = 0;
+  let cur = 0;
+  let prev: string | null = null;
+  for (const d of dates) {
+    if (prev && addDays(prev, 1) === d) cur++;
+    else cur = 1;
+    if (cur > best) best = cur;
+    prev = d;
+  }
+  return best;
+}
+
+function sanitizeDailyRun(raw: unknown, expectedDate?: string): DailyRunRecord | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const date = typeof r.date === "string" && isDateKey(r.date) ? r.date : expectedDate;
+  if (!date || !isDateKey(date)) return undefined;
+  if (expectedDate && date !== expectedDate) return undefined;
+  if (!Array.isArray(r.tiles) || r.tiles.length === 0 || r.tiles.length > 30) return undefined;
+  const tiles: DailyTile[] = [];
+  for (const t of r.tiles) {
+    if (typeof t === "string" && VALID_DAILY_TILES.has(t as DailyTile)) {
+      tiles.push(t as DailyTile);
+    } else {
+      return undefined;
+    }
+  }
+  const total = tiles.length;
+  const ok = Math.min(total, clampInt(r.ok));
+  const ms = clampInt(r.ms);
+  const maxCombo = Math.min(total, clampInt(r.maxCombo));
+  const bossOk = Boolean(r.bossOk);
+  return { date, ok, total, ms, maxCombo, tiles, bossOk };
+}
+
+function pruneDailyRuns(runs: Record<string, DailyRunRecord>): Record<string, DailyRunRecord> {
+  const keys = Object.keys(runs).filter(isDateKey).sort().slice(-MAX_DAILY_RUNS);
+  const out = Object.create(null) as Record<string, DailyRunRecord>;
+  for (const k of keys) {
+    out[k] = runs[k];
+  }
+  return out;
+}
+
+function sanitizeDailyChallenge(raw: unknown): DailyChallengeStore | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const runsRaw = r.runs && typeof r.runs === "object" && !Array.isArray(r.runs)
+    ? (r.runs as Record<string, unknown>)
+    : {};
+  const temp = Object.create(null) as Record<string, DailyRunRecord>;
+  for (const [k, v] of Object.entries(runsRaw)) {
+    if (!isSafeMapKey(k) || !isDateKey(k)) continue;
+    const rec = sanitizeDailyRun(v, k);
+    if (rec) temp[k] = rec;
+  }
+  const runs = pruneDailyRuns(temp);
+  const bestStreak = Math.max(clampInt(r.bestStreak), calcMaxDailyStreak(runs));
+  if (Object.keys(runs).length === 0 && bestStreak === 0) return undefined;
+  return { runs, bestStreak };
+}
+
+function isBetterDailyRun(a: DailyRunRecord, b: DailyRunRecord): boolean {
+  if (a.ok !== b.ok) return a.ok > b.ok;
+  return a.ms < b.ms;
+}
+
 export function sanitizeBests(raw: unknown): PersonalBests {
   const out = emptyBests();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -1060,6 +1170,8 @@ export function sanitizeBests(raw: unknown): PersonalBests {
   if (art) out.articleBestCpm = art;
   const rain = sanitizeRainBest(r.rainBest);
   if (rain) out.rainBest = rain;
+  const daily = sanitizeDailyChallenge(r.dailyChallenge);
+  if (daily) out.dailyChallenge = daily;
   return out;
 }
 
@@ -1090,9 +1202,30 @@ export function mergeBests(a: PersonalBests, b: PersonalBests): PersonalBests {
   if (cleanB.rainBest && (!rainBest || isBetterRain(cleanB.rainBest, rainBest))) {
     rainBest = cleanB.rainBest;
   }
+  let dailyChallenge: DailyChallengeStore | undefined;
+  if (cleanA.dailyChallenge || cleanB.dailyChallenge) {
+    const mergedTemp = Object.create(null) as Record<string, DailyRunRecord>;
+    for (const src of [cleanA.dailyChallenge?.runs, cleanB.dailyChallenge?.runs]) {
+      if (!src) continue;
+      for (const [k, rec] of Object.entries(src)) {
+        const prev = mergedTemp[k];
+        if (!prev || isBetterDailyRun(rec, prev)) mergedTemp[k] = rec;
+      }
+    }
+    const runs = pruneDailyRuns(mergedTemp);
+    const bestStreak = Math.max(
+      cleanA.dailyChallenge?.bestStreak ?? 0,
+      cleanB.dailyChallenge?.bestStreak ?? 0,
+      calcMaxDailyStreak(runs),
+    );
+    if (Object.keys(runs).length > 0 || bestStreak > 0) {
+      dailyChallenge = { runs, bestStreak };
+    }
+  }
   const next: PersonalBests = { timedBestByDiff, timedRecent };
   if (articleBestCpm) next.articleBestCpm = articleBestCpm;
   if (rainBest) next.rainBest = rainBest;
+  if (dailyChallenge) next.dailyChallenge = dailyChallenge;
   return next;
 }
 
@@ -1120,6 +1253,7 @@ export function recordTimedRun(
   const next: PersonalBests = { timedBestByDiff: nextByDiff, timedRecent: nextRecent };
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.rainBest) next.rainBest = clean.rainBest;
+  if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   return { bests: next, isNewBest, prevBest };
 }
 
@@ -1141,6 +1275,7 @@ export function recordArticleRun(
     articleBestCpm: { cpm, accuracy, date },
   };
   if (clean.rainBest) next.rainBest = clean.rainBest;
+  if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   return { bests: next, isNewBest: true, prevBest };
 }
 
@@ -1164,7 +1299,64 @@ export function recordRainRun(
     rainBest: rec,
   };
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
+  if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   return { bests: next, isNewBest: true, prevBest };
+}
+
+export function recordDailyRun(
+  bests: PersonalBests,
+  run: DailyRunRecord,
+): {
+  bests: PersonalBests;
+  recorded: boolean;
+  alreadyDone: boolean;
+  streak: number;
+  bestStreak: number;
+  isNewBestStreak: boolean;
+} {
+  const clean = sanitizeBests(bests);
+  const cleanRun = sanitizeDailyRun(run);
+  if (!cleanRun) {
+    const existingRuns = clean.dailyChallenge?.runs ?? {};
+    const prevBest = clean.dailyChallenge?.bestStreak ?? 0;
+    return {
+      bests: clean,
+      recorded: false,
+      alreadyDone: false,
+      streak: isDateKey(run.date) ? calcDailyStreak(existingRuns, run.date) : 0,
+      bestStreak: prevBest,
+      isNewBestStreak: false,
+    };
+  }
+  const existing = clean.dailyChallenge;
+  if (existing && Object.prototype.hasOwnProperty.call(existing.runs, cleanRun.date)) {
+    return {
+      bests: clean,
+      recorded: false,
+      alreadyDone: true,
+      streak: calcDailyStreak(existing.runs, cleanRun.date),
+      bestStreak: existing.bestStreak,
+      isNewBestStreak: false,
+    };
+  }
+  const nextRunsRaw = Object.assign(
+    Object.create(null) as Record<string, DailyRunRecord>,
+    existing?.runs ?? {},
+  );
+  nextRunsRaw[cleanRun.date] = cleanRun;
+  const nextRuns = pruneDailyRuns(nextRunsRaw);
+  const streak = calcDailyStreak(nextRuns, cleanRun.date);
+  const prevBest = existing?.bestStreak ?? 0;
+  const bestStreak = Math.max(prevBest, streak);
+  const isNewBestStreak = streak > prevBest;
+  const next: PersonalBests = {
+    timedBestByDiff: clean.timedBestByDiff,
+    timedRecent: clean.timedRecent,
+    dailyChallenge: { runs: nextRuns, bestStreak },
+  };
+  if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
+  if (clean.rainBest) next.rainBest = clean.rainBest;
+  return { bests: next, recorded: true, alreadyDone: false, streak, bestStreak, isNewBestStreak };
 }
 
 export function loadBestsFromStorage(getItem: (k: string) => string | null): PersonalBests {

@@ -172,7 +172,8 @@ for (const vp of [
   await p.waitForSelector('[data-testid="puzzle-stage"]');
   await p.waitForSelector('[data-testid="puzzle-mobile-dock"]');
   await p.waitForSelector('[data-testid="fun-hub-bar"]');
-  assert.equal(await p.locator(".fun-hub-tab").count(), 2, `${vp.name}: show 2-game hub bar on mobile`);
+  assert.equal(await p.locator(".fun-hub-tab").count(), 3, `${vp.name}: show 3-game hub bar on mobile`);
+  await p.waitForSelector('[data-testid="fun-game-daily"]');
   await p.waitForSelector('[data-testid="fun-game-puzzle"]');
   await p.waitForSelector('[data-testid="fun-game-rain"]');
   await checkNoOverflow(p, vp.name);

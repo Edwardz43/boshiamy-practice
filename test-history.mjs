@@ -502,4 +502,101 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.equal(replacedLegacy.settings.glyphSize, undefined);
 }
 
+// F7: daily mode & dailyChallenge streaks / backup / sanitize
+{
+  const histDaily = H.recordAttempt(H.emptyHistory(), "daily", { tried: 15, ok: 14, ms: 48000 }, "2026-12-22");
+  assert.equal(histDaily.days["2026-12-22"].daily.tried, 15);
+  assert.equal(histDaily.days["2026-12-22"].daily.ok, 14);
+  assert.equal(H.MODE_LABEL.daily, "日報");
+
+  const mkRun = (date, ok, ms = 45000) => ({
+    date,
+    ok,
+    total: 15,
+    ms,
+    maxCombo: Math.min(ok, 8),
+    tiles: Array.from({ length: 15 }, (_, i) => (i < ok ? (i % 2 === 0 ? "fast" : "ok") : "miss")),
+    bossOk: ok === 15,
+  });
+
+  let b = H.emptyBests();
+  const r1 = H.recordDailyRun(b, mkRun("2026-12-20", 12));
+  assert.equal(r1.recorded, true);
+  assert.equal(r1.streak, 1);
+  assert.equal(r1.bestStreak, 1);
+  assert.equal(r1.isNewBestStreak, true);
+  b = r1.bests;
+
+  // Same-day replay must NOT overwrite official run
+  const rReplay = H.recordDailyRun(b, mkRun("2026-12-20", 15, 20000));
+  assert.equal(rReplay.recorded, false);
+  assert.equal(rReplay.alreadyDone, true);
+  assert.equal(rReplay.bests.dailyChallenge.runs["2026-12-20"].ok, 12);
+
+  // Consecutive day increments streak
+  const r2 = H.recordDailyRun(b, mkRun("2026-12-21", 14));
+  assert.equal(r2.recorded, true);
+  assert.equal(r2.streak, 2);
+  assert.equal(r2.bestStreak, 2);
+  b = r2.bests;
+
+  // Gap resets current streak while preserving bestStreak
+  const r3 = H.recordDailyRun(b, mkRun("2026-12-23", 15));
+  assert.equal(r3.streak, 1);
+  assert.equal(r3.bestStreak, 2);
+  assert.equal(r3.isNewBestStreak, false);
+  b = r3.bests;
+
+  assert.equal(H.calcActiveDailyStreak(b.dailyChallenge.runs, "2026-12-23"), 1);
+  assert.equal(H.calcActiveDailyStreak(b.dailyChallenge.runs, "2026-12-24"), 1);
+  assert.equal(H.calcActiveDailyStreak(b.dailyChallenge.runs, "2026-12-25"), 0);
+
+  // Recording timed/rain/article preserves dailyChallenge
+  const afterRain = H.recordRainRun(b, { score: 120, wave: 3, hits: 10, date: "2026-12-23" });
+  assert.ok(afterRain.bests.dailyChallenge?.runs["2026-12-23"]);
+  const afterArt = H.recordArticleRun(afterRain.bests, { cpm: 50, accuracy: 96, date: "2026-12-23" });
+  assert.ok(afterArt.bests.dailyChallenge?.runs["2026-12-23"]);
+  const afterTimed = H.recordTimedRun(afterArt.bests, { score: 10, tried: 12, diff: 100, date: "2026-12-23" });
+  assert.ok(afterTimed.bests.dailyChallenge?.runs["2026-12-23"]);
+
+  // sanitizeBests filters invalid tiles, bad dates, and __proto__
+  const dirtyBests = H.sanitizeBests(
+    JSON.parse('{"timedBestByDiff":{},"timedRecent":[],"dailyChallenge":{"bestStreak":1,"runs":{"bad":{"date":"bad","tiles":["fast"]},"__proto__":{"polluted":true},"2026-12-22":{"date":"2026-12-22","ok":99,"ms":1234,"maxCombo":99,"tiles":["fast","ok","invalid"],"bossOk":true},"2026-12-21":{"date":"2026-12-21","ok":99,"ms":1234,"maxCombo":99,"tiles":["fast","miss"],"bossOk":false}}}}'),
+  );
+  assert.equal(({}).polluted, undefined);
+  assert.equal(Object.keys(dirtyBests.dailyChallenge.runs).length, 1);
+  assert.equal(dirtyBests.dailyChallenge.runs["2026-12-21"].ok, 2);
+  assert.equal(dirtyBests.dailyChallenge.runs["2026-12-21"].total, 2);
+
+  // mergeBests keeps better run for same date & merges distinct dates
+  const otherBests = {
+    timedBestByDiff: {},
+    timedRecent: [],
+    dailyChallenge: {
+      bestStreak: 1,
+      runs: {
+        "2026-12-21": mkRun("2026-12-21", 15, 30000),
+        "2026-12-22": mkRun("2026-12-22", 13, 40000),
+      },
+    },
+  };
+  const mergedB = H.mergeBests(b, otherBests);
+  assert.equal(mergedB.dailyChallenge.runs["2026-12-21"].ok, 15);
+  assert.equal(mergedB.dailyChallenge.runs["2026-12-22"].ok, 13);
+  assert.equal(mergedB.dailyChallenge.bestStreak, 4); // 20,21,22,23
+
+  // Backup round-trip includes dailyChallenge
+  const dailyBackup = H.makeBackup({
+    stats: statsB,
+    history: histDaily,
+    settings: { autoNext: false },
+    bests: mergedB,
+    exportedAt: "2026-12-22T00:00:00.000Z",
+  });
+  assert.ok(dailyBackup.bests?.dailyChallenge);
+  const parsedDaily = H.parseBackup(H.backupToJson(dailyBackup));
+  assert.equal(parsedDaily.ok, true);
+  assert.equal(parsedDaily.data.bests.dailyChallenge.bestStreak, 4);
+}
+
 console.log("ALL OK");

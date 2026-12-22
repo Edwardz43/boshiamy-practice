@@ -62,6 +62,7 @@ const FILTERS: { v: Filter; label: string }[] = [
   { v: "article", label: "文章" },
   { v: "puzzle", label: "猜字" },
   { v: "rain", label: "落字雨" },
+  { v: "daily", label: "日報" },
 ];
 
 export default function HistoryMode(props: {
@@ -373,7 +374,11 @@ export default function HistoryMode(props: {
   const bestCombo = props.bestCombo ?? 0;
 
   const bestsStrip =
-    bestTimedList.length > 0 || props.bests?.articleBestCpm || props.bests?.rainBest || bestCombo > 0 ? (
+    bestTimedList.length > 0 ||
+    props.bests?.articleBestCpm ||
+    props.bests?.rainBest ||
+    (props.bests?.dailyChallenge?.bestStreak ?? 0) > 0 ||
+    bestCombo > 0 ? (
       <div className="history-bests-strip" data-testid="history-bests">
         <span className="history-bests-label">🏆 個人最佳</span>
         {bestTimedList.map((rec) => (
@@ -389,6 +394,11 @@ export default function HistoryMode(props: {
         {props.bests?.rainBest ? (
           <span className="history-best-pill" data-testid="history-best-rain">
             落字雨最高：{props.bests.rainBest.score} 分（第 {props.bests.rainBest.wave} 波）
+          </span>
+        ) : null}
+        {props.bests?.dailyChallenge && props.bests.dailyChallenge.bestStreak > 0 ? (
+          <span className="history-best-pill" data-testid="history-best-daily">
+            蝦米日報最長連勝：{props.bests.dailyChallenge.bestStreak} 天
           </span>
         ) : null}
         <span className="history-best-pill" data-testid="history-best-combo">
