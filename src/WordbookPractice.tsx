@@ -59,6 +59,7 @@ export function WordbookPractice(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileComboHud?: ReactNode;
   isFever?: boolean;
   mobileSheets?: ReactNode;
@@ -370,6 +371,7 @@ export function WordbookPractice(props: {
           </div>
           <div className="mobile-header-stats">生字本複習 · {pool.length} 字</div>
         </div>
+        {props.mobileRpgCapsule}
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );

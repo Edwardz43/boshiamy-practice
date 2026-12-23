@@ -103,6 +103,30 @@ import {
   saveWordbookToStorage,
   toggleWordbookChar,
 } from "./wordbookLogic";
+import {
+  type BossBattleResult,
+  type ChestTier,
+  type EquipSlot,
+  type RpgState,
+  applyTypingHit,
+  clearSessionDelta,
+  createInitialRpgState,
+  enhanceEquipped,
+  equipItem,
+  grantDailyRewardChest,
+  loadRpgCapsuleVisible,
+  loadRpgState,
+  openChest,
+  salvageBulk,
+  salvageItem,
+  saveRpgCapsuleVisible,
+  saveRpgState,
+  simulateBossBattle,
+  toggleEquipSkill,
+  upgradeSkill,
+} from "./rpgLogic";
+import { RpgCapsule } from "./RpgCapsule";
+import { playRpgLevelUpSound } from "./rpgAudio";
 
 // 文章練習 is split into its own chunk; its code table (liu-table.json) loads only when the mode opens.
 const ArticleMode = lazy(() => import("./ArticleMode"));
@@ -114,6 +138,8 @@ const LookupMode = lazy(() => import("./LookupMode"));
 const HistoryMode = lazy(() => import("./HistoryMode"));
 // 趣味館（看碼猜字等互動趣味模式統一入口）is its own chunk, loaded on first open.
 const FunHub = lazy(() => import("./FunHub"));
+// 冒險者遠征（輕量奇幻放置 RPG 面板）is its own chunk, loaded on first open.
+const RpgModal = lazy(() => import("./RpgModal"));
 
 const STORAGE_KEY = "boshiamy-practice-stats-v1";
 const AUTO_NEXT_KEY = "boshiamy-auto-next-v2";
@@ -791,6 +817,12 @@ export default function App(): JSX.Element {
   const comboBreakTimerRef = useRef<number | null>(null);
   const [drawOrder, setDrawOrder] = useState<DrawOrder>(() => loadDrawOrder());
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [rpgState, setRpgState] = useState<RpgState>(() => loadRpgState(safeGetItem));
+  const rpgRef = useRef<RpgState>(rpgState);
+  const [rpgCapsuleOn, setRpgCapsuleOn] = useState<boolean>(() => loadRpgCapsuleVisible(safeGetItem));
+  const [showRpg, setShowRpg] = useState<boolean>(false);
+  const [rpgPulse, setRpgPulse] = useState<boolean>(false);
+  const rpgPulseTimerRef = useRef<number | null>(null);
   const [comboBurst, setComboBurst] = useState<{ value: number; tick: number } | null>(null);
   const comboTimerRef = useRef<number | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -1131,8 +1163,18 @@ export default function App(): JSX.Element {
   }, [comboState.bestCombo]);
 
   useEffect(() => {
+    rpgRef.current = rpgState;
+    saveRpgState(safeSetItem, rpgState);
+  }, [rpgState]);
+
+  useEffect(() => {
+    saveRpgCapsuleVisible(safeSetItem, rpgCapsuleOn);
+  }, [rpgCapsuleOn]);
+
+  useEffect(() => {
     return () => {
       if (comboBreakTimerRef.current != null) window.clearTimeout(comboBreakTimerRef.current);
+      if (rpgPulseTimerRef.current != null) window.clearTimeout(rpgPulseTimerRef.current);
     };
   }, []);
 
@@ -1254,6 +1296,7 @@ export default function App(): JSX.Element {
         bests,
         wordbook,
         bestCombo: comboStateRef.current.bestCombo,
+        rpg: rpgRef.current,
       },
       data,
       how,
@@ -1266,6 +1309,10 @@ export default function App(): JSX.Element {
     setHistory(next.history);
     setBests(next.bests);
     setWordbook(next.wordbook);
+    if (next.rpg !== undefined) {
+      rpgRef.current = next.rpg;
+      setRpgState(next.rpg);
+    }
     const updatedCombo: ComboState = { ...comboStateRef.current, bestCombo: next.bestCombo };
     comboStateRef.current = updatedCombo;
     setComboState(updatedCombo);
@@ -1282,6 +1329,36 @@ export default function App(): JSX.Element {
       }
       if (isGlyphFont(next.settings.glyphFont)) setGlyphFont(next.settings.glyphFont);
       if (isGlyphSize(next.settings.glyphSize)) setGlyphSize(next.settings.glyphSize);
+      if (typeof next.settings.rpgCapsule === "boolean") setRpgCapsuleOn(next.settings.rpgCapsule);
+    }
+  }
+
+  function commitRpg(next: RpgState): void {
+    rpgRef.current = next;
+    setRpgState(next);
+  }
+
+  function pulseRpgCapsule(): void {
+    setRpgPulse(true);
+    if (rpgPulseTimerRef.current != null) window.clearTimeout(rpgPulseTimerRef.current);
+    rpgPulseTimerRef.current = window.setTimeout(() => {
+      setRpgPulse(false);
+      rpgPulseTimerRef.current = null;
+    }, 520);
+  }
+
+  function triggerRpgHit(drillMode: DrillMode, opts?: { weakGraduated?: boolean }): void {
+    const res = applyTypingHit(rpgRef.current, {
+      mode: drillMode,
+      comboTier: comboStateRef.current.tier,
+      weakGraduated: opts?.weakGraduated,
+    });
+    commitRpg(res.state);
+    if (res.event.killed || res.event.levelUps > 0 || res.event.weakChest || res.event.enteredBossDoor) {
+      pulseRpgCapsule();
+    }
+    if (soundOn && res.event.levelUps > 0) {
+      playRpgLevelUpSound();
     }
   }
 
@@ -1353,6 +1430,11 @@ export default function App(): JSX.Element {
     if (res.recorded) {
       bestsRef.current = res.bests;
       setBests(res.bests);
+      const chestRes = grantDailyRewardChest(rpgRef.current, run.date);
+      if (chestRes.granted) {
+        commitRpg(chestRes.state);
+        pulseRpgCapsule();
+      }
       if (soundOn) playFanfareSound();
     }
     return {
@@ -1448,7 +1530,7 @@ export default function App(): JSX.Element {
     const id = rootId(r);
     setMissRoots((m) => ({ ...m, [id]: (m[id] ?? 0) + 1 }));
   }
-  function decayMissChar(ch: string, showGraduated = false): void {
+  function decayMissChar(ch: string, showGraduated = false): boolean {
     const preview = decayMissMap(missChars, ch);
     if (showGraduated && preview.graduated) {
       setGraduatedBanner("✓ 已移出弱點");
@@ -1456,8 +1538,9 @@ export default function App(): JSX.Element {
     if (preview.decayed) {
       setMissChars((m) => decayMissMap(m, ch).next);
     }
+    return preview.graduated;
   }
-  function decayMissRoot(r: RootItem, showGraduated = false): void {
+  function decayMissRoot(r: RootItem, showGraduated = false): boolean {
     const id = rootId(r);
     const preview = decayMissMap(missRoots, id);
     if (showGraduated && preview.graduated) {
@@ -1466,6 +1549,7 @@ export default function App(): JSX.Element {
     if (preview.decayed) {
       setMissRoots((m) => decayMissMap(m, id).next);
     }
+    return preview.graduated;
   }
 
   function grade(correct: boolean): void {
@@ -1496,8 +1580,10 @@ export default function App(): JSX.Element {
     const good = key === rootQ.key;
     grade(good);
     noteAttempt("roots", good);
-    if (good) decayMissRoot(rootQ, true);
-    else markMissRoot(rootQ);
+    if (good) {
+      const graduated = decayMissRoot(rootQ, true);
+      triggerRpgHit("roots", { weakGraduated: graduated });
+    } else markMissRoot(rootQ);
     if (good && autoNext) scheduleAutoNext(() => nextRoot());
   }
 
@@ -1518,8 +1604,10 @@ export default function App(): JSX.Element {
     grade(good);
     noteAttempt(timed ? "timed" : "chars", good);
     setUsedSelect(goodExtra && !goodFirst);
-    if (good) decayMissChar(charQ.c, !timed);
-    else markMissChar(charQ.c);
+    if (good) {
+      const graduated = decayMissChar(charQ.c, !timed);
+      triggerRpgHit(timed ? "timed" : "chars", { weakGraduated: graduated });
+    } else markMissChar(charQ.c);
     if (timed) {
       window.setTimeout(() => {
         setVerdict("idle");
@@ -1539,8 +1627,10 @@ export default function App(): JSX.Element {
     noteAttempt("short", res.ok);
     setShortGrade(res);
     setUsedSelect(res.kind === "select");
-    if (res.ok) decayMissChar(charQ.c, true);
-    else markMissChar(charQ.c);
+    if (res.ok) {
+      const graduated = decayMissChar(charQ.c, true);
+      triggerRpgHit("short", { weakGraduated: graduated });
+    } else markMissChar(charQ.c);
     if (res.ok && autoNext) {
       scheduleAutoNext(() => nextShort());
     }
@@ -1593,8 +1683,10 @@ export default function App(): JSX.Element {
     const good = ch.key === rootQ.key;
     grade(good);
     noteAttempt("roots", good);
-    if (good) decayMissRoot(rootQ, true);
-    else markMissRoot(rootQ);
+    if (good) {
+      const graduated = decayMissRoot(rootQ, true);
+      triggerRpgHit("roots", { weakGraduated: graduated });
+    } else markMissRoot(rootQ);
     if (good && autoNext) scheduleAutoNext(() => nextRoot());
   }
 
@@ -1638,6 +1730,13 @@ export default function App(): JSX.Element {
   useEffect(() => {
     const h = (ev: globalThis.KeyboardEvent): void => {
       if (ev.isComposing) return;
+      if (showRpg) {
+        if (ev.key === "Escape" || (ev.altKey && ev.code === "KeyA")) {
+          ev.preventDefault();
+          setShowRpg(false);
+        }
+        return;
+      }
       const runTimed = mode === "timed" && phase === "run";
       if (!isMobile && shortcutsOpen && ev.key === "Escape") {
         ev.preventDefault();
@@ -1659,6 +1758,11 @@ export default function App(): JSX.Element {
       }
       if (ev.altKey) {
         const c = ev.code;
+        if (c === "KeyA") {
+          ev.preventDefault();
+          setShowRpg((o) => !o);
+          return;
+        }
         if (c === "KeyP" && !isMobile) {
           ev.preventDefault();
           setThemeOpen((o) => {
@@ -2053,6 +2157,59 @@ export default function App(): JSX.Element {
     const submitDisabled =
       verdict === "idle" && typingMode && typed.trim() === "" && !(mode === "timed" && phase !== "run");
 
+    const mobileRpgCapsuleEl = rpgCapsuleOn ? (
+      <RpgCapsule state={rpgState} compact pulse={rpgPulse} onClick={() => setShowRpg(true)} />
+    ) : null;
+
+    const rpgModalEl = showRpg ? (
+      <Suspense fallback={null}>
+        <RpgModal
+          state={rpgState}
+          soundOn={soundOn}
+          onClose={() => setShowRpg(false)}
+          onDismissSession={() => commitRpg(clearSessionDelta(rpgRef.current))}
+          onOpenChest={(tier: ChestTier) => {
+            const res = openChest(rpgRef.current, tier);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error, item: res.item, gold: res.gold, dust: res.dust };
+          }}
+          onEquipItem={(id: string) => commitRpg(equipItem(rpgRef.current, id))}
+          onEnhanceSlot={(slot: EquipSlot) => {
+            const res = enhanceEquipped(rpgRef.current, slot);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onSalvageItem={(id: string) => {
+            const res = salvageItem(rpgRef.current, id);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, dust: res.dust, gold: res.gold };
+          }}
+          onSalvageBulk={(maxRarity: "common" | "uncommon" | "rare") => {
+            const res = salvageBulk(rpgRef.current, maxRarity);
+            if (res.count > 0) commitRpg(res.state);
+            return { count: res.count, dust: res.dust, gold: res.gold };
+          }}
+          onUpgradeSkill={(skillId) => {
+            const res = upgradeSkill(rpgRef.current, skillId);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onToggleSkill={(skillId) => {
+            const res = toggleEquipSkill(rpgRef.current, skillId);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onChallengeBoss={(): BossBattleResult => {
+            const res = simulateBossBattle(rpgRef.current, "auto");
+            commitRpg(res.state);
+            pulseRpgCapsule();
+            return res.result;
+          }}
+          onResetRpg={() => commitRpg(createInitialRpgState())}
+        />
+      </Suspense>
+    ) : null;
+
     const header = (
       <header className="mobile-header">
         <div className="mobile-header-text">
@@ -2066,6 +2223,7 @@ export default function App(): JSX.Element {
               : (streak >= 3 ? "🔥 " : "") + "連對 " + streak + " · 正確率 " + pct(ok, tried) + " · " + ok + " / " + tried}
           </div>
         </div>
+        {mobileRpgCapsuleEl}
         <IconGearButton theme={theme} onClick={() => setShowSettings(true)} />
       </header>
     );
@@ -2610,6 +2768,16 @@ export default function App(): JSX.Element {
           </button>
           <button
             type="button"
+            className={"settings-chip" + (rpgCapsuleOn ? " is-on" : "")}
+            data-testid="mobile-rpg-capsule-toggle"
+            aria-pressed={rpgCapsuleOn}
+            style={{ width: "100%" }}
+            onClick={() => setRpgCapsuleOn((v) => !v)}
+          >
+            {rpgCapsuleOn ? "⚔ 冒險者膠囊：顯示" : "⚔ 冒險者膠囊：隱藏"}
+          </button>
+          <button
+            type="button"
             className={"settings-chip" + (drawOrder === "weighted" ? " is-on" : "")}
             data-testid="mobile-draw-order-toggle"
             aria-pressed={drawOrder === "weighted"}
@@ -2735,10 +2903,11 @@ export default function App(): JSX.Element {
             isMobile
             history={history}
             stats={{ ok, tried, streak, missChars, missRoots }}
-            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize }}
+            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize, rpgCapsule: rpgCapsuleOn }}
             bests={bests}
             bestCombo={comboState.bestCombo}
             wordbook={wordbook}
+            rpg={rpgState}
             reps={KEY_REPS}
             charPrimaryCode={charPrimaryCode}
             onStartWeakReview={startWeakReview}
@@ -2749,11 +2918,13 @@ export default function App(): JSX.Element {
             onImport={importBackup}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
             mobileSheets={
               <>
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
+                {rpgModalEl}
               </>
             }
           />
@@ -2771,7 +2942,7 @@ export default function App(): JSX.Element {
             wordbook={wordbook}
             autoNext={autoNext}
             soundOn={soundOn}
-            sheetOpen={showSettings || showKb}
+            sheetOpen={showSettings || showKb || showRpg}
             startPracticeTick={wordbookPracticeTick}
             prefillQuery={lookupPrefill.text}
             prefillTick={lookupPrefill.tick}
@@ -2780,13 +2951,16 @@ export default function App(): JSX.Element {
             onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
             onClearWordbook={() => setWordbook([])}
             onWordbookAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
+              let graduated = false;
+              if (correct && ch) graduated = decayMissChar(ch);
               setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               recordComboHit(correct);
+              if (correct) triggerRpgHit("chars", { weakGraduated: graduated });
             }}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
             mobileComboHud={mobileComboHudEl}
             isFever={isFever}
             mobileSheets={
@@ -2794,6 +2968,7 @@ export default function App(): JSX.Element {
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
+                {rpgModalEl}
               </>
             }
           />
@@ -2809,7 +2984,7 @@ export default function App(): JSX.Element {
             isMobile
             chars={CHARS}
             reps={KEY_REPS}
-            sheetOpen={showSettings || showKb}
+            sheetOpen={showSettings || showKb || showRpg}
             autoNext={autoNext}
             soundOn={soundOn}
             wordbook={wordbook}
@@ -2823,10 +2998,12 @@ export default function App(): JSX.Element {
               if (CHAR_SET.has(ch)) markMissChar(ch);
             }}
             onAttempt={({ game, ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
+              let graduated = false;
+              if (correct && ch) graduated = decayMissChar(ch);
               const drillMode: DrillMode = game === "daily" ? "daily" : game === "rain" ? "rain" : "puzzle";
               setHistory((h) => recordAttempt(h, drillMode, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               recordComboHit(correct);
+              if (correct) triggerRpgHit(drillMode, { weakGraduated: graduated });
             }}
             onRainFinish={handleRainFinish}
             onDailyFinish={handleDailyFinish}
@@ -2834,6 +3011,7 @@ export default function App(): JSX.Element {
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
             mobileComboHud={mobileComboHudEl}
             isFever={isFever}
             mobileSheets={
@@ -2842,6 +3020,7 @@ export default function App(): JSX.Element {
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
+                {rpgModalEl}
               </>
             }
           />
@@ -2856,7 +3035,7 @@ export default function App(): JSX.Element {
             theme={theme}
             isMobile
             reps={KEY_REPS}
-            sheetOpen={showSettings || showKb}
+            sheetOpen={showSettings || showKb || showRpg}
             soundOn={soundOn}
             wordbook={wordbook}
             onToggleWordbook={toggleWordbook}
@@ -2865,14 +3044,17 @@ export default function App(): JSX.Element {
               if (CHAR_SET.has(ch)) markMissChar(ch);
             }}
             onAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
+              let graduated = false;
+              if (correct && ch) graduated = decayMissChar(ch);
               setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               recordComboHit(correct);
+              if (correct) triggerRpgHit("phrases", { weakGraduated: graduated });
             }}
             onActiveChange={handleActiveChange}
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
             mobileComboHud={mobileComboHudEl}
             isFever={isFever}
             mobileSheets={
@@ -2880,6 +3062,7 @@ export default function App(): JSX.Element {
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
+                {rpgModalEl}
               </>
             }
           />
@@ -2894,7 +3077,7 @@ export default function App(): JSX.Element {
             theme={theme}
             isMobile
             reps={KEY_REPS}
-            sheetOpen={showSettings || showKb}
+            sheetOpen={showSettings || showKb || showRpg}
             bestCpm={bests.articleBestCpm?.cpm}
             wordbook={wordbook}
             onToggleWordbook={toggleWordbook}
@@ -2907,8 +3090,10 @@ export default function App(): JSX.Element {
               recordComboHit(correct);
             }}
             onAttempt={({ ch, correct, ms }) => {
-              if (correct && ch) decayMissChar(ch);
+              let graduated = false;
+              if (correct && ch) graduated = decayMissChar(ch);
               setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              if (correct) triggerRpgHit("article", { weakGraduated: graduated });
             }}
             onFinish={({ cpm, accuracy }) => {
               const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
@@ -2921,6 +3106,7 @@ export default function App(): JSX.Element {
             onOpenSettings={() => setShowSettings(true)}
             mobileModeStrip={mobileModeStrip}
             mobileTodayBar={mobileTodayBar}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
             mobileComboHud={mobileComboHudEl}
             isFever={isFever}
             mobileSheets={
@@ -2928,6 +3114,7 @@ export default function App(): JSX.Element {
                 {settingsSheet}
                 {chartSheet}
                 {shortTableSheet}
+                {rpgModalEl}
               </>
             }
           />
@@ -3014,6 +3201,7 @@ export default function App(): JSX.Element {
             {settingsSheet}
             {chartSheet}
             {shortTableSheet}
+            {rpgModalEl}
           </>
         }
       />
@@ -3100,7 +3288,15 @@ export default function App(): JSX.Element {
               <span aria-hidden="true">🔥</span>
               <span>{comboFx ? "特效" : "無特效"}</span>
             </button>
-            <DesktopThemeBar open={themeOpen} onOpenChange={setThemeOpen} />
+            {rpgCapsuleOn ? (
+              <RpgCapsule state={rpgState} pulse={rpgPulse} onClick={() => setShowRpg(true)} />
+            ) : null}
+            <DesktopThemeBar
+              open={themeOpen}
+              onOpenChange={setThemeOpen}
+              rpgCapsuleOn={rpgCapsuleOn}
+              onToggleRpgCapsule={() => setRpgCapsuleOn((v) => !v)}
+            />
           </div>
         </header>
 
@@ -3673,7 +3869,7 @@ export default function App(): JSX.Element {
               wordbook={wordbook}
               autoNext={autoNext}
               soundOn={soundOn}
-              sheetOpen={themeOpen || shortcutsOpen}
+              sheetOpen={themeOpen || shortcutsOpen || showRpg}
               startPracticeTick={wordbookPracticeTick}
               prefillQuery={lookupPrefill.text}
               prefillTick={lookupPrefill.tick}
@@ -3682,9 +3878,11 @@ export default function App(): JSX.Element {
               onRemoveWordbook={(ch) => setWordbook((w) => removeWordbookChar(w, ch))}
               onClearWordbook={() => setWordbook([])}
               onWordbookAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
+                let graduated = false;
+                if (correct && ch) graduated = decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "chars", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
+                if (correct) triggerRpgHit("chars", { weakGraduated: graduated });
               }}
               onOpenSettings={() => undefined}
             />
@@ -3698,7 +3896,7 @@ export default function App(): JSX.Element {
               isMobile={false}
               chars={CHARS}
               reps={KEY_REPS}
-              sheetOpen={themeOpen || shortcutsOpen}
+              sheetOpen={themeOpen || shortcutsOpen || showRpg}
               autoNext={autoNext}
               soundOn={soundOn}
               wordbook={wordbook}
@@ -3712,10 +3910,12 @@ export default function App(): JSX.Element {
                 if (CHAR_SET.has(ch)) markMissChar(ch);
               }}
               onAttempt={({ game, ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
+                let graduated = false;
+                if (correct && ch) graduated = decayMissChar(ch);
                 const drillMode: DrillMode = game === "daily" ? "daily" : game === "rain" ? "rain" : "puzzle";
                 setHistory((h) => recordAttempt(h, drillMode, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
+                if (correct) triggerRpgHit(drillMode, { weakGraduated: graduated });
               }}
               onRainFinish={handleRainFinish}
               onDailyFinish={handleDailyFinish}
@@ -3731,7 +3931,7 @@ export default function App(): JSX.Element {
               theme={theme}
               isMobile={false}
               reps={KEY_REPS}
-              sheetOpen={themeOpen || shortcutsOpen}
+              sheetOpen={themeOpen || shortcutsOpen || showRpg}
               soundOn={soundOn}
               wordbook={wordbook}
               onToggleWordbook={toggleWordbook}
@@ -3740,9 +3940,11 @@ export default function App(): JSX.Element {
                 if (CHAR_SET.has(ch)) markMissChar(ch);
               }}
               onAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
+                let graduated = false;
+                if (correct && ch) graduated = decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "phrases", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
                 recordComboHit(correct);
+                if (correct) triggerRpgHit("phrases", { weakGraduated: graduated });
               }}
               onActiveChange={handleActiveChange}
               onOpenSettings={() => undefined}
@@ -3757,10 +3959,11 @@ export default function App(): JSX.Element {
               isMobile={false}
               history={history}
               stats={{ ok, tried, streak, missChars, missRoots }}
-              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize }}
+              settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize, rpgCapsule: rpgCapsuleOn }}
               bests={bests}
               bestCombo={comboState.bestCombo}
               wordbook={wordbook}
+              rpg={rpgState}
               reps={KEY_REPS}
               charPrimaryCode={charPrimaryCode}
               onStartWeakReview={startWeakReview}
@@ -3779,7 +3982,7 @@ export default function App(): JSX.Element {
               theme={theme}
               isMobile={false}
               reps={KEY_REPS}
-              sheetOpen={false}
+              sheetOpen={showRpg}
               bestCpm={bests.articleBestCpm?.cpm}
               wordbook={wordbook}
               onToggleWordbook={toggleWordbook}
@@ -3792,8 +3995,10 @@ export default function App(): JSX.Element {
                 recordComboHit(correct);
               }}
               onAttempt={({ ch, correct, ms }) => {
-                if (correct && ch) decayMissChar(ch);
+                let graduated = false;
+                if (correct && ch) graduated = decayMissChar(ch);
                 setHistory((h) => recordAttempt(h, "article", { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+                if (correct) triggerRpgHit("article", { weakGraduated: graduated });
               }}
               onFinish={({ cpm, accuracy }) => {
                 const res = recordArticleRun(bests, { cpm, accuracy, date: localDate() });
@@ -4050,6 +4255,54 @@ export default function App(): JSX.Element {
       </div>
       {comboToastEl}
       {shortcutsOpen ? <ShortcutsDialog onClose={() => setShortcutsOpen(false)} /> : null}
+      {showRpg ? (
+        <Suspense fallback={null}>
+          <RpgModal
+            state={rpgState}
+            soundOn={soundOn}
+            onClose={() => setShowRpg(false)}
+            onDismissSession={() => commitRpg(clearSessionDelta(rpgRef.current))}
+            onOpenChest={(tier: ChestTier) => {
+              const res = openChest(rpgRef.current, tier);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error, item: res.item, gold: res.gold, dust: res.dust };
+            }}
+            onEquipItem={(id: string) => commitRpg(equipItem(rpgRef.current, id))}
+            onEnhanceSlot={(slot: EquipSlot) => {
+              const res = enhanceEquipped(rpgRef.current, slot);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onSalvageItem={(id: string) => {
+              const res = salvageItem(rpgRef.current, id);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, dust: res.dust, gold: res.gold };
+            }}
+            onSalvageBulk={(maxRarity: "common" | "uncommon" | "rare") => {
+              const res = salvageBulk(rpgRef.current, maxRarity);
+              if (res.count > 0) commitRpg(res.state);
+              return { count: res.count, dust: res.dust, gold: res.gold };
+            }}
+            onUpgradeSkill={(skillId) => {
+              const res = upgradeSkill(rpgRef.current, skillId);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onToggleSkill={(skillId) => {
+              const res = toggleEquipSkill(rpgRef.current, skillId);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onChallengeBoss={(): BossBattleResult => {
+              const res = simulateBossBattle(rpgRef.current, "auto");
+              commitRpg(res.state);
+              pulseRpgCapsule();
+              return res.result;
+            }}
+            onResetRpg={() => commitRpg(createInitialRpgState())}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

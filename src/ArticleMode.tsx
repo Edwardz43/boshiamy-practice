@@ -88,6 +88,7 @@ export default function ArticleMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileComboHud?: ReactNode;
   isFever?: boolean;
   mobileSheets?: ReactNode;
@@ -907,6 +908,7 @@ export default function ArticleMode(props: {
             {progress}
           </div>
         </div>
+        {props.mobileRpgCapsule}
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );

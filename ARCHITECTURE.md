@@ -41,6 +41,7 @@ node test-sound.mjs
 node test-puzzle.mjs
 node test-rain.mjs
 node test-daily.mjs
+node test-rpg.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -62,6 +63,7 @@ node test-puzzle-ui.mjs
 node test-rain-ui.mjs
 node test-f3-f4-ui.mjs
 node test-daily-ui.mjs
+node test-rpg-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -86,6 +88,8 @@ boshiamy-practice/
 ├── package.json                # 依賴與腳本定義
 ├── AGENTS.md                   # 代理協作、隱私紅線、測試與交接規則
 ├── ARCHITECTURE.md             # 本文件（專案架構與資料結構總覽）
+├── docs/
+│   └── RPG_DESIGN.md           # 「冒險者遠征」奇幻打字驅動 RPG 正式企劃書（v1）
 ├── .github/workflows/pages.yml # main 分支推送自動建置與部署 Pages
 ├── scripts/
 │   ├── build-opencc.mjs        # 將 OpenCC 原始表編譯為 public/opencc-chars.json
@@ -113,6 +117,11 @@ boshiamy-practice/
 │   ├── puzzleLogic.ts          # 看碼猜字／成語填空出題、防歧義干擾項篩選與計分（純函式）
 │   ├── rainLogic.ts            # 落字雨波次、速度曲線、車道分配、前綴鎖定與命中判定（純函式）
 │   ├── dailyChallengeLogic.ts  # 蝦米日報日期種子確定性抽題（6 常用＋5 簡碼＋3 弱點＋1 魔王）、評級與 Emoji 戰績卡（純函式）
+│   ├── rpgLogic.ts             # 冒險者遠征純邏輯引擎（打字推圖、章節魔王模擬、裝備寶箱詞綴強化分解、技能書、防污染與冪等同步）
+│   ├── rpgAudio.ts             # 共用 Web Audio API 管線的 RPG 升等、開箱、強化與 FF 風格魔王對決音效
+│   ├── RpgSprites.tsx          # 純 inline SVG 奇幻冒險者、5 章怪物／魔王、裝備、寶箱與營火圖示
+│   ├── RpgCapsule.tsx          # 頂欄／手機標頭常駐輕量冒險者膠囊（等級、迷你經驗條與寶箱／魔王徽章）
+│   ├── RpgModal.tsx            # 冒險者遠征彈出面板（lazy chunk，戰場遠征／裝備寶箱／技能書，手機零 <input>）
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
 │   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
@@ -188,9 +197,11 @@ boshiamy-practice/
 | `boshiamy-rain-diff-v1` | `"chill"` \| `"normal"` \| `"turbo"` | 落字雨難度設定（悠閒／標準／狂風） |
 | `boshiamy-best-combo-v1` | 非負整數文字 | 歷史最高連擊數（同步納入個人最佳紀錄與備份匯出入） |
 | `boshiamy-combo-fx-v1` | `"1"` \| `"0"` | 連擊狂熱特效與五聲音階音效開關（預設 `"1"` 開啟） |
+| `boshiamy-rpg-v1` | `RpgState` JSON | 冒險者遠征完整狀態（等級、經驗、金幣、粉塵、關卡與當前怪物血量、寶箱、4 格裝備、背包上限 24、技能等級與配置、日誌、本次戰報） |
+| `boshiamy-rpg-capsule-v1` | `"1"` \| `"0"` | 常駐冒險者小膠囊顯示開關（預設 `"1"` 顯示；桌機專注模式自動隱藏） |
 
-- **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook?, bestCombo? }`。
-- **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染。
+- **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook?, bestCombo?, rpg? }`（`settings` 另含可選 `rpgCapsule?`）。
+- **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染；`rpg` 同步採進度優先冪等策略（`mergeRpgStates`）防資源灌水。
 
 ### 3.3 PWA Manifest 與 Service Worker 機制
 
@@ -216,6 +227,10 @@ boshiamy-practice/
      - **F7「蝦米日報（Daily Challenge）」（`daily`）**：收納於趣味館 `FunHub.tsx`，以本地日期 `YYYY-MM-DD` 確定性種子（FNV-1a + Mulberry32）固定生成 15 題（6 常用字＋5 嚴格簡碼＋3 個人弱點加權＋1 題精選台灣正體多筆畫魔王字）；當日首次完賽鎖定正式成績並累計日報連勝（`dailyChallenge` 納入 `PersonalBests`、JSON 備份與 `BSM1:` 同步碼），完賽產出 Wordle 風格 15 格 Emoji 戰績卡（🟩 ≤3s 秒殺／🟨 穩過／🟥 失誤／👑 魔王通關）支援一鍵複製與無限練習重玩；未完賽時分頁顯示小圓點提醒，手機端零 `<input>`。
      - **F10「看碼猜字／成語填空」（`puzzle`）**：支援單字前 300／600／1000 分級與四字成語填空、字根線索／盲猜模式切換與偷看線索（`/`）、嚴格防歧義 4 選 1 干擾項（絕不出現同碼字），答後串接 `KeycapBreakdown`、`SimpHintBar`、生字本收藏、查碼跳轉、五聲音階連擊與弱點消退，手機單手點擊即可遊玩（零 `<input>`）。
      - **F8「落字雨」（`rain`）**：街機防禦打字遊戲，支援悠閒／標準／狂風難度、5 車道落下與首碼前綴自動鎖定、`✨ 簡碼流星` 高分加成與 `+♥ 弱點字` 擊落回血、波次加速與升級提示、切頁／開抽屜自動暫停、個人最高分紀錄持久化（含 `BSM1:` 同步碼與 JSON 備份），結算頁可一鍵收藏漏接字或查碼；手機端自動放慢落速並搭配 `OnScreenKeyboard`（零 `<input>`）。
+   - **冒險者遠征（輕量奇幻打字驅動放置 RPG，企劃書見 `docs/RPG_DESIGN.md`）**：
+     - 全站 9 種模式全面打通：100% 打字驅動（無離線時間收益），每答對 1 字／1 題即時揮劍推進關卡與經驗，答錯零懲罰；簡碼 `+20%` 暴擊、Combo 階梯加成、弱點畢業觸發「聖光斬」必掉秘銀寶箱、蝦米日報首通必掉黃金寶箱。
+     - 單一自由冒險者＋4 格裝備（武器／防具／飾品／魔導書，五色稀有度、7 種詞綴、`+15` 強化與一鍵分解）＋6 招自動循環技能（預設 2 槽，Lv.10 解鎖第 3 槽）＋5 大奇幻章節與無盡深淵（守關魔王支援 FF 風格左右對峙動畫、`2×` 加速與略過動畫，預留 `BossBattleMode = "auto" | "manual-typing"` 未來選項 C 接口）。
+     - 常駐頂欄／手機標頭輕量小膠囊入口（`⌥A` 快速開啟、`Esc` 關閉、專注模式自動隱藏、桌機主題彈窗／手機設定抽屜可切換顯示），彈出面板 lazy load 且嚴守手機端零 `<input>`／零外部資源；進度完整納入 JSON 備份與 `BSM1:` 冪等智慧同步。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。

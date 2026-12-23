@@ -175,6 +175,8 @@ function SwatchDots(props: { colors: [string, string, string, string] }): JSX.El
 export function DesktopThemeBar(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  rpgCapsuleOn?: boolean;
+  onToggleRpgCapsule?: () => void;
 }): JSX.Element {
   const {
     themeId,
@@ -361,6 +363,25 @@ export function DesktopThemeBar(props: {
               })}
             </div>
           </div>
+
+          {props.onToggleRpgCapsule ? (
+            <>
+              <div className="theme-popover-head" style={{ marginTop: 12 }}>
+                <span className="theme-popover-title">冒險者遠征</span>
+                <span className="theme-popover-hint">⌥A 開啟面板</span>
+              </div>
+              <button
+                type="button"
+                data-testid="desktop-rpg-capsule-toggle"
+                aria-pressed={!!props.rpgCapsuleOn}
+                className={"color-mode-chip" + (props.rpgCapsuleOn ? " is-on" : "")}
+                style={{ width: "100%", marginTop: 6 }}
+                onClick={props.onToggleRpgCapsule}
+              >
+                {props.rpgCapsuleOn ? "⚔ 頂欄膠囊：顯示中" : "⚔ 頂欄膠囊：已隱藏"}
+              </button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

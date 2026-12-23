@@ -37,6 +37,7 @@ import {
 } from "./historyLogic";
 import { buildKeyboardWeakness, QWERTY_ROWS, type HeatmapMode } from "./weaknessLogic";
 import { decodeSyncCode, encodeSyncCode, isSyncCodeSupported } from "./syncCodeLogic";
+import type { RpgState } from "./rpgLogic";
 
 function formatByteSize(bytes: number): string {
   if (bytes < 1024) return bytes + " B";
@@ -74,6 +75,7 @@ export default function HistoryMode(props: {
   bests?: PersonalBests;
   bestCombo?: number;
   wordbook?: string[];
+  rpg?: RpgState;
   reps?: Record<string, string>;
   charPrimaryCode?: Record<string, string>;
   onStartWeakReview?: () => void;
@@ -84,6 +86,7 @@ export default function HistoryMode(props: {
   onImport: (data: BackupFile, mode: ImportMode) => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile, history } = props;
@@ -135,6 +138,7 @@ export default function HistoryMode(props: {
       bests: props.bests,
       wordbook: props.wordbook,
       bestCombo: props.bestCombo,
+      rpg: props.rpg,
     });
 
   function doExport(): void {
@@ -981,6 +985,7 @@ export default function HistoryMode(props: {
             紀錄 · 近 {range} 天 {formatPct(totals)}
           </div>
         </div>
+        {props.mobileRpgCapsule}
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );

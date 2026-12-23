@@ -68,6 +68,7 @@ export default function FunHub(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileComboHud?: ReactNode;
   isFever?: boolean;
   mobileSheets?: ReactNode;
@@ -178,10 +179,13 @@ export default function FunHub(props: {
         theme={theme}
         header={
           <header className="mobile-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <BrandMark size={26} />
-              <span style={{ ...theme.font.heading3, fontWeight: theme.weight.semibold }}>趣味館</span>
+            <div className="mobile-header-text">
+              <div className="mobile-brand-row">
+                <BrandMark size={26} />
+                <span style={{ ...theme.font.heading3, fontWeight: theme.weight.semibold }}>趣味館</span>
+              </div>
             </div>
+            {props.mobileRpgCapsule}
             <IconGearButton theme={theme} onClick={props.onOpenSettings} />
           </header>
         }

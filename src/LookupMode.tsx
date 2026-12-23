@@ -42,6 +42,7 @@ export default function LookupMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileComboHud?: ReactNode;
   isFever?: boolean;
   mobileSheets?: ReactNode;
@@ -548,6 +549,7 @@ export default function LookupMode(props: {
         onOpenSettings={props.onOpenSettings}
         mobileModeStrip={props.mobileModeStrip}
         mobileTodayBar={props.mobileTodayBar}
+        mobileRpgCapsule={props.mobileRpgCapsule}
         mobileComboHud={props.mobileComboHud}
         isFever={props.isFever}
         mobileSheets={props.mobileSheets}
@@ -569,6 +571,7 @@ export default function LookupMode(props: {
             查碼{wordbook.length > 0 ? ` · 生字本 ${wordbook.length} 字` : ""}
           </div>
         </div>
+        {props.mobileRpgCapsule}
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );

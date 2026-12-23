@@ -1,6 +1,7 @@
 // Pure helpers for daily practice history and backup (no React), so they can be unit-tested with plain node.
 
 import { mergeWordbook, sanitizeWordbook } from "./wordbookLogic";
+import { mergeRpgStates, sanitizeRpgState, type RpgState } from "./rpgLogic";
 
 export const STATS_KEY = "boshiamy-practice-stats-v1";
 export const HISTORY_KEY = "boshiamy-practice-history-v1";
@@ -120,6 +121,7 @@ export type BackupSettings = {
   comboFx?: boolean;
   glyphFont?: "sans" | "kai";
   glyphSize?: "md" | "lg";
+  rpgCapsule?: boolean;
 };
 
 export type TimedRecord = {
@@ -204,6 +206,7 @@ export function sanitizeSettings(raw: unknown): BackupSettings {
   if (typeof r.glyphSize === "string" && VALID_GLYPH_SIZES.has(r.glyphSize)) {
     out.glyphSize = r.glyphSize as "md" | "lg";
   }
+  if (typeof r.rpgCapsule === "boolean") out.rpgCapsule = r.rpgCapsule;
   return out;
 }
 
@@ -216,6 +219,7 @@ export type BackupFile = {
   bests?: PersonalBests;
   wordbook?: string[];
   bestCombo?: number;
+  rpg?: RpgState;
 };
 
 export function localDate(d: Date = new Date()): string {
@@ -754,6 +758,7 @@ export function makeBackup(input: {
   bests?: PersonalBests;
   wordbook?: string[];
   bestCombo?: number;
+  rpg?: RpgState;
   exportedAt?: string;
 }): BackupFile {
   const out: BackupFile = {
@@ -787,6 +792,9 @@ export function makeBackup(input: {
       out.bestCombo = cleanBestCombo;
     }
   }
+  if (input.rpg !== undefined) {
+    out.rpg = sanitizeRpgState(input.rpg);
+  }
   return out;
 }
 
@@ -812,6 +820,7 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     bests?: unknown;
     wordbook?: unknown;
     bestCombo?: unknown;
+    rpg?: unknown;
   };
   if (typeof p.version !== "number" || p.version < 1 || p.version > BACKUP_VERSION) {
     return { ok: false, error: "這個備份檔版本無法匯入。" };
@@ -826,6 +835,7 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     bests: p.bests !== undefined ? sanitizeBests(p.bests) : undefined,
     wordbook: p.wordbook !== undefined ? sanitizeWordbook(p.wordbook) : undefined,
     bestCombo: p.bestCombo !== undefined ? sanitizeBestCombo(p.bestCombo) : undefined,
+    rpg: p.rpg !== undefined ? sanitizeRpgState(p.rpg) : undefined,
     exportedAt: typeof p.exportedAt === "string" ? p.exportedAt : new Date().toISOString(),
   });
   return { ok: true, data };
@@ -841,6 +851,7 @@ export function applyBackup(
     bests?: PersonalBests;
     wordbook?: string[];
     bestCombo?: number;
+    rpg?: RpgState;
   },
   incoming: BackupFile,
   mode: ImportMode,
@@ -851,6 +862,7 @@ export function applyBackup(
   bests: PersonalBests;
   wordbook: string[];
   bestCombo: number;
+  rpg?: RpgState;
 } {
   const curBests = sanitizeBests(current.bests);
   const incBests = sanitizeBests(incoming.bests);
@@ -858,6 +870,8 @@ export function applyBackup(
   const incWordbook = sanitizeWordbook(incoming.wordbook);
   const curBestCombo = sanitizeBestCombo(current.bestCombo) ?? 0;
   const incBestCombo = sanitizeBestCombo(incoming.bestCombo) ?? 0;
+  const curRpg = current.rpg !== undefined ? sanitizeRpgState(current.rpg) : undefined;
+  const incRpg = incoming.rpg !== undefined ? sanitizeRpgState(incoming.rpg) : undefined;
   if (mode === "replace") {
     return {
       stats: sanitizeStats(incoming.stats),
@@ -866,8 +880,11 @@ export function applyBackup(
       bests: incBests,
       wordbook: incWordbook,
       bestCombo: incBestCombo,
+      ...(incRpg !== undefined ? { rpg: incRpg } : {}),
     };
   }
+  const mergedRpg =
+    curRpg && incRpg ? mergeRpgStates(curRpg, incRpg) : incRpg ?? curRpg;
   if (mode === "sync") {
     const syncedHistory = syncHistory(current.history, incoming.history);
     const histTotals = sumHistoryTotals(syncedHistory);
@@ -888,6 +905,7 @@ export function applyBackup(
       bests: mergeBests(curBests, incBests),
       wordbook: mergeWordbook(curWordbook, incWordbook),
       bestCombo: Math.max(curBestCombo, incBestCombo),
+      ...(mergedRpg !== undefined ? { rpg: mergedRpg } : {}),
     };
   }
   return {
@@ -897,6 +915,7 @@ export function applyBackup(
     bests: mergeBests(curBests, incBests),
     wordbook: mergeWordbook(curWordbook, incWordbook),
     bestCombo: Math.max(curBestCombo, incBestCombo),
+    ...(mergedRpg !== undefined ? { rpg: mergedRpg } : {}),
   };
 }
 

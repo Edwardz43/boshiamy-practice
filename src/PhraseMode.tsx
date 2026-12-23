@@ -66,6 +66,7 @@ export default function PhraseMode(props: {
   onOpenSettings: () => void;
   mobileModeStrip?: ReactNode;
   mobileTodayBar?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
   mobileComboHud?: ReactNode;
   isFever?: boolean;
   mobileSheets?: ReactNode;
@@ -495,6 +496,7 @@ export default function PhraseMode(props: {
             詞彙連打 · 已完 {phrasesDone} 詞 · {accText}
           </div>
         </div>
+        {props.mobileRpgCapsule}
         <IconGearButton theme={theme} onClick={props.onOpenSettings} />
       </header>
     );
