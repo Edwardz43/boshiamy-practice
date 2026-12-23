@@ -26,7 +26,13 @@
 
 - **風格**：經典劍與魔法奇幻（參考《龍與地下城 D&D》、《魔戒》與《Final Fantasy》氛圍）。
 - **單一自由冒險者**：v1 不鎖定職業，全靠「4 格裝備詞綴＋自選自動技能」自由搭配流派（攻速暴擊、吸血續航、破甲重擊、護盾反傷等）。
-- **視覺呈現**：FF 經典左右對峙舞台（左側冒險者、右側怪物／守關魔王），支援血條、護盾條、暴擊金字／回血綠字跳出、攻擊位移／受擊抖動、2× 加速與略過動畫，並遵守 `prefers-reduced-motion`。
+- **視覺呈現（HD-2D 精緻點陣像素風）**：
+  - 採《八方旅人》/《Final Fantasy VI》HD-2D 32-bit 高精細像素藝術風格，全數轉為離線 WebP 資產存於 `public/rpg/`（英雄與怪物 `256×256`、寶箱 `192×192`），納入 Workbox 預快取，嚴格相容 CSP 與 GitHub Pages `./` 相對子路徑。
+  - **主角 3 階造型進化**：`Lv.1–4` 見習冒險者（`hero_t1.webp`）→ `Lv.5–9` 秘銀騎士（`hero_t2.webp`）→ `Lv.10+` 聖光勇者（`hero_t3.webp`）。
+  - **目前資產狀態（13 張已完成，總計 170.5 KB）**：
+    - 已完成獨立原圖：主角 3 階（`hero_t1..t3`）、寶箱 3 階（`chest_wood` / `chest_mithril` / `chest_gold`）、第 1 章全數小怪（`slime` / `goblin` / `wolf`）、第 2 章全數小怪（`spider` / `fairy` / `treant`）、第 3 章（`kobold`）。
+    - 待補獨立原圖（暫以對應 HD-2D 底圖＋經典 JRPG 異色變體與魔王光環過渡）：`beetle`、`golem`、`ember`、`imp`、`drake`、`skeleton`、`wraith`、`lich` 與 6 隻守關魔王（`boss_goblin`、`boss_treant`、`boss_mithril`、`boss_balrog`、`boss_dragon`、`boss_abyss`）。
+  - **動態回饋**：FF 經典左右對峙舞台（左打右站位），含血條、護盾條、待機微浮動、暴擊金字／回血綠字跳出、攻擊位移／受擊高光白閃、魔王金紅呼吸光環、2× 加速與略過動畫，並遵守 `prefers-reduced-motion`。
 
 ---
 

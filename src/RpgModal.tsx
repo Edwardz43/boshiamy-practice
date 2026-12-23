@@ -28,7 +28,7 @@ import {
   type RpgState,
   type SkillId,
 } from "./rpgLogic";
-import { CampfireIcon, ChestIcon, EquipIcon, HeroSprite, MonsterSprite } from "./RpgSprites";
+import { CampfireIcon, ChestIcon, EquipIcon, HeroSprite, MonsterSprite, heroTitleForLevel } from "./RpgSprites";
 import {
   playRpgBossHitSound,
   playRpgBossLoseSound,
@@ -433,7 +433,7 @@ export default function RpgModal(props: {
                     }
                   >
                     <div className="rpg-fighter-sprite">
-                      <HeroSprite weaponRarity={state.equipped.weapon?.rarity} size={84} />
+                      <HeroSprite level={state.level} weaponRarity={state.equipped.weapon?.rarity} size={108} />
                       {activeTurn && playingBoss && activeTurn.actor === "boss" && activeTurn.damage > 0 ? (
                         <span className="rpg-float-dmg is-enemy-hit">-{activeTurn.damage}</span>
                       ) : null}
@@ -441,7 +441,9 @@ export default function RpgModal(props: {
                         <span className="rpg-float-dmg is-heal">+{activeTurn.heal}</span>
                       ) : null}
                     </div>
-                    <div className="rpg-fighter-name">冒險者 Lv.{state.level}</div>
+                    <div className="rpg-fighter-name" data-testid="rpg-hero-name">
+                      {heroTitleForLevel(state.level)} Lv.{state.level}
+                    </div>
                     <div className="rpg-bar-track is-hp">
                       <div className="rpg-bar-fill is-hero-hp" style={{ width: `${heroPct}%` }} />
                     </div>
@@ -464,7 +466,8 @@ export default function RpgModal(props: {
                     <div className="rpg-fighter-sprite">
                       <MonsterSprite
                         sprite={bossResult ? bossResult.bossSprite : state.enemy.sprite}
-                        size={84}
+                        isBoss={bossResult != null}
+                        size={108}
                       />
                       {activeTurn && playingBoss && activeTurn.actor === "hero" && activeTurn.damage > 0 ? (
                         <span className={"rpg-float-dmg" + (activeTurn.isCrit ? " is-crit" : "")}>
@@ -623,7 +626,7 @@ export default function RpgModal(props: {
                       disabled={count <= 0}
                       onClick={() => handleOpenChest(tier)}
                     >
-                      <ChestIcon tier={tier} size={28} />
+                      <ChestIcon tier={tier} size={48} />
                       <span className="rpg-chest-name">{CHEST_META[tier].label}</span>
                       <span className="rpg-chest-count">×{count}</span>
                     </button>

@@ -6,6 +6,7 @@ data-src/
 
 # 排除圖片與二進位資產
 public/*.png
+public/rpg/
 
 # 排除依賴、版本控制、建置產物、lockfile 與本機暫存
 node_modules/

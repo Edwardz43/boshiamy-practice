@@ -79,16 +79,25 @@ try {
     await p.waitForFunction(() => !document.querySelector('.app-page[data-zen="true"]'));
     assert.equal(await cap.isVisible(), true);
 
-    // Open modal with Alt+A, verify session report banner, keep question intact on close
+    // Open modal with Alt+A, verify session report banner, HD-2D sprites loaded, keep question intact on close
     await p.keyboard.press("Alt+KeyA");
     await p.waitForSelector('[data-testid="rpg-modal"]');
     await p.waitForSelector('[data-testid="rpg-session-banner"]');
     assert.match(await p.getByTestId("rpg-session-banner").innerText(), /揮劍 1 次/);
+    await p.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll(".rpg-sprite-img"));
+      return imgs.length >= 2 && imgs.every((img) => img.complete && img.naturalWidth >= 128);
+    });
+    assert.match(await p.getByTestId("rpg-hero-name").innerText(), /見習冒險者 Lv\.1/);
     await checkNoOverflow(p, "desktop rpg battle");
 
-    // Gear tab: open starter wood chest, equip revealed item
+    // Gear tab: verify HD-2D chest images loaded, open starter wood chest, equip revealed item
     await p.getByTestId("rpg-tab-gear").click();
     await p.waitForSelector('[data-testid="rpg-panel-gear"]');
+    await p.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll(".rpg-chest-img"));
+      return imgs.length === 3 && imgs.every((img) => img.complete && img.naturalWidth >= 128);
+    });
     await p.getByTestId("rpg-open-wood").click();
     await p.waitForSelector('[data-testid="rpg-loot-reveal"]');
     const equipBtn = p.getByTestId("rpg-equip-revealed");
@@ -105,7 +114,7 @@ try {
     await p.waitForFunction(() => !document.querySelector('[data-testid="rpg-modal"]'));
     assert.equal((await p.locator(".glyph-stage").innerText()).trim(), ch, "question must stay intact after closing RPG modal");
 
-    // Seed boss-ready state and verify boss battle playback & result
+    // Seed boss-ready Lv.10 state and verify hero evolves to tier 3 (聖光勇者 + hero_t3.webp) & boss battle playback
     await p.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem("boshiamy-rpg-v1"));
       saved.level = 10;
@@ -124,6 +133,9 @@ try {
     await p.getByTestId("rpg-capsule-boss").waitFor({ state: "visible" });
     await p.getByTestId("rpg-capsule").click();
     await p.waitForSelector('[data-testid="rpg-boss-btn"]');
+    assert.match(await p.getByTestId("rpg-hero-name").innerText(), /聖光勇者 Lv\.10/);
+    const heroSrc = await p.locator('.rpg-portrait-frame.is-hero img.rpg-sprite-img').getAttribute("src");
+    assert.ok(heroSrc && heroSrc.includes("hero_t3.webp"), `expected Lv.10 hero_t3.webp, got ${heroSrc}`);
     await p.getByTestId("rpg-boss-btn").click();
     const skipBtn = p.locator('button:has-text("略過動畫")');
     if (await skipBtn.isVisible().catch(() => false)) await skipBtn.click();
