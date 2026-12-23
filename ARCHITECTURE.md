@@ -100,7 +100,7 @@ boshiamy-practice/
 │   ├── opencc-chars.json       # 繁簡字元對照表（t2s 4,148 / s2t 4,012，快照排除）
 │   ├── opencc-LICENSE.txt      # OpenCC Apache-2.0 授權聲明（不可刪除）
 │   ├── manifest.webmanifest    # PWA Manifest
-│   ├── rpg/                    # HD-2D 像素風離線 WebP 模組（主角 3 階、寶箱 3 階、小怪原圖 7 隻，170.5 KB，快照排除）
+│   ├── rpg/                    # 正統 HD-2D CC0 離線資產（43 個動畫點陣精靈／背景／地板／寶箱／斬擊＋LICENSE.txt，191.3 KB，快照排除）
 │   └── icon-*.png / apple-touch-icon.png
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
@@ -120,7 +120,7 @@ boshiamy-practice/
 │   ├── dailyChallengeLogic.ts  # 蝦米日報日期種子確定性抽題（6 常用＋5 簡碼＋3 弱點＋1 魔王）、評級與 Emoji 戰績卡（純函式）
 │   ├── rpgLogic.ts             # 冒險者遠征純邏輯引擎（打字推圖、章節魔王模擬、裝備寶箱詞綴強化分解、技能書、防污染與冪等同步）
 │   ├── rpgAudio.ts             # 共用 Web Audio API 管線的 RPG 升等、開箱、強化與 FF 風格魔王對決音效
-│   ├── RpgSprites.tsx          # HD-2D WebP 角色／怪物／魔王異色變體／寶箱圖框與精簡 SVG 裝備營火圖示
+│   ├── RpgSprites.tsx          # 正統 HD-2D 透明動畫點陣精靈條（主角 3 階待機／揮劍、21 隻獨立怪與魔王、斬擊特效、像素寶箱）與精簡 SVG 圖示
 │   ├── RpgCapsule.tsx          # 頂欄／手機標頭常駐輕量冒險者膠囊（等級、迷你經驗條與寶箱／魔王徽章）
 │   ├── RpgModal.tsx            # 冒險者遠征彈出面板（lazy chunk，戰場遠征／裝備寶箱／技能書，手機零 <input>）
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
@@ -208,7 +208,7 @@ boshiamy-practice/
 
 - **Manifest**：靜態維護於 `public/manifest.webmanifest`（`vite.config.ts` 設 `manifest: false` 避免覆寫），`start_url` 與 `scope` 均為 `./`，`display: "standalone"`，支援 Mac / iOS 加入主畫面。
 - **Service Worker**：由 `vite-plugin-pwa` 自動生成 `sw.js`，於 `src/main.tsx` 執行 `registerSW({ immediate: true })`，採 `registerType: "autoUpdate"`。
-- **Workbox 預快取**：`globPatterns` 涵蓋 `**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2,json}`，將程式碼、圖示、HD-2D RPG `.webp`、`liu-table.json` 與 `opencc-chars.json` 全數預快取以支援完全離線使用；`navigateFallback: "index.html"`。
+- **Workbox 預快取**：`globPatterns` 涵蓋 `**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2,json}`，將程式碼、圖示、HD-2D RPG `.png`／`.webp` 資產、`liu-table.json` 與 `opencc-chars.json` 全數預快取以支援完全離線使用；`navigateFallback: "index.html"`。
 - **CSP 策略**：`index.html` 透過 `<meta http-equiv="Content-Security-Policy">` 嚴格限制資源來源（`script-src 'self'`、`connect-src 'self' https://zh.wikipedia.org`、`object-src 'none'`），且由 `test-csp.mjs` 驗證零違規。
 
 ---

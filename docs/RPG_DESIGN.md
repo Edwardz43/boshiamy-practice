@@ -26,13 +26,14 @@
 
 - **風格**：經典劍與魔法奇幻（參考《龍與地下城 D&D》、《魔戒》與《Final Fantasy》氛圍）。
 - **單一自由冒險者**：v1 不鎖定職業，全靠「4 格裝備詞綴＋自選自動技能」自由搭配流派（攻速暴擊、吸血續航、破甲重擊、護盾反傷等）。
-- **視覺呈現（HD-2D 精緻點陣像素風）**：
-  - 採《八方旅人》/《Final Fantasy VI》HD-2D 32-bit 高精細像素藝術風格，全數轉為離線 WebP 資產存於 `public/rpg/`（英雄與怪物 `256×256`、寶箱 `192×192`），納入 Workbox 預快取，嚴格相容 CSP 與 GitHub Pages `./` 相對子路徑。
-  - **主角 3 階造型進化**：`Lv.1–4` 見習冒險者（`hero_t1.webp`）→ `Lv.5–9` 秘銀騎士（`hero_t2.webp`）→ `Lv.10+` 聖光勇者（`hero_t3.webp`）。
-  - **目前資產狀態（13 張已完成，總計 170.5 KB）**：
-    - 已完成獨立原圖：主角 3 階（`hero_t1..t3`）、寶箱 3 階（`chest_wood` / `chest_mithril` / `chest_gold`）、第 1 章全數小怪（`slime` / `goblin` / `wolf`）、第 2 章全數小怪（`spider` / `fairy` / `treant`）、第 3 章（`kobold`）。
-    - 待補獨立原圖（暫以對應 HD-2D 底圖＋經典 JRPG 異色變體與魔王光環過渡）：`beetle`、`golem`、`ember`、`imp`、`drake`、`skeleton`、`wraith`、`lich` 與 6 隻守關魔王（`boss_goblin`、`boss_treant`、`boss_mithril`、`boss_balrog`、`boss_dragon`、`boss_abyss`）。
-  - **動態回饋**：FF 經典左右對峙舞台（左打右站位），含血條、護盾條、待機微浮動、暴擊金字／回血綠字跳出、攻擊位移／受擊高光白閃、魔王金紅呼吸光環、2× 加速與略過動畫，並遵守 `prefers-reduced-motion`。
+- **視覺呈現（正統 HD-2D 3D 微縮箱庭舞台）**：
+  - 採《八方旅人》/《三角戰略》/《DQ3 HD-2D》正統 HD-2D 設計語言，將「銳利透明動畫點陣精靈（`image-rendering: pixelated`）」置入「單一寬銀幕 3D 透視微縮箱庭舞台」，完全離線儲存於 `public/rpg/`（共 43 個圖檔＋`LICENSE.txt`，總計 **191.3 KB**），納入 Workbox 預快取並嚴格相容 CSP 與 GitHub Pages `./` 相對子路徑。
+  - **100% CC0 1.0 Public Domain 資產來源**（詳見 `public/rpg/LICENSE.txt`）：
+    - 角色、怪物、魔王、斬擊特效、寶箱與 6 張遠景插畫：`open-duelyst/duelyst`（Counterplay Games，CC0-1.0）。
+    - 6 張無縫 64×64 章節地磚：`DungeonTileset II v1.4` by `0x72`（Robert Norenberg，CC0-1.0）。
+  - **主角 3 階動畫造型進化**（各附 8 格待機＋8 格揮劍條帶）：`Lv.1–4` 見習冒險者（`hero_t1.png`）→ `Lv.5–9` 秘銀騎士（`hero_t2.png`）→ `Lv.10+` 聖光勇者（`hero_t3.png`）。
+  - **全 21 隻獨立怪與巨型魔王（零異色重複）**：第 1 章（`slime` 青苔史萊姆、`goblin`、`wolf`、`boss_goblin`）、第 2 章（`spider`、`fairy`、`treant`、`boss_treant`）、第 3 章（`kobold`、`beetle`、`golem`、`boss_mithril`）、第 4 章（`ember`、`imp`、`drake`、`boss_balrog`）、第 5 章（`skeleton`、`wraith`、`lich`、`boss_dragon`）、無盡深淵（`boss_abyss`），魔王採巨型比例與主角形成強烈體型反差。
+  - **HD-2D 光影層次與動態回饋**：遠景移軸景深模糊（`blur(2.4px)`）＋地平線霧氣融合、CSS 3D 透視像素地磚（`perspective`＋`rotateX(60deg)`）、對角線體積光束（`mix-blend-mode: screen`）、柔和浮動光斑粒子、角色腳下接地陰影與武器稀有度／魔王地面光環、前景微糊與暗角暈影、底部半透明 JRPG 血條 HUD、揮劍位移／斬擊動畫條帶／受擊白閃／暴擊金字／2× 加速與略過動畫，並遵守 `prefers-reduced-motion`。
 
 ---
 

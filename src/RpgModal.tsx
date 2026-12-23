@@ -28,7 +28,7 @@ import {
   type RpgState,
   type SkillId,
 } from "./rpgLogic";
-import { CampfireIcon, ChestIcon, EquipIcon, HeroSprite, MonsterSprite, heroTitleForLevel } from "./RpgSprites";
+import { CampfireIcon, ChestIcon, EquipIcon, HeroSprite, MonsterSprite, SlashFxSprite, heroTitleForLevel } from "./RpgSprites";
 import {
   playRpgBossHitSound,
   playRpgBossLoseSound,
@@ -408,85 +408,164 @@ export default function RpgModal(props: {
                 )}
               </div>
 
-              {/* FF-style battle stage */}
+              {/* Unified HD-2D 3D Diorama Battle Stage */}
               <div className="rpg-stage">
-                <div className="rpg-stage-camp">
-                  <CampfireIcon size={18} />
-                  <span>
-                    {bossResult
-                      ? playingBoss
-                        ? `第 ${activeTurn?.round ?? 1} 回合激戰中…`
-                        : bossResult.won
-                          ? "討伐勝利！"
-                          : "整裝再戰！"
-                      : "100% 打字驅動：答對 1 字揮劍 1 次（營地休息中不產生離線收益）"}
-                  </span>
-                </div>
+                {(() => {
+                  const chapterTheme = Math.min(6, Math.max(1, bossResult ? bossResult.chapter : state.chapter));
+                  const isBossFight = bossResult != null;
+                  const heroAttacking = Boolean(activeTurn?.actor === "hero" && playingBoss);
+                  const heroHurt = Boolean(activeTurn?.actor === "boss" && activeTurn.damage > 0 && playingBoss);
+                  const enemyAttacking = Boolean(activeTurn?.actor === "boss" && playingBoss);
+                  const enemyHurt = Boolean(activeTurn?.actor === "hero" && activeTurn.damage > 0 && playingBoss);
+                  return (
+                    <div
+                      className={
+                        `rpg-diorama is-ch-${chapterTheme}` +
+                        (isBossFight ? " is-boss-stage" : "")
+                      }
+                      data-testid="rpg-diorama"
+                    >
+                      {/* Far scenic backdrop softened by tilt-shift depth-of-field */}
+                      <div className="rpg-diorama-sky" aria-hidden="true">
+                        <img
+                          className="rpg-diorama-bg"
+                          src={`./rpg/bg_ch${chapterTheme}.webp`}
+                          alt=""
+                          draggable={false}
+                        />
+                        <div className="rpg-diorama-horizon-mist" />
+                      </div>
 
-                <div className="rpg-arena">
-                  {/* Hero side */}
-                  <div
-                    className={
-                      "rpg-fighter is-hero" +
-                      (activeTurn?.actor === "hero" && playingBoss ? " is-attacking" : "") +
-                      (activeTurn?.actor === "boss" && activeTurn.damage > 0 && playingBoss ? " is-hurt" : "")
-                    }
-                  >
-                    <div className="rpg-fighter-sprite">
-                      <HeroSprite level={state.level} weaponRarity={state.equipped.weapon?.rarity} size={108} />
-                      {activeTurn && playingBoss && activeTurn.actor === "boss" && activeTurn.damage > 0 ? (
-                        <span className="rpg-float-dmg is-enemy-hit">-{activeTurn.damage}</span>
-                      ) : null}
-                      {activeTurn && playingBoss && activeTurn.heal > 0 ? (
-                        <span className="rpg-float-dmg is-heal">+{activeTurn.heal}</span>
-                      ) : null}
-                    </div>
-                    <div className="rpg-fighter-name" data-testid="rpg-hero-name">
-                      {heroTitleForLevel(state.level)} Lv.{state.level}
-                    </div>
-                    <div className="rpg-bar-track is-hp">
-                      <div className="rpg-bar-fill is-hero-hp" style={{ width: `${heroPct}%` }} />
-                    </div>
-                    <div className="rpg-fighter-hp">
-                      HP {heroHpShow}/{heroHpMax}
-                      {heroShieldShow > 0 ? ` · 盾 ${heroShieldShow}` : ""}
-                    </div>
-                  </div>
+                      {/* True CSS 3D perspective pixel-tiled ground plane */}
+                      <div className="rpg-diorama-floor-wrap" aria-hidden="true">
+                        <div
+                          className="rpg-diorama-floor-plane"
+                          style={{ backgroundImage: `url("./rpg/floor_ch${chapterTheme}.png")` }}
+                        />
+                        <div className="rpg-diorama-floor-light" />
+                      </div>
 
-                  <div className="rpg-vs" aria-hidden="true">VS</div>
+                      {/* Volumetric diagonal god rays */}
+                      <div className="rpg-diorama-rays" aria-hidden="true" />
 
-                  {/* Enemy / Boss side */}
-                  <div
-                    className={
-                      "rpg-fighter is-enemy" +
-                      (activeTurn?.actor === "boss" && playingBoss ? " is-attacking-left" : "") +
-                      (activeTurn?.actor === "hero" && activeTurn.damage > 0 && playingBoss ? " is-hurt" : "")
-                    }
-                  >
-                    <div className="rpg-fighter-sprite">
-                      <MonsterSprite
-                        sprite={bossResult ? bossResult.bossSprite : state.enemy.sprite}
-                        isBoss={bossResult != null}
-                        size={108}
-                      />
-                      {activeTurn && playingBoss && activeTurn.actor === "hero" && activeTurn.damage > 0 ? (
-                        <span className={"rpg-float-dmg" + (activeTurn.isCrit ? " is-crit" : "")}>
-                          {activeTurn.isCrit ? "暴擊 " : ""}-{activeTurn.damage}
-                        </span>
-                      ) : null}
+                      {/* Floating HD bokeh / firefly / ember particles */}
+                      <div className="rpg-diorama-particles" aria-hidden="true">
+                        <span className="rpg-bokeh p1" />
+                        <span className="rpg-bokeh p2" />
+                        <span className="rpg-bokeh p3" />
+                        <span className="rpg-bokeh p4" />
+                        <span className="rpg-bokeh p5" />
+                        <span className="rpg-bokeh p6" />
+                        <span className="rpg-bokeh p7" />
+                        <span className="rpg-bokeh p8" />
+                      </div>
+
+                      {/* Top status strip inside diorama */}
+                      <div className="rpg-diorama-topbar">
+                        <div className="rpg-diorama-status">
+                          <CampfireIcon size={14} />
+                          <span>
+                            {bossResult
+                              ? playingBoss
+                                ? `第 ${activeTurn?.round ?? 1} 回合激戰中…`
+                                : bossResult.won
+                                  ? "討伐勝利！"
+                                  : "整裝再戰！"
+                              : "100% 打字驅動：答對 1 字揮劍 1 次"}
+                          </span>
+                        </div>
+                        {isBossFight ? (
+                          <span className="rpg-diorama-boss-tag">👑 魔王戰</span>
+                        ) : null}
+                      </div>
+
+                      {/* Focal Plane (zero blur): crisp pixel Hero vs Enemy / Giant Boss */}
+                      <div className="rpg-diorama-actors">
+                        <div
+                          className={
+                            "rpg-actor-unit is-hero" +
+                            (heroAttacking ? " is-attacking" : "") +
+                            (heroHurt ? " is-hurt" : "")
+                          }
+                        >
+                          <HeroSprite
+                            level={state.level}
+                            weaponRarity={state.equipped.weapon?.rarity}
+                            attacking={heroAttacking}
+                          />
+                          {heroHurt ? <SlashFxSprite key={`hslash-${turnIdx}`} /> : null}
+                          {activeTurn && playingBoss && activeTurn.actor === "boss" && activeTurn.damage > 0 ? (
+                            <span key={`hdmg-${turnIdx}`} className="rpg-float-dmg is-enemy-hit">
+                              -{activeTurn.damage}
+                            </span>
+                          ) : null}
+                          {activeTurn && playingBoss && activeTurn.heal > 0 ? (
+                            <span key={`hheal-${turnIdx}`} className="rpg-float-dmg is-heal">
+                              +{activeTurn.heal}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div
+                          className={
+                            "rpg-actor-unit is-enemy" +
+                            (isBossFight ? " is-boss" : "") +
+                            (enemyAttacking ? " is-attacking-left" : "") +
+                            (enemyHurt ? " is-hurt" : "")
+                          }
+                        >
+                          <MonsterSprite
+                            sprite={bossResult ? bossResult.bossSprite : state.enemy.sprite}
+                            isBoss={isBossFight}
+                          />
+                          {enemyHurt ? <SlashFxSprite key={`eslash-${turnIdx}`} /> : null}
+                          {activeTurn && playingBoss && activeTurn.actor === "hero" && activeTurn.damage > 0 ? (
+                            <span
+                              key={`edmg-${turnIdx}`}
+                              className={"rpg-float-dmg" + (activeTurn.isCrit ? " is-crit" : "")}
+                            >
+                              {activeTurn.isCrit ? "暴擊 " : ""}-{activeTurn.damage}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Near-foreground tilt-shift blur lip & cinematic vignette */}
+                      <div className="rpg-diorama-near-dof" aria-hidden="true" />
+                      <div className="rpg-diorama-vignette" aria-hidden="true" />
+
+                      {/* Bottom translucent JRPG corner HUD plates */}
+                      <div className="rpg-diorama-hud">
+                        <div className="rpg-hud-plate is-hero">
+                          <div className="rpg-hud-name" data-testid="rpg-hero-name">
+                            {heroTitleForLevel(state.level)} Lv.{state.level}
+                          </div>
+                          <div className="rpg-bar-track is-hp is-hud">
+                            <div className="rpg-bar-fill is-hero-hp" style={{ width: `${heroPct}%` }} />
+                          </div>
+                          <div className="rpg-hud-hp">
+                            HP {heroHpShow}/{heroHpMax}
+                            {heroShieldShow > 0 ? ` · 盾 ${heroShieldShow}` : ""}
+                          </div>
+                        </div>
+
+                        <div className={"rpg-hud-plate is-enemy" + (isBossFight ? " is-boss" : "")}>
+                          <div className="rpg-hud-name">
+                            {isBossFight ? "👑 " : ""}
+                            {bossResult ? bossResult.bossName : state.enemy.name}
+                          </div>
+                          <div className="rpg-bar-track is-hp is-hud">
+                            <div className="rpg-bar-fill is-enemy-hp" style={{ width: `${enemyPct}%` }} />
+                          </div>
+                          <div className="rpg-hud-hp">
+                            HP {enemyHpShow}/{enemyHpMax}
+                            {activeTurn && activeTurn.bossDefDownTurns > 0 ? " · 破防" : ""}
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="rpg-fighter-name">
-                      {bossResult ? bossResult.bossName : state.enemy.name}
-                    </div>
-                    <div className="rpg-bar-track is-hp">
-                      <div className="rpg-bar-fill is-enemy-hp" style={{ width: `${enemyPct}%` }} />
-                    </div>
-                    <div className="rpg-fighter-hp">
-                      HP {enemyHpShow}/{enemyHpMax}
-                      {activeTurn && activeTurn.bossDefDownTurns > 0 ? " · 破防" : ""}
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Combat caption / controls */}
                 {bossResult ? (

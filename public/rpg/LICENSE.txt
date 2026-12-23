@@ -1,0 +1,16 @@
+Assets in public/rpg/ are derived exclusively from CC0 1.0 Universal (Public Domain) sources:
+
+1. Animated Pixel Character, Monster, Boss, Chest, Slash VFX, and Scenic Backdrop Art:
+   - Source: open-duelyst/duelyst (https://github.com/open-duelyst/duelyst)
+   - Original Creator: Counterplay Games
+   - License: CC0 1.0 Universal (Public Domain Dedication)
+   - Modifications: Selected 8-frame breathing/idle and attack animation strips, union-cropped
+     and bottom-aligned to feet; emerald hue-shift applied to f4_ooz for slime; palette tints
+     applied to item_treasurechest for wood/mithril/gold chests; scene layers composited,
+     color-graded, and resized to 640x360 WebP backdrops.
+
+2. Pixel Stone Floor Tiles (floor_ch1.png .. floor_ch6.png):
+   - Source: DungeonTileset II v1.4 by 0x72 (Robert Norenberg)
+   - License: CC0 1.0 Universal (Public Domain Dedication)
+   - Modifications: Assembled 16x16 floor tiles into seamless 64x64 grids and recolored per
+     chapter biome (meadow, forest temple, dwarven mine, obsidian lava, shadow tower, abyss).
