@@ -85,6 +85,12 @@ function isKaiFontFamily(ff) {
   await p.click('[data-testid="zen-mode-toggle"]');
   await p.waitForSelector('.app-page[data-zen="true"]');
   assert.equal(await p.locator('[data-testid="zen-exit-btn"]').isVisible(), true);
+  assert.equal(await p.locator('[data-testid="zen-sound-toggle"]').isVisible(), true, "zen-sound-toggle visible in zen mode");
+  const zenPrev = await p.locator('[data-testid="zen-sound-toggle"]').getAttribute("aria-pressed");
+  await p.click('[data-testid="zen-sound-toggle"]');
+  assert.notEqual(await p.locator('[data-testid="zen-sound-toggle"]').getAttribute("aria-pressed"), zenPrev, "zen-sound-toggle flips aria-pressed");
+  await p.keyboard.press("Alt+KeyM");
+  assert.equal(await p.locator('[data-testid="zen-sound-toggle"]').getAttribute("aria-pressed"), zenPrev, "Alt+M flips sound back in zen mode");
   assert.equal(await p.locator(".app-topbar").isVisible(), false, "topbar hidden in zen mode");
   assert.equal(await p.locator(".mode-tabs").isVisible(), false, "mode-tabs hidden in zen mode");
   assert.equal(await p.locator('[data-testid="today-card"]').isVisible(), false, "today bar hidden in zen mode");

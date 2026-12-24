@@ -68,6 +68,7 @@ function statUnitLabel(item: EquipItem): string {
 export default function RpgModal(props: {
   state: RpgState;
   soundOn: boolean;
+  onToggleSound?: () => void;
   onClose: () => void;
   onDismissSession: () => void;
   onOpenChest: (tier: ChestTier) => { ok: boolean; error?: string; item?: EquipItem; gold?: number; dust?: number };
@@ -324,6 +325,19 @@ export default function RpgModal(props: {
           <div className="rpg-head-res">
             <span className="rpg-res-pill" title="金幣">💰 {state.gold}</span>
             <span className="rpg-res-pill" title="鍛造粉塵">✨ {state.dust}</span>
+            {props.onToggleSound ? (
+              <button
+                type="button"
+                className={"rpg-sound-btn" + (soundOn ? " is-on" : "")}
+                data-testid="rpg-sound-toggle"
+                aria-pressed={soundOn}
+                aria-label={soundOn ? "關閉音效" : "開啟音效"}
+                title={soundOn ? "關閉音效（靜音可安心聽音樂）" : "開啟音效"}
+                onClick={props.onToggleSound}
+              >
+                <span aria-hidden="true">{soundOn ? "🔊" : "🔇"}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className="rpg-close-btn"

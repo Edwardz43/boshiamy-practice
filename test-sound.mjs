@@ -45,6 +45,7 @@ function makeMockEnv(initialState = "running") {
       this.oscillators = [];
       this.bufferSources = [];
       this.resumeCalls = 0;
+      this.suspendCalls = 0;
       this.pendingResolvers = [];
       instances.push(this);
     }
@@ -56,6 +57,11 @@ function makeMockEnv(initialState = "running") {
           resolve();
         });
       });
+    }
+    suspend() {
+      this.suspendCalls += 1;
+      this.state = "suspended";
+      return Promise.resolve();
     }
     resolveResume() {
       const list = this.pendingResolvers.splice(0);
@@ -243,6 +249,46 @@ function makeMockEnv(initialState = "running") {
   AudioMod.playComboHitSound(10, "hot");
   AudioMod.playFeverTriggerSound();
   AudioMod.playComboBreakSound();
+}
+
+// 7) setAudioEnabled(false) releases iOS audioSession to ambient, suspends AudioContext, and blocks playback while muted
+{
+  AudioMod.__resetAudioForTest();
+  const env = makeMockEnv("running");
+  AudioMod.playOkSound();
+  assert.equal(env.instances.length, 1);
+  assert.equal(env.audioSession.type, "playback");
+  const ac = env.instances[0];
+  const oscBefore = ac.oscillators.length;
+
+  AudioMod.setAudioEnabled(false);
+  assert.equal(env.audioSession.type, "ambient", "mute must release audioSession back to ambient");
+  assert.equal(ac.suspendCalls, 1, "mute must suspend active AudioContext");
+  assert.equal(ac.state, "suspended");
+
+  AudioMod.unlockAudio();
+  AudioMod.playOkSound();
+  AudioMod.playComboHitSound(5, "warm");
+  assert.equal(env.audioSession.type, "ambient", "calls while muted must not switch audioSession back to playback");
+  assert.equal(ac.resumeCalls, 0, "calls while muted must not resume AudioContext");
+  assert.equal(ac.oscillators.length, oscBefore, "calls while muted must not schedule oscillators");
+
+  // Starting muted never even creates an AudioContext
+  AudioMod.__resetAudioForTest();
+  const env2 = makeMockEnv("running");
+  AudioMod.setAudioEnabled(false);
+  AudioMod.unlockAudio();
+  AudioMod.playOkSound();
+  AudioMod.playComboHitSound(1, "idle");
+  assert.equal(env2.instances.length, 0, "muted start must never allocate AudioContext");
+  assert.equal(env2.audioSession.type, "ambient", "muted start must leave audioSession ambient");
+
+  // Re-enabling restores normal playback
+  AudioMod.setAudioEnabled(true);
+  AudioMod.playOkSound();
+  assert.equal(env2.instances.length, 1);
+  assert.equal(env2.audioSession.type, "playback");
+  assert.equal(env2.instances[0].oscillators.length, 2);
 }
 
 console.log("SOUND ALL OK");

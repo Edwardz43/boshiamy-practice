@@ -255,6 +255,69 @@ export function BottomSheet(props: {
   );
 }
 
+export function IconSoundButton(props: {
+  theme: GrokTheme;
+  on: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      className={"sound-icon-btn" + (props.on ? " is-on" : "")}
+      data-testid="mobile-header-sound-toggle"
+      onClick={props.onClick}
+      aria-pressed={props.on}
+      aria-label={props.on ? "關閉音效（靜音可安心聽音樂）" : "開啟音效"}
+      title={props.on ? "關閉音效" : "開啟音效"}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M11 5L6 9H3v6h3l5 4V5Z"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {props.on ? (
+          <>
+            <path
+              d="M15.54 8.46a5 5 0 0 1 0 7.07"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M18.36 5.64a9 9 0 0 1 0 12.73"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        ) : (
+          <>
+            <path
+              d="M21 9l-6 6"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M15 9l6 6"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        )}
+      </svg>
+    </button>
+  );
+}
+
 export function IconGearButton(props: {
   theme: GrokTheme;
   onClick: () => void;

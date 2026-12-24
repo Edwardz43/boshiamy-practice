@@ -13,7 +13,7 @@ import {
 import { isColorMode, isGlyphFont, isGlyphSize, isThemeId, useGrokTheme, useThemeControl } from "./theme";
 import { useIsMobile, useIsTouch } from "./useIsMobile";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
-import { BottomSheet, IconGearButton, MobileModeStrip, MobileShell, MobileTodayBar, ToggleRow } from "./MobileChrome";
+import { BottomSheet, IconGearButton, IconSoundButton, MobileModeStrip, MobileShell, MobileTodayBar, ToggleRow } from "./MobileChrome";
 import { BrandMark, DesktopThemeBar, MobileThemeSection, ModeIcon, type NavMode } from "./ThemePicker";
 import {
   type BackupFile,
@@ -49,7 +49,7 @@ import {
   saveHistoryToStorage,
   todaySummary,
 } from "./historyLogic";
-import { playBadSound, playFanfareSound, playKeySound, playOkSound, unlockAudio } from "./sound";
+import { playBadSound, playFanfareSound, playKeySound, playOkSound, setAudioEnabled, unlockAudio } from "./sound";
 import {
   BEST_COMBO_KEY,
   type ComboState,
@@ -607,6 +607,8 @@ function ShortcutsDialog(props: { onClose: () => void }): JSX.Element {
         { keys: ["⌥K"], label: "開啟／收起字根表" },
         { keys: ["⌥J"], label: "開啟／收起簡碼表" },
         { keys: ["⌥Z"], label: "切換專注模式" },
+        { keys: ["⌥M"], label: "開啟／關閉音效（靜音聽音樂）" },
+        { keys: ["⌥A"], label: "開啟／關閉冒險者遠征" },
         { keys: ["⌥P"], label: "切換外觀主題" },
         { keys: ["?"], label: "開啟／關閉快捷鍵總表" },
       ],
@@ -1133,6 +1135,7 @@ export default function App(): JSX.Element {
   }, [dailyGoal]);
 
   useEffect(() => {
+    setAudioEnabled(soundOn);
     try {
       localStorage.setItem(SOUND_KEY, soundOn ? "1" : "0");
     } catch {
@@ -1452,6 +1455,7 @@ export default function App(): JSX.Element {
 
   function toggleSound(): void {
     const next = !soundOn;
+    setAudioEnabled(next);
     setSoundOn(next);
     if (next) {
       unlockAudio();
@@ -1780,6 +1784,11 @@ export default function App(): JSX.Element {
             ev.preventDefault();
             setZenMode((z) => !z);
           }
+          return;
+        }
+        if (c === "KeyM" && !isMobile) {
+          ev.preventDefault();
+          toggleSound();
           return;
         }
         let hit = true;
@@ -2161,15 +2170,21 @@ export default function App(): JSX.Element {
     const submitDisabled =
       verdict === "idle" && typingMode && typed.trim() === "" && !(mode === "timed" && phase !== "run");
 
-    const mobileRpgCapsuleEl = rpgCapsuleOn ? (
-      <RpgCapsule state={rpgState} compact pulse={rpgPulse} onClick={() => setShowRpg(true)} />
-    ) : null;
+    const mobileRpgCapsuleEl = (
+      <>
+        {rpgCapsuleOn ? (
+          <RpgCapsule state={rpgState} compact pulse={rpgPulse} onClick={() => setShowRpg(true)} />
+        ) : null}
+        <IconSoundButton theme={theme} on={soundOn} onClick={toggleSound} />
+      </>
+    );
 
     const rpgModalEl = showRpg ? (
       <Suspense fallback={null}>
         <RpgModal
           state={rpgState}
           soundOn={soundOn}
+          onToggleSound={toggleSound}
           onClose={() => setShowRpg(false)}
           onDismissSession={() => commitRpg(clearSessionDelta(rpgRef.current))}
           onOpenChest={(tier: ChestTier) => {
@@ -2768,7 +2783,7 @@ export default function App(): JSX.Element {
             style={{ width: "100%" }}
             onClick={toggleSound}
           >
-            {soundOn ? "🔊 答題音效：開啟" : "🔇 答題音效：關閉"}
+            {soundOn ? "🔊 練習與 RPG 音效：開啟" : "🔇 練習與 RPG 音效：關閉（可安心聽音樂）"}
           </button>
           {soundOn ? (
             <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: "4px 2px 0" }}>
@@ -3244,16 +3259,29 @@ export default function App(): JSX.Element {
       data-mode={mode}
     >
       {zenActive ? (
-        <button
-          type="button"
-          className="ui-pill zen-exit-btn"
-          data-testid="zen-exit-btn"
-          title="退出專注模式（⌥Z）"
-          onClick={() => setZenMode(false)}
-        >
-          <span>退出專注</span>
-          <kbd className="kbd">⌥Z</kbd>
-        </button>
+        <div className="zen-floating-bar">
+          <button
+            type="button"
+            className={"ui-pill zen-sound-btn" + (soundOn ? " is-on" : "")}
+            data-testid="zen-sound-toggle"
+            aria-pressed={soundOn}
+            title={soundOn ? "關閉音效（⌥M）" : "開啟音效（⌥M）"}
+            onClick={toggleSound}
+          >
+            <span aria-hidden="true">{soundOn ? "🔊" : "🔇"}</span>
+            <span>{soundOn ? "音效" : "靜音"}</span>
+          </button>
+          <button
+            type="button"
+            className="ui-pill zen-exit-btn"
+            data-testid="zen-exit-btn"
+            title="退出專注模式（⌥Z）"
+            onClick={() => setZenMode(false)}
+          >
+            <span>退出專注</span>
+            <kbd className="kbd">⌥Z</kbd>
+          </button>
+        </div>
       ) : null}
       <div className="app-wrap">
         <header className="app-topbar">
@@ -3290,7 +3318,7 @@ export default function App(): JSX.Element {
               className={"ui-pill sound-toggle-btn" + (soundOn ? " is-on" : "")}
               data-testid="sound-toggle"
               aria-pressed={soundOn}
-              title={soundOn ? "關閉答題音效" : "開啟答題音效"}
+              title={soundOn ? "關閉全站與 RPG 音效（⌥M）" : "開啟全站與 RPG 音效（⌥M）"}
               onClick={toggleSound}
             >
               <span aria-hidden="true">{soundOn ? "🔊" : "🔇"}</span>
@@ -4279,6 +4307,7 @@ export default function App(): JSX.Element {
           <RpgModal
             state={rpgState}
             soundOn={soundOn}
+            onToggleSound={toggleSound}
             onClose={() => setShowRpg(false)}
             onDismissSession={() => commitRpg(clearSessionDelta(rpgRef.current))}
             onOpenChest={(tier: ChestTier) => {

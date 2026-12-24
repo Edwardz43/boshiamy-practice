@@ -1344,7 +1344,7 @@ html.mobile-practice #root {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   padding: 6px 12px 4px;
   min-height: 48px;
 }
@@ -1522,6 +1522,32 @@ html.mobile-practice #root {
   user-select: none;
   -webkit-touch-callout: none;
   cursor: pointer;
+}
+
+.sound-icon-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.sound-icon-btn.is-on {
+  color: var(--text-accent);
+  border-color: var(--brand-primary);
+  background: var(--fill-primary-soft);
 }
 
 .mobile-stage {
@@ -1861,6 +1887,7 @@ html.mobile-practice #root {
   .mobile-header h1 { font-size: 16px; }
   .mobile-header-stats { font-size: 11px; }
   .gear-btn { width: 38px; height: 38px; border-radius: 19px; }
+  .sound-icon-btn { width: 36px; height: 36px; border-radius: 18px; }
   .mobile-mode-strip { padding: 2px 12px 4px; }
   .mobile-mode-chip { min-height: 28px; padding: 0 9px; font-size: 12px; }
   .mobile-today-bar { padding: 1px 12px 4px; min-height: 22px; }
@@ -5369,11 +5396,20 @@ html.mobile-practice #root {
   padding: 0 11px;
   font-size: 12px;
 }
-.zen-exit-btn {
+.zen-floating-bar {
   position: fixed;
   top: 16px;
   right: 18px;
   z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zen-exit-btn,
+.zen-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 36px;
   padding: 0 12px;
   font-size: 12px;
@@ -5386,8 +5422,14 @@ html.mobile-practice #root {
   transition: opacity 0.15s ease, border-color 0.15s ease;
 }
 .zen-exit-btn:hover,
-.zen-exit-btn:focus-visible {
+.zen-exit-btn:focus-visible,
+.zen-sound-btn:hover,
+.zen-sound-btn:focus-visible {
   opacity: 1;
+  border-color: var(--brand-primary);
+}
+.zen-sound-btn.is-on {
+  opacity: 0.96;
   border-color: var(--brand-primary);
 }
 .app-page.is-zen .app-topbar,
@@ -6154,6 +6196,30 @@ html.mobile-practice #root {
 .rpg-close-btn:hover {
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+.rpg-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.rpg-sound-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.rpg-sound-btn.is-on {
+  border-color: var(--brand-primary);
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
 }
 
 .rpg-xp-row {

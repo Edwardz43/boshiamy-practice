@@ -129,7 +129,7 @@ boshiamy-practice/
 │   ├── historyLogic.ts         # 每日紀錄、分裝置追蹤、連勝天數、熱圖、個人最佳、防重複智慧同步與 JSON 備份驗證（純函式）
 │   ├── syncCodeLogic.ts        # 跨裝置壓縮同步碼編解碼（BSM1:、原生 deflate-raw、Base64url、2 MB 串流上限，純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
-│   ├── sound.ts                # 共用 Web Audio API 音訊引擎（單一 AudioContext、AudioSession playback、iOS 手勢解鎖與按鍵／回饋音效）
+│   ├── sound.ts                # 共用 Web Audio API 音訊引擎（單一 AudioContext、iOS 手勢解鎖；靜音時暫停並切回 AudioSession ambient 以免打斷背景音樂）
 │   ├── comboLogic.ts           # 音遊式連擊狀態機、Fever 等級、熱度進度與里程碑（純函式）
 │   ├── comboAudio.ts           # 共用音訊管線的五聲音階爬升、泛音、狂熱和弦與斷連合成器
 │   ├── ComboHud.tsx            # 連擊數字、狀態徽章、熱度進度條與斷連提示元件（支援手機緊湊模式）
@@ -143,7 +143,7 @@ boshiamy-practice/
 │   ├── LookupMode.tsx          # 查碼與生字本入口介面（lazy chunk）
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
 │   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
-│   ├── MobileChrome.tsx        # 手機端殼層、底部導覽與 BottomSheet 設定抽屜
+│   ├── MobileChrome.tsx        # 手機端殼層、標頭一鍵音效開關（IconSoundButton）、模式條與 BottomSheet 設定抽屜
 │   ├── OnScreenKeyboard.tsx    # 觸控螢幕虛擬英文鍵盤（含按壓回饋）
 │   ├── KeycapBreakdown.tsx     # 逐鍵拆碼與錯鍵比對鍵帽元件
 │   ├── SimpHintBar.tsx         # 簡體輔助拆碼提示列
@@ -186,7 +186,7 @@ boshiamy-practice/
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
 | `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關（桌機／手機／生字本一致生效，0.6 秒自動切換） |
 | `boshiamy-daily-goal-v1` | 數字字串（預設 `"50"`，範圍 10–1000） | 每日目標題數（快捷選項 30／50／100／200） |
-| `boshiamy-sound-v1` | `"1"` \| `"0"` | Web Audio 音效開關 |
+| `boshiamy-sound-v1` | `"1"` \| `"0"` | 全站練習與 RPG Web Audio 音效總開關（桌機頂欄／專注模式／`⌥M`、手機標頭一鍵圖示與 RPG 視窗標題列皆可切換；關閉時暫停音訊並切回 `ambient` 不干擾背景音樂） |
 | `boshiamy-theme-v1` | `"ink"` \| `"studio"` \| `"playful"` \| `"minimal"` | 外觀主題 ID |
 | `boshiamy-color-mode-v1` | `"system"` \| `"light"` \| `"dark"` | 淺色／深色／跟隨系統模式 |
 | `boshiamy-glyph-font-v1` | `"sans"` \| `"kai"` | 題目字格字體（預設黑體／系統楷體 fallback，不載入外部字型） |

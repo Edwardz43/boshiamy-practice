@@ -2,13 +2,16 @@
 
 let audioCtx: AudioContext | null = null;
 let audioUnlocked = false;
+let audioEnabled = true;
 
 export function __resetAudioForTest(): void {
   audioCtx = null;
   audioUnlocked = false;
+  audioEnabled = true;
 }
 
 function ensurePlaybackAudioSession(): void {
+  if (!audioEnabled) return;
   try {
     if (typeof navigator === "undefined") return;
     const nav = navigator as unknown as { audioSession?: { type?: string } };
@@ -17,6 +20,32 @@ function ensurePlaybackAudioSession(): void {
     }
   } catch {
     /* ignore browsers without AudioSession API or restricted setter */
+  }
+}
+
+function releaseAudioSession(): void {
+  try {
+    if (typeof navigator === "undefined") return;
+    const nav = navigator as unknown as { audioSession?: { type?: string } };
+    if (nav.audioSession && nav.audioSession.type === "playback") {
+      nav.audioSession.type = "ambient";
+    }
+  } catch {
+    /* ignore browsers without AudioSession API or restricted setter */
+  }
+}
+
+export function setAudioEnabled(enabled: boolean): void {
+  audioEnabled = enabled;
+  if (!enabled) {
+    releaseAudioSession();
+    try {
+      if (audioCtx && (audioCtx.state as string) !== "closed" && typeof audioCtx.suspend === "function") {
+        void audioCtx.suspend().catch(() => undefined);
+      }
+    } catch {
+      /* ignore suspend failures */
+    }
   }
 }
 
@@ -42,6 +71,7 @@ export function getSharedAudioContext(): AudioContext | null {
 }
 
 export function unlockAudio(): void {
+  if (!audioEnabled) return;
   if (audioCtx && audioCtx.state === "running" && audioUnlocked) return;
   try {
     ensurePlaybackAudioSession();
@@ -73,6 +103,7 @@ export function unlockAudio(): void {
 }
 
 export function withAudioContext(play: (ac: AudioContext) => void): void {
+  if (!audioEnabled) return;
   try {
     ensurePlaybackAudioSession();
     const ac = getSharedAudioContext();
@@ -89,6 +120,7 @@ export function withAudioContext(play: (ac: AudioContext) => void): void {
     void ac
       .resume()
       .then(() => {
+        if (!audioEnabled) return;
         if (ac.state === "running") {
           audioUnlocked = true;
           try {

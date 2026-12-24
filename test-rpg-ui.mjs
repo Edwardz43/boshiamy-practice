@@ -95,6 +95,13 @@ try {
       });
     });
     assert.match(await p.getByTestId("rpg-hero-name").innerText(), /見習冒險者 Lv\.1/);
+    const rpgSoundDesk = p.getByTestId("rpg-sound-toggle");
+    await rpgSoundDesk.waitFor({ state: "visible" });
+    const deskPrev = await rpgSoundDesk.getAttribute("aria-pressed");
+    await rpgSoundDesk.click();
+    assert.notEqual(await rpgSoundDesk.getAttribute("aria-pressed"), deskPrev, "desktop rpg-sound-toggle must flip aria-pressed");
+    await rpgSoundDesk.click();
+    assert.equal(await rpgSoundDesk.getAttribute("aria-pressed"), deskPrev, "desktop rpg-sound-toggle must restore aria-pressed");
     await checkNoOverflow(p, "desktop rpg battle");
 
     // Gear tab: verify HD-2D pixel chest images loaded, open starter wood chest, equip revealed item
@@ -213,11 +220,25 @@ try {
       await checkNoOverflow(p, `mobile mode ${m}`);
     }
 
+    // 1-tap sound button on mobile header toggles aria-pressed and persists across reload
+    const mSoundBtn = p.getByTestId("mobile-header-sound-toggle");
+    await mSoundBtn.waitFor({ state: "visible" });
+    assert.equal(await mSoundBtn.getAttribute("aria-pressed"), "false", "sound starts off");
+    await mSoundBtn.click();
+    assert.equal(await mSoundBtn.getAttribute("aria-pressed"), "true", "mobile header sound toggle turns sound on");
+    await p.reload({ waitUntil: "networkidle" });
+    assert.equal(await p.getByTestId("mobile-header-sound-toggle").getAttribute("aria-pressed"), "true", "mobile sound state persists across reload");
+
     // Open modal & check all 3 tabs strictly keep 0 <input>
     await p.getByTestId("mobile-mode-chip-roots").click();
     await p.getByTestId("rpg-capsule").click();
     await p.waitForSelector('[data-testid="rpg-modal"]');
     assert.equal(await p.locator("input, textarea").count(), 0, "mobile RPG battle must have 0 inputs");
+    const rpgSoundMob = p.getByTestId("rpg-sound-toggle");
+    await rpgSoundMob.waitFor({ state: "visible" });
+    assert.equal(await rpgSoundMob.getAttribute("aria-pressed"), "true");
+    await rpgSoundMob.click();
+    assert.equal(await rpgSoundMob.getAttribute("aria-pressed"), "false", "mobile rpg-sound-toggle turns sound off");
     await checkNoOverflow(p, "mobile rpg battle");
 
     await p.getByTestId("rpg-tab-gear").click();
