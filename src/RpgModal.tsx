@@ -5,28 +5,37 @@ import {
   CHEST_TIERS,
   EQUIP_SLOTS,
   MAX_ENHANCE_LV,
+  MAX_FORGE_LV,
   MAX_INVENTORY,
   MAX_SKILL_LV,
   RARITY_META,
   SKILLS,
   SLOT_META,
+  TRAINING_META,
+  TRAINING_STATS,
+  WEAK_CHARGE_TARGET,
   computeHeroStats,
   effectiveEquipPower,
   enhanceCost,
   equipQuickScore,
   expToNextLevel,
+  forgeChestOdds,
+  forgeUpgradeCost,
   getChapterDef,
   maxSkillSlots,
+  reforgeCost,
   salvageReward,
   skillDesc,
   skillUpgradeCost,
   stageMeta,
+  trainingUpgradeCost,
   type BossBattleResult,
   type ChestTier,
   type EquipItem,
   type EquipSlot,
   type RpgState,
   type SkillId,
+  type TrainingStat,
 } from "./rpgLogic";
 import { CampfireIcon, ChestIcon, EquipIcon, HeroSprite, MonsterSprite, SlashFxSprite, heroTitleForLevel } from "./RpgSprites";
 import {
@@ -64,6 +73,9 @@ export default function RpgModal(props: {
   onOpenChest: (tier: ChestTier) => { ok: boolean; error?: string; item?: EquipItem; gold?: number; dust?: number };
   onEquipItem: (itemId: string) => void;
   onEnhanceSlot: (slot: EquipSlot) => { ok: boolean; error?: string };
+  onReforgeSlot: (slot: EquipSlot) => { ok: boolean; error?: string };
+  onUpgradeForge: () => { ok: boolean; error?: string };
+  onTrainStat: (stat: TrainingStat) => { ok: boolean; error?: string };
   onSalvageItem: (itemId: string) => { ok: boolean; dust: number; gold: number };
   onSalvageBulk: (maxRarity: "common" | "uncommon" | "rare") => { count: number; dust: number; gold: number };
   onUpgradeSkill: (skillId: SkillId) => { ok: boolean; error?: string };
@@ -97,7 +109,7 @@ export default function RpgModal(props: {
   const slotCap = maxSkillSlots(state.level);
   const totalChests = state.chests.wood + state.chests.mithril + state.chests.gold;
   const delta = state.sessionDelta;
-  const hasSession = delta.hits > 0 || delta.chests > 0 || delta.levelUps > 0;
+  const hasSession = delta.hits > 0 || delta.chests > 0 || delta.levelUps > 0 || delta.retreats > 0;
 
   function showMsg(msg: string, kind: "ok" | "err" = "ok"): void {
     setToast(msg);
@@ -194,6 +206,36 @@ export default function RpgModal(props: {
     if (soundOn) playRpgEnhanceSound();
   }
 
+  function handleReforge(slot: EquipSlot): void {
+    const res = props.onReforgeSlot(slot);
+    if (!res.ok) {
+      showMsg(res.error ?? "重鑄失敗。", "err");
+      return;
+    }
+    showMsg(`${SLOT_META[slot].label}詞綴已重鑄刷新！`);
+    if (soundOn) playRpgEnhanceSound();
+  }
+
+  function handleUpgradeForge(): void {
+    const res = props.onUpgradeForge();
+    if (!res.ok) {
+      showMsg(res.error ?? "鍛造爐升級失敗。", "err");
+      return;
+    }
+    showMsg(`鍛造爐升至 Lv.${state.forgeLevel + 1}！`);
+    if (soundOn) playRpgLevelUpSound();
+  }
+
+  function handleTrainStat(stat: TrainingStat): void {
+    const res = props.onTrainStat(stat);
+    if (!res.ok) {
+      showMsg(res.error ?? "鍛鍊失敗。", "err");
+      return;
+    }
+    showMsg(`${TRAINING_META[stat].label}提升成功！`);
+    if (soundOn) playRpgEnhanceSound();
+  }
+
   function handleUpgradeSkill(skillId: SkillId): void {
     const res = props.onUpgradeSkill(skillId);
     if (!res.ok) {
@@ -237,13 +279,16 @@ export default function RpgModal(props: {
 
   // Current visual snapshot for battle stage
   const activeTurn = bossResult && turnIdx > 0 ? bossResult.turns[Math.min(turnIdx - 1, bossResult.turns.length - 1)] : null;
-  const heroHpShow = bossResult ? (activeTurn ? activeTurn.heroHp : bossResult.heroMaxHp) : stats.hp;
+  const heroHpShow = bossResult
+    ? (activeTurn ? activeTurn.heroHp : bossResult.heroMaxHp)
+    : Math.min(stats.hp, Math.max(0, state.heroHp));
   const heroHpMax = bossResult ? bossResult.heroMaxHp : stats.hp;
   const heroShieldShow = bossResult && activeTurn ? activeTurn.heroShield : 0;
   const enemyHpShow = bossResult ? (activeTurn ? activeTurn.bossHp : bossResult.bossMaxHp) : state.enemy.hp;
   const enemyHpMax = bossResult ? bossResult.bossMaxHp : state.enemy.maxHp;
   const enemyPct = Math.max(0, Math.min(100, Math.round((enemyHpShow / Math.max(1, enemyHpMax)) * 100)));
   const heroPct = Math.max(0, Math.min(100, Math.round((heroHpShow / Math.max(1, heroHpMax)) * 100)));
+  const heroHpStateClass = heroPct < 25 ? " is-crit-hp" : heroPct < 50 ? " is-low-hp" : "";
   const bossAnimDone = bossResult != null && !playingBoss && turnIdx >= bossResult.turns.length;
 
   const revealCmp = useMemo(() => {
@@ -310,6 +355,7 @@ export default function RpgModal(props: {
                 揮劍 {delta.hits} 次 · 擊敗 {delta.kills} 怪 · +{delta.exp} EXP · +{delta.gold} 金幣
                 {delta.chests > 0 ? ` · 寶箱 ×${delta.chests}` : ""}
                 {delta.levelUps > 0 ? ` · 連升 ${delta.levelUps} 級！` : ""}
+                {delta.retreats > 0 ? ` · 營地整補 ${delta.retreats} 次` : ""}
               </span>
             </div>
             <button
@@ -360,7 +406,7 @@ export default function RpgModal(props: {
             data-testid="rpg-tab-skills"
             onClick={() => setTab("skills")}
           >
-            技能書 ({state.equippedSkills.length}/{slotCap})
+            技能與訓練 ({state.equippedSkills.length}/{slotCap})
           </button>
         </div>
 
@@ -399,11 +445,11 @@ export default function RpgModal(props: {
                 </div>
                 {!state.bossReady ? (
                   <div className="rpg-stage-prog-text">
-                    目前關卡 {stMeta.label}：已討伐 {state.stageKills} / {stMeta.requiredKills} 隻
+                    目前關卡 {stMeta.label}：已討伐 {state.stageKills} / {stMeta.requiredKills} 隻 · 弱點充能 {state.weakCharge}/{WEAK_CHARGE_TARGET}
                   </div>
                 ) : (
                   <div className="rpg-stage-prog-text is-boss-ready">
-                    👑 守關魔王「{chDef.boss.name}」已在門前！繼續練字仍會刷精英怪賺經驗與寶箱。
+                    👑 守關魔王「{chDef.boss.name}」已在門前！繼續練字仍會刷精英怪 · 弱點充能 {state.weakCharge}/{WEAK_CHARGE_TARGET}
                   </div>
                 )}
               </div>
@@ -475,7 +521,9 @@ export default function RpgModal(props: {
                           </span>
                         </div>
                         {isBossFight ? (
-                          <span className="rpg-diorama-boss-tag">👑 魔王戰</span>
+                          <span className={"rpg-diorama-boss-tag" + (activeTurn?.bossEnraged ? " is-enraged" : "")}>
+                            {activeTurn?.bossEnraged ? "👑 魔王戰 · 💢 狂暴" : "👑 魔王戰"}
+                          </span>
                         ) : null}
                       </div>
 
@@ -541,7 +589,7 @@ export default function RpgModal(props: {
                             {heroTitleForLevel(state.level)} Lv.{state.level}
                           </div>
                           <div className="rpg-bar-track is-hp is-hud">
-                            <div className="rpg-bar-fill is-hero-hp" style={{ width: `${heroPct}%` }} />
+                            <div className={"rpg-bar-fill is-hero-hp" + heroHpStateClass} style={{ width: `${heroPct}%` }} />
                           </div>
                           <div className="rpg-hud-hp">
                             HP {heroHpShow}/{heroHpMax}
@@ -688,6 +736,41 @@ export default function RpgModal(props: {
 
           {tab === "gear" ? (
             <div className="rpg-section" data-testid="rpg-panel-gear">
+              {/* Forge level card (Legend of Mushroom inspired) */}
+              {(() => {
+                const fCost = state.forgeLevel < MAX_FORGE_LV ? forgeUpgradeCost(state.forgeLevel) : null;
+                const canForge = fCost != null && state.gold >= fCost;
+                const mOdds = forgeChestOdds("mithril", state.forgeLevel);
+                const gOdds = forgeChestOdds("gold", state.forgeLevel);
+                const pct = (v: number): number => Math.round(v * 100);
+                return (
+                  <div className="rpg-forge-card" data-testid="rpg-forge-card">
+                    <div className="rpg-forge-info">
+                      <div className="rpg-forge-title">
+                        <strong>🔥 鍛造爐 Lv.{state.forgeLevel} / {MAX_FORGE_LV}</strong>
+                        <span className="rpg-forge-bonus">品質 +{(state.forgeLevel - 1) * 3}%</span>
+                      </div>
+                      <div className="rpg-forge-odds">
+                        秘銀：紫 {pct(mOdds.epic)}% ／ 橘 {pct(mOdds.legendary)}% · 黃金：紫 {pct(gOdds.epic)}% ／ 橘 {pct(gOdds.legendary)}%
+                      </div>
+                    </div>
+                    {fCost != null ? (
+                      <button
+                        type="button"
+                        className="rpg-mini-btn is-on"
+                        data-testid="rpg-forge-up"
+                        disabled={!canForge}
+                        onClick={handleUpgradeForge}
+                      >
+                        升級（{fCost}金）
+                      </button>
+                    ) : (
+                      <span className="rpg-muted">已滿級</span>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Chests row */}
               <div className="rpg-sub-head">
                 <span>寶箱庫存</span>
@@ -722,7 +805,7 @@ export default function RpgModal(props: {
                     </span>
                     <strong>{lootReveal.item.name}</strong>
                     <span className="rpg-muted">
-                      {SLOT_META[lootReveal.item.slot].label} · Lv.{lootReveal.item.level}
+                      {SLOT_META[lootReveal.item.slot].label} · T{lootReveal.item.level}
                     </span>
                   </div>
                   <div className="rpg-loot-stats">
@@ -772,6 +855,9 @@ export default function RpgModal(props: {
                     cost != null &&
                     state.gold >= cost.gold &&
                     state.dust >= cost.dust;
+                  const rfCost = item && RARITY_META[item.rarity].affixCount > 0 ? reforgeCost(item) : null;
+                  const canReforge =
+                    rfCost != null && state.gold >= rfCost.gold && state.dust >= rfCost.dust;
                   return (
                     <div
                       key={slot}
@@ -797,19 +883,32 @@ export default function RpgModal(props: {
                           </div>
                           <div className="rpg-equip-main-stat">{statUnitLabel(item)}</div>
                           <div className="rpg-equip-affix">{formatAffixes(item)}</div>
-                          {item.enhanceLv < MAX_ENHANCE_LV && cost ? (
-                            <button
-                              type="button"
-                              className="rpg-mini-btn rpg-enh-btn"
-                              data-testid={`rpg-enhance-${slot}`}
-                              disabled={!canEnhance}
-                              onClick={() => handleEnhance(slot)}
-                            >
-                              強化（{cost.gold}金 / {cost.dust}塵）
-                            </button>
-                          ) : (
-                            <div className="rpg-muted">已強化滿級</div>
-                          )}
+                          <div className="rpg-equip-actions">
+                            {item.enhanceLv < MAX_ENHANCE_LV && cost ? (
+                              <button
+                                type="button"
+                                className="rpg-mini-btn rpg-enh-btn"
+                                data-testid={`rpg-enhance-${slot}`}
+                                disabled={!canEnhance}
+                                onClick={() => handleEnhance(slot)}
+                              >
+                                強化（{cost.gold}金 / {cost.dust}塵）
+                              </button>
+                            ) : (
+                              <span className="rpg-muted">已強化滿級</span>
+                            )}
+                            {rfCost ? (
+                              <button
+                                type="button"
+                                className="rpg-mini-btn rpg-enh-btn"
+                                data-testid={`rpg-reforge-${slot}`}
+                                disabled={!canReforge}
+                                onClick={() => handleReforge(slot)}
+                              >
+                                重鑄詞綴（{rfCost.gold}金 / {rfCost.dust}塵）
+                              </button>
+                            ) : null}
+                          </div>
                         </>
                       ) : (
                         <div className="rpg-empty-slot">尚未裝備（開啟寶箱取得）</div>
@@ -903,6 +1002,40 @@ export default function RpgModal(props: {
 
           {tab === "skills" ? (
             <div className="rpg-section" data-testid="rpg-panel-skills">
+              {/* Adventurer Training Hall (endless gold sink) */}
+              <div className="rpg-sub-head">
+                <span>冒險者訓練所</span>
+                <span className="rpg-muted">永久能力提升</span>
+              </div>
+              <div className="rpg-training-grid" data-testid="rpg-training-grid">
+                {TRAINING_STATS.map((stat) => {
+                  const meta = TRAINING_META[stat];
+                  const lv = state.training[stat] ?? 0;
+                  const cost = trainingUpgradeCost(stat, lv);
+                  const canTrain = state.gold >= cost;
+                  return (
+                    <div key={stat} className="rpg-training-card">
+                      <div className="rpg-training-head">
+                        <strong>{meta.label}</strong>
+                        <span className="rpg-skill-lv">Lv.{lv}</span>
+                      </div>
+                      <div className="rpg-training-bonus">
+                        {meta.unitLabel} +{lv * meta.perLv}{meta.unit}
+                      </div>
+                      <button
+                        type="button"
+                        className="rpg-mini-btn is-on"
+                        data-testid={`rpg-train-${stat}`}
+                        disabled={!canTrain}
+                        onClick={() => handleTrainStat(stat)}
+                      >
+                        鍛鍊（{cost}金）
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
               <div className="rpg-sub-head">
                 <span>戰鬥技能槽（已裝 {state.equippedSkills.length} / {slotCap}）</span>
                 <span className="rpg-muted">{state.level >= 10 ? "已解鎖全部 3 槽" : "Lv.10 解鎖第 3 槽"}</span>
@@ -912,8 +1045,10 @@ export default function RpgModal(props: {
                   const lv = state.skillLevels[sk.id] ?? 0;
                   const unlocked = lv > 0;
                   const equipped = state.equippedSkills.includes(sk.id);
+                  const gatedByHero = unlocked && lv < MAX_SKILL_LV && lv >= state.level;
                   const cost = unlocked && lv < MAX_SKILL_LV ? skillUpgradeCost(lv) : null;
-                  const canUpgrade = unlocked && lv < MAX_SKILL_LV && cost != null && state.gold >= cost;
+                  const canUpgrade =
+                    unlocked && lv < MAX_SKILL_LV && !gatedByHero && cost != null && state.gold >= cost;
                   return (
                     <div
                       key={sk.id}
@@ -954,7 +1089,7 @@ export default function RpgModal(props: {
                               disabled={!canUpgrade}
                               onClick={() => handleUpgradeSkill(sk.id)}
                             >
-                              升級（{cost}金）
+                              {gatedByHero ? `需 Lv.${lv + 1}` : `升級（${cost}金）`}
                             </button>
                           ) : (
                             <span className="rpg-muted">滿級</span>

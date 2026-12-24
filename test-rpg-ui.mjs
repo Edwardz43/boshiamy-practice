@@ -123,14 +123,15 @@ try {
     await p.waitForFunction(() => !document.querySelector('[data-testid="rpg-modal"]'));
     assert.equal((await p.locator(".glyph-stage").innerText()).trim(), ch, "question must stay intact after closing RPG modal");
 
-    // Seed boss-ready Lv.10 state and verify hero evolves to tier 3 (聖光勇者 + hero_t3.png) & boss battle playback
+    // Seed boss-ready Lv.10 state and verify hero evolves to tier 3 (聖光勇者 + hero_t3.png), v2 Forge/Reforge/Training & boss battle playback
     await p.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem("boshiamy-rpg-v1"));
       saved.level = 10;
       saved.stage = 5;
       saved.bossReady = true;
-      saved.gold = 300;
-      saved.dust = 200;
+      saved.heroHp = 9999;
+      saved.gold = 1200;
+      saved.dust = 300;
       saved.equipped.weapon = { id: "eq_test_w", slot: "weapon", name: "精鍛長劍", rarity: "rare", level: 10, basePower: 45, enhanceLv: 5, affixes: [{ type: "lifesteal", value: 6 }] };
       saved.equipped.armor = { id: "eq_test_a", slot: "armor", name: "秘銀胸甲", rarity: "rare", level: 10, basePower: 220, enhanceLv: 3, affixes: [] };
       saved.skillLevels.double_strike = 1;
@@ -145,6 +146,29 @@ try {
     assert.match(await p.getByTestId("rpg-hero-name").innerText(), /聖光勇者 Lv\.10/);
     const heroSrc = await p.locator('.rpg-px-actor.is-hero img.rpg-sprite-img').getAttribute("src");
     assert.ok(heroSrc && heroSrc.includes("hero_t3.png"), `expected Lv.10 hero_t3.png, got ${heroSrc}`);
+
+    // v2 Gear tab: Forge upgrade & Blacksmith Reforge
+    await p.getByTestId("rpg-tab-gear").click();
+    await p.getByTestId("rpg-forge-card").waitFor({ state: "visible" });
+    await p.getByTestId("rpg-forge-up").click();
+    assert.match(await p.getByTestId("rpg-forge-card").innerText(), /Lv\.2 \/ 10/);
+    const reforgeBtn = p.getByTestId("rpg-reforge-weapon");
+    await reforgeBtn.waitFor({ state: "visible" });
+    assert.equal(await reforgeBtn.isEnabled(), true, "weapon reforge button should be enabled");
+    await reforgeBtn.click();
+    assert.match(await p.getByTestId("rpg-toast").innerText(), /重鑄/);
+    await checkNoOverflow(p, "desktop rpg v2 gear");
+
+    // v2 Skills & Training tab: Adventurer Training Hall
+    await p.getByTestId("rpg-tab-skills").click();
+    await p.getByTestId("rpg-training-grid").waitFor({ state: "visible" });
+    await p.getByTestId("rpg-train-hp").click();
+    const hpTrainCard = p.getByTestId("rpg-train-hp").locator("..");
+    assert.match(await hpTrainCard.innerText(), /Lv\.1/);
+    await checkNoOverflow(p, "desktop rpg v2 skills");
+
+    // Back to Battle tab and fight Ch.1 Boss
+    await p.getByTestId("rpg-tab-battle").click();
     await p.getByTestId("rpg-boss-btn").click();
     const skipBtn = p.locator('button:has-text("略過動畫")');
     if (await skipBtn.isVisible().catch(() => false)) await skipBtn.click();

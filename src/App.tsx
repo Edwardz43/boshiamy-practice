@@ -108,6 +108,7 @@ import {
   type ChestTier,
   type EquipSlot,
   type RpgState,
+  type TrainingStat,
   applyTypingHit,
   clearSessionDelta,
   createInitialRpgState,
@@ -117,12 +118,15 @@ import {
   loadRpgCapsuleVisible,
   loadRpgState,
   openChest,
+  reforgeEquipped,
   salvageBulk,
   salvageItem,
   saveRpgCapsuleVisible,
   saveRpgState,
   simulateBossBattle,
   toggleEquipSkill,
+  trainStat,
+  upgradeForge,
   upgradeSkill,
 } from "./rpgLogic";
 import { RpgCapsule } from "./RpgCapsule";
@@ -2176,6 +2180,21 @@ export default function App(): JSX.Element {
           onEquipItem={(id: string) => commitRpg(equipItem(rpgRef.current, id))}
           onEnhanceSlot={(slot: EquipSlot) => {
             const res = enhanceEquipped(rpgRef.current, slot);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onReforgeSlot={(slot: EquipSlot) => {
+            const res = reforgeEquipped(rpgRef.current, slot);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onUpgradeForge={() => {
+            const res = upgradeForge(rpgRef.current);
+            if (res.ok) commitRpg(res.state);
+            return { ok: res.ok, error: res.error };
+          }}
+          onTrainStat={(stat: TrainingStat) => {
+            const res = trainStat(rpgRef.current, stat);
             if (res.ok) commitRpg(res.state);
             return { ok: res.ok, error: res.error };
           }}
@@ -4270,6 +4289,21 @@ export default function App(): JSX.Element {
             onEquipItem={(id: string) => commitRpg(equipItem(rpgRef.current, id))}
             onEnhanceSlot={(slot: EquipSlot) => {
               const res = enhanceEquipped(rpgRef.current, slot);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onReforgeSlot={(slot: EquipSlot) => {
+              const res = reforgeEquipped(rpgRef.current, slot);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onUpgradeForge={() => {
+              const res = upgradeForge(rpgRef.current);
+              if (res.ok) commitRpg(res.state);
+              return { ok: res.ok, error: res.error };
+            }}
+            onTrainStat={(stat: TrainingStat) => {
+              const res = trainStat(rpgRef.current, stat);
               if (res.ok) commitRpg(res.state);
               return { ok: res.ok, error: res.error };
             }}

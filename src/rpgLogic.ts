@@ -2,10 +2,13 @@
 
 export const RPG_STORAGE_KEY = "boshiamy-rpg-v1";
 export const RPG_CAPSULE_KEY = "boshiamy-rpg-capsule-v1";
-export const RPG_VERSION = 1;
+export const RPG_VERSION = 2;
 export const MAX_INVENTORY = 24;
 export const MAX_ENHANCE_LV = 15;
 export const MAX_SKILL_LV = 10;
+export const MAX_FORGE_LV = 10;
+export const MAX_TRAINING_LV = 999;
+export const WEAK_CHARGE_TARGET = 3;
 export const MAX_RPG_LOGS = 25;
 export const MAX_RPG_LEVEL = 9999;
 export const MAX_SAFE_STAT = 1_000_000_000;
@@ -26,6 +29,7 @@ export type ComboTierLike = "idle" | "warm" | "hot" | "fever";
 export type EquipSlot = "weapon" | "armor" | "accessory" | "grimoire";
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 export type AffixType = "lifesteal" | "critDmg" | "bossDmg" | "goldBonus" | "expBonus" | "thorns" | "regen";
+export type TrainingStat = "hp" | "atk" | "def" | "critDmg";
 export type SkillId =
   | "flame_slash"
   | "double_strike"
@@ -89,6 +93,7 @@ export type RpgSessionDelta = {
   gold: number;
   chests: number;
   levelUps: number;
+  retreats: number;
 };
 
 export type CurrentEnemy = {
@@ -116,6 +121,10 @@ export type RpgState = {
   highestStage: number;
   totalHits: number;
   totalKills: number;
+  heroHp: number;
+  weakCharge: number;
+  forgeLevel: number;
+  training: Record<TrainingStat, number>;
   enemy: CurrentEnemy;
   chests: Record<ChestTier, number>;
   equipped: Record<EquipSlot, EquipItem | null>;
@@ -155,6 +164,10 @@ export type TypingHitEvent = {
   goldGained: number;
   killed: boolean;
   enemyName: string;
+  enemyCounterDamage: number;
+  fieldHeal: number;
+  retreated: boolean;
+  weakCharge: number;
   droppedChest: ChestTier | null;
   stageChest: ChestTier | null;
   weakChest: boolean;
@@ -179,6 +192,7 @@ export type BattleTurn = {
   bossHp: number;
   bossMaxHp: number;
   bossDefDownTurns: number;
+  bossEnraged: boolean;
   note: string;
 };
 
@@ -248,15 +262,28 @@ export const SLOT_META: Record<EquipSlot, { label: string; statLabel: string }> 
   grimoire: { label: "魔導書", statLabel: "魔力攻" },
 };
 
+export const TRAINING_STATS: readonly TrainingStat[] = ["hp", "atk", "def", "critDmg"];
+const VALID_TRAINING_STATS = new Set<string>(TRAINING_STATS);
+
+export const TRAINING_META: Record<
+  TrainingStat,
+  { label: string; unitLabel: string; perLv: number; unit: string }
+> = {
+  hp: { label: "體質鍛鍊", unitLabel: "最大生命", perLv: 18, unit: "" },
+  atk: { label: "力量鍛鍊", unitLabel: "攻擊力", perLv: 3, unit: "" },
+  def: { label: "鐵壁鍛鍊", unitLabel: "防禦力", perLv: 2, unit: "" },
+  critDmg: { label: "會心鍛鍊", unitLabel: "暴擊傷害", perLv: 4, unit: "%" },
+};
+
 export const RARITY_META: Record<
   Rarity,
   { label: string; rank: number; affixCount: number; powerMul: number; dust: number; gold: number }
 > = {
-  common: { label: "普通", rank: 0, affixCount: 0, powerMul: 1.0, dust: 4, gold: 6 },
-  uncommon: { label: "精良", rank: 1, affixCount: 1, powerMul: 1.22, dust: 8, gold: 12 },
-  rare: { label: "稀有", rank: 2, affixCount: 1, powerMul: 1.48, dust: 16, gold: 24 },
-  epic: { label: "史詩", rank: 3, affixCount: 2, powerMul: 1.8, dust: 32, gold: 48 },
-  legendary: { label: "傳說", rank: 4, affixCount: 2, powerMul: 2.2, dust: 64, gold: 96 },
+  common: { label: "普通", rank: 0, affixCount: 0, powerMul: 1.0, dust: 4, gold: 4 },
+  uncommon: { label: "精良", rank: 1, affixCount: 1, powerMul: 1.2, dust: 8, gold: 8 },
+  rare: { label: "稀有", rank: 2, affixCount: 1, powerMul: 1.44, dust: 16, gold: 16 },
+  epic: { label: "史詩", rank: 3, affixCount: 2, powerMul: 1.72, dust: 32, gold: 32 },
+  legendary: { label: "傳說", rank: 4, affixCount: 2, powerMul: 2.05, dust: 64, gold: 64 },
 };
 
 export const AFFIX_META: Record<
@@ -273,8 +300,8 @@ export const AFFIX_META: Record<
 };
 
 export const CHEST_META: Record<ChestTier, { label: string; desc: string }> = {
-  wood: { label: "木質寶箱", desc: "小怪與通關掉落" },
-  mithril: { label: "秘銀寶箱", desc: "精良起跳（弱點畢業必掉）" },
+  wood: { label: "木質寶箱", desc: "小怪稀少掉落（機率受鍛造爐影響）" },
+  mithril: { label: "秘銀寶箱", desc: "精良起跳（魔王門前／弱點充能 3 次）" },
   gold: { label: "黃金寶箱", desc: "稀有起跳（日報與魔王獎勵）" },
 };
 
@@ -310,7 +337,7 @@ export const SKILLS: readonly SkillMeta[] = [
     unlockLv: 4,
     kind: "support",
     cadenceLabel: "HP < 55%",
-    shortDesc: "魔王戰回復最大生命 22% 起（冷卻 3 回合）",
+    shortDesc: "魔王戰回復最大生命 24% 起（冷卻 3 回合；推圖低血救急）",
   },
   {
     id: "arcane_shield",
@@ -318,7 +345,7 @@ export const SKILLS: readonly SkillMeta[] = [
     unlockLv: 6,
     kind: "support",
     cadenceLabel: "每 4 回合",
-    shortDesc: "展開 18% 最大生命護盾並反彈傷害",
+    shortDesc: "展開 20% 最大生命護盾並反彈傷害",
   },
   {
     id: "armor_break",
@@ -432,7 +459,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
       sprite: "boss_mithril",
       hpMul: 1.15,
       atkMul: 1.08,
-      defMul: 1.45,
+      defMul: 1.55,
       specialName: "鋼鐵震波",
       specialDesc: "釋放高壓衝擊波",
       weakTip: "傀儡裝甲極高，裝備「破甲重擊」或堆高暴擊能大幅增傷！",
@@ -452,7 +479,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
       title: "熔核暴君",
       sprite: "boss_balrog",
       hpMul: 1.18,
-      atkMul: 1.22,
+      atkMul: 1.24,
       defMul: 1.2,
       specialName: "焦熱風暴",
       specialDesc: "捲起烈焰吞噬全場",
@@ -473,11 +500,11 @@ export const CHAPTERS: readonly ChapterDef[] = [
       title: "高塔終焉",
       sprite: "boss_dragon",
       hpMul: 1.26,
-      atkMul: 1.26,
-      defMul: 1.32,
+      atkMul: 1.28,
+      defMul: 1.35,
       specialName: "冥界吐息",
-      specialDesc: "漆黑龍焰席捲戰場",
-      weakTip: "挑戰終焉骨龍建議 Lv.12 解鎖「星隕術」，並強化全身裝備至 +5 以上！",
+      specialDesc: "漆黑龍焰席捲戰場（無視 35% 防禦）",
+      weakTip: "終焉骨龍吐息破防，建議升級鍛造爐、投資體質／鐵壁訓練並裝備「星隕術」與「聖光治癒」！",
     },
   },
 ];
@@ -522,7 +549,7 @@ function pushLog(state: RpgState, text: string, kind: RpgLogEntry["kind"]): void
 }
 
 export function emptySessionDelta(): RpgSessionDelta {
-  return { hits: 0, kills: 0, exp: 0, gold: 0, chests: 0, levelUps: 0 };
+  return { hits: 0, kills: 0, exp: 0, gold: 0, chests: 0, levelUps: 0, retreats: 0 };
 }
 
 export function getChapterDef(chapter: number): ChapterDef {
@@ -538,12 +565,12 @@ export function getChapterDef(chapter: number): ChapterDef {
       name: `深淵領主 Lv.${abyssFloor}`,
       title: "虛空支配者",
       sprite: "boss_abyss",
-      hpMul: 1.28 + abyssFloor * 0.04,
-      atkMul: 1.24 + abyssFloor * 0.03,
-      defMul: 1.32 + abyssFloor * 0.03,
+      hpMul: 1.32 + abyssFloor * 0.08,
+      atkMul: 1.34 + abyssFloor * 0.1,
+      defMul: 1.38 + abyssFloor * 0.05,
       specialName: "虛空坍縮",
       specialDesc: "扭曲空間造成沉重打擊",
-      weakTip: "深淵敵人愈戰愈強，善用強化、詞綴與三槽技能搭配突破極限！",
+      weakTip: "深淵敵人愈戰愈強，善用鍛造爐、冒險者訓練所與洗詞綴突破極限！",
     },
   };
 }
@@ -562,14 +589,14 @@ export function stageMeta(chapter: number, stage: number): {
     chapter: ch,
     stage: st,
     isBossStage,
-    requiredKills: isBossStage ? 0 : 4 + st, // 5, 6, 7, 8
+    requiredKills: isBossStage ? 0 : 6 + st * 2, // 8, 10, 12, 14
     label: isBossStage ? `${ch}-王` : `${ch}-${st}`,
   };
 }
 
 export function expToNextLevel(level: number): number {
   const lv = Math.max(1, Math.floor(level));
-  return Math.round(28 + lv * 14 + Math.pow(lv, 1.55) * 4);
+  return Math.round(70 + lv * 55 + Math.pow(lv, 1.85) * 18);
 }
 
 export function maxSkillSlots(heroLevel: number): number {
@@ -578,7 +605,49 @@ export function maxSkillSlots(heroLevel: number): number {
 
 export function skillUpgradeCost(currentLv: number): number {
   const lv = Math.max(1, Math.floor(currentLv));
-  return 25 + lv * 30 + lv * lv * 10;
+  return Math.round(85 * Math.pow(1.55, lv - 1));
+}
+
+export function forgeUpgradeCost(currentLv: number): number {
+  const lv = Math.max(1, Math.floor(currentLv));
+  return Math.round(250 * Math.pow(1.65, lv - 1));
+}
+
+export function forgeChestOdds(tier: ChestTier, forgeLevel: number): Record<Rarity, number> {
+  const flv = Math.max(1, Math.min(MAX_FORGE_LV, Math.floor(forgeLevel)));
+  const t = (flv - 1) / (MAX_FORGE_LV - 1);
+  if (tier === "gold") {
+    const legendary = 0.02 + t * 0.23;
+    const epic = 0.2 + t * 0.25;
+    const rare = Math.max(0, 1 - legendary - epic);
+    return { common: 0, uncommon: 0, rare, epic, legendary };
+  }
+  if (tier === "mithril") {
+    const legendary = t < 0.2 ? 0 : ((t - 0.2) / 0.8) * 0.12;
+    const epic = 0.03 + t * 0.29;
+    const rare = 0.29 + t * 0.09;
+    const uncommon = Math.max(0, 1 - legendary - epic - rare);
+    return { common: 0, uncommon, rare, epic, legendary };
+  }
+  const legendary = t < 0.45 ? 0 : ((t - 0.45) / 0.55) * 0.03;
+  const epic = t < 0.2 ? 0 : ((t - 0.2) / 0.8) * 0.12;
+  const rare = 0.03 + t * 0.24;
+  const uncommon = 0.25 + t * 0.13;
+  const common = Math.max(0, 1 - legendary - epic - rare - uncommon);
+  return { common, uncommon, rare, epic, legendary };
+}
+
+export function trainingUpgradeCost(_stat: TrainingStat, currentLv: number): number {
+  const lv = Math.max(0, Math.floor(currentLv));
+  return Math.round(45 * Math.pow(1.22, lv) + lv * 12);
+}
+
+export function reforgeCost(item: EquipItem): { gold: number; dust: number } {
+  const meta = RARITY_META[item.rarity];
+  return {
+    gold: Math.round((70 + item.level * 14) * meta.powerMul),
+    dust: 6 + meta.rank * 5,
+  };
 }
 
 export function skillDesc(skillId: SkillId, lv: number): string {
@@ -589,9 +658,9 @@ export function skillDesc(skillId: SkillId, lv: number): string {
     case "double_strike":
       return `每 4 擊額外連砍 2 下，每下 ${Math.round((0.7 + 0.06 * (safeLv - 1)) * 100)}%（吃暴擊／吸血）`;
     case "holy_heal":
-      return `血量低於 55% 回復最大生命 ${Math.round(22 + 2.5 * (safeLv - 1))}%（冷卻 3 回合）`;
+      return `血量低於 55% 回復最大生命 ${Math.round(24 + 2.5 * (safeLv - 1))}%（冷卻 3 回合；推圖低血救急）`;
     case "arcane_shield":
-      return `每 4 回合展開 ${Math.round(18 + 2 * (safeLv - 1))}% 最大生命護盾並反彈傷害`;
+      return `每 4 回合展開 ${Math.round(20 + 2 * (safeLv - 1))}% 最大生命護盾並反彈傷害`;
     case "armor_break":
       return `每 5 擊造成 ${Math.round((1.35 + 0.1 * (safeLv - 1)) * 100)}% 傷害，破防 ${Math.round(35 + 3 * (safeLv - 1))}%（3 回合）`;
     case "meteor":
@@ -601,14 +670,14 @@ export function skillDesc(skillId: SkillId, lv: number): string {
 
 export function effectiveEquipPower(item: EquipItem): number {
   const lv = Math.max(0, Math.min(MAX_ENHANCE_LV, Math.floor(item.enhanceLv)));
-  return Math.round(item.basePower * (1 + lv * 0.12)) + lv;
+  return Math.round(item.basePower * (1 + lv * 0.11)) + lv;
 }
 
 export function enhanceCost(item: EquipItem): { gold: number; dust: number } {
   const lv = Math.max(0, Math.floor(item.enhanceLv));
   return {
-    gold: 18 + lv * 16 + lv * lv * 4,
-    dust: 4 + lv * 4 + Math.floor(lv * lv * 0.8),
+    gold: 24 + lv * 20 + lv * lv * 5,
+    dust: 5 + lv * 4 + Math.floor(lv * lv * 0.9),
   };
 }
 
@@ -622,20 +691,23 @@ export function equipQuickScore(item: EquipItem): number {
 export function salvageReward(item: EquipItem): { dust: number; gold: number } {
   const meta = RARITY_META[item.rarity];
   const bonusDust = item.enhanceLv * 3;
-  const bonusGold = item.enhanceLv * 5;
+  const bonusGold = item.enhanceLv * 4;
   return {
     dust: meta.dust + Math.floor(item.level * 0.6) + bonusDust,
-    gold: meta.gold + item.level * 2 + bonusGold,
+    gold: meta.gold + item.level + bonusGold,
   };
 }
 
-export function computeHeroStats(state: Pick<RpgState, "level" | "equipped">): HeroStats {
+export function computeHeroStats(
+  state: Pick<RpgState, "level" | "equipped"> & { training?: Partial<Record<TrainingStat, number>> },
+): HeroStats {
   const lv = Math.max(1, Math.floor(state.level));
-  let hp = 100 + (lv - 1) * 18;
-  let atk = 14 + (lv - 1) * 3;
-  let def = 4 + Math.floor((lv - 1) * 1.4);
+  const tr = state.training ?? {};
+  let hp = 100 + (lv - 1) * 20 + (tr.hp ?? 0) * TRAINING_META.hp.perLv;
+  let atk = 14 + (lv - 1) * 3 + (tr.atk ?? 0) * TRAINING_META.atk.perLv;
+  let def = 4 + Math.floor((lv - 1) * 1.4) + (tr.def ?? 0) * TRAINING_META.def.perLv;
   let critPct = 8;
-  let critDmgPct = 160;
+  let critDmgPct = 160 + (tr.critDmg ?? 0) * TRAINING_META.critDmg.perLv;
   let lifesteal = 0;
   let bossDmg = 0;
   let goldBonus = 0;
@@ -650,7 +722,7 @@ export function computeHeroStats(state: Pick<RpgState, "level" | "equipped">): H
     if (slot === "weapon") atk += p;
     else if (slot === "armor") {
       hp += p;
-      def += Math.max(1, Math.round(p * 0.16));
+      def += Math.max(1, Math.round(p * 0.08));
     } else if (slot === "accessory") critPct += p;
     else if (slot === "grimoire") atk += p;
 
@@ -697,11 +769,11 @@ export function computeHeroStats(state: Pick<RpgState, "level" | "equipped">): H
 function buildEnemyFor(chapter: number, stage: number, isElite: boolean, r: number): CurrentEnemy {
   const chDef = getChapterDef(chapter);
   const mob = pick(chDef.mobs, r);
-  const tierScale = Math.pow(1.42, Math.max(0, chapter - 1)) * (1 + (Math.min(stage, 4) - 1) * 0.14);
-  const baseHp = chapter === 1 && stage === 1 && !isElite ? 52 : 56 * tierScale;
-  const maxHp = Math.max(30, Math.round(baseHp * mob.hpMul * (isElite ? 1.28 : 1)));
-  const atk = Math.max(6, Math.round((11 * Math.pow(1.34, chapter - 1) + stage * 1.6) * mob.atkMul * (isElite ? 1.15 : 1)));
-  const def = Math.max(1, Math.round((2.5 * Math.pow(1.26, chapter - 1) + stage * 0.7) * mob.defMul));
+  const tierScale = Math.pow(1.68, Math.max(0, chapter - 1)) * (1 + (Math.min(stage, 4) - 1) * 0.16);
+  const baseHp = chapter === 1 && stage === 1 && !isElite ? 58 : 74 * tierScale;
+  const maxHp = Math.max(36, Math.round(baseHp * mob.hpMul * (isElite ? 1.32 : 1)));
+  const atk = Math.max(9, Math.round((10 * Math.pow(1.58, chapter - 1) + stage * 2.0) * mob.atkMul * (isElite ? 1.22 : 1)));
+  const def = Math.max(2, Math.round((4 * Math.pow(1.36, chapter - 1) + stage * 1.2) * mob.defMul));
   return {
     name: isElite ? `精英・${mob.name}` : mob.name,
     sprite: mob.sprite,
@@ -726,9 +798,9 @@ function buildBossFor(chapter: number): {
 } {
   const chDef = getChapterDef(chapter);
   const b = chDef.boss;
-  const baseHp = 210 * Math.pow(1.52, Math.max(0, chapter - 1));
-  const baseAtk = 14 * Math.pow(1.38, Math.max(0, chapter - 1));
-  const baseDef = 5 * Math.pow(1.28, Math.max(0, chapter - 1));
+  const baseHp = 420 * Math.pow(1.78, Math.max(0, chapter - 1));
+  const baseAtk = 34 * Math.pow(1.56, Math.max(0, chapter - 1));
+  const baseDef = 12 * Math.pow(1.42, Math.max(0, chapter - 1));
   return {
     name: b.name,
     title: b.title,
@@ -756,10 +828,10 @@ export function createInitialRpgState(seed = 20261223): RpgState {
   const firstEnemy: CurrentEnemy = {
     name: "青苔史萊姆",
     sprite: "slime",
-    hp: 52,
-    maxHp: 52,
-    atk: 9,
-    def: 1,
+    hp: 58,
+    maxHp: 58,
+    atk: 10,
+    def: 2,
     isElite: false,
   };
   return {
@@ -777,6 +849,10 @@ export function createInitialRpgState(seed = 20261223): RpgState {
     highestStage: 1,
     totalHits: 0,
     totalKills: 0,
+    heroHp: 100,
+    weakCharge: 0,
+    forgeLevel: 1,
+    training: { hp: 0, atk: 0, def: 0, critDmg: 0 },
     enemy: firstEnemy,
     chests: { wood: 1, mithril: 0, gold: 0 },
     equipped: {
@@ -800,6 +876,7 @@ export function createInitialRpgState(seed = 20261223): RpgState {
 function cloneRpgState(state: RpgState): RpgState {
   return {
     ...state,
+    training: { ...state.training },
     enemy: { ...state.enemy },
     chests: { ...state.chests },
     equipped: {
@@ -844,8 +921,9 @@ function grantExp(state: RpgState, rawAmount: number): number {
 }
 
 function calcPhysDamage(atk: number, targetDef: number): number {
-  const safeDef = Math.max(0, targetDef);
-  return Math.max(1, Math.round((atk * 100) / (100 + safeDef * 2.2)));
+  const mit = Math.round((atk * 100) / (100 + Math.max(0, targetDef) * 1.6));
+  const floor = Math.max(1, Math.round(atk * 0.22));
+  return Math.max(floor, mit);
 }
 
 function comboMultiplier(tier?: ComboTierLike): number {
@@ -918,23 +996,41 @@ export function applyTypingHit(
     totalDmg += hitCrit ? Math.round((base * stats.critDmgPct) / 100) : base;
   }
 
+  state.heroHp = Math.min(stats.hp, Math.max(1, state.heroHp));
+
   let weakChest = false;
   if (ctx.weakGraduated) {
     const holyDmg = Math.max(1, Math.round(stats.atk * 2.5));
     totalDmg += holyDmg;
-    state.chests.mithril += 1;
-    state.sessionDelta.chests += 1;
-    weakChest = true;
-    pushLog(state, "聖光斬！弱點畢業掉落秘銀寶箱 ×1", "loot");
+    state.weakCharge += 1;
+    if (state.weakCharge >= WEAK_CHARGE_TARGET) {
+      state.weakCharge = 0;
+      state.chests.mithril += 1;
+      state.sessionDelta.chests += 1;
+      weakChest = true;
+      pushLog(state, "聖光斬！弱點充能滿載，獲贈秘銀寶箱 ×1", "loot");
+    } else {
+      pushLog(state, `聖光斬！弱點充能 ${state.weakCharge}/${WEAK_CHARGE_TARGET}`, "loot");
+    }
+  }
+
+  let fieldHeal = 0;
+  const hitHeal = Math.round((totalDmg * stats.lifesteal) / 100) + stats.regen;
+  if (hitHeal > 0) {
+    const before = state.heroHp;
+    state.heroHp = Math.min(stats.hp, state.heroHp + hitHeal);
+    fieldHeal += state.heroHp - before;
   }
 
   const comboMul = comboMultiplier(ctx.comboTier);
   const expMul = comboMul * (1 + stats.expBonus / 100);
   const goldMul = comboMul * (1 + stats.goldBonus / 100);
 
-  let expGained = Math.max(1, Math.round((2 + Math.floor(state.chapter * 0.8)) * expMul));
+  let expGained = Math.max(1, Math.round(1 * expMul));
   let goldGained = 0;
   let killed = false;
+  let enemyCounterDamage = 0;
+  let retreated = false;
   let droppedChest: ChestTier | null = null;
   let stageChest: ChestTier | null = null;
   let stageAdvanced = false;
@@ -949,13 +1045,20 @@ export function applyTypingHit(
     state.sessionDelta.kills += 1;
     const eliteExp = state.enemy.isElite ? 1.25 : 1;
     const eliteGold = state.enemy.isElite ? 1.35 : 1;
-    const killExp = Math.round((12 + state.chapter * 8 + (Math.min(state.stage, 4) - 1) * 3) * eliteExp * expMul);
-    const killGold = Math.round((8 + state.chapter * 5 + (Math.min(state.stage, 4) - 1) * 2) * eliteGold * goldMul);
+    const killExp = Math.round((6 + state.chapter * 4 + (Math.min(state.stage, 4) - 1) * 2) * eliteExp * expMul);
+    const killGold = Math.round((6 + state.chapter * 4 + (Math.min(state.stage, 4) - 1) * 1.5) * eliteGold * goldMul);
     expGained += killExp;
     goldGained += killGold;
     state.gold += killGold;
 
-    const dropChance = ctx.comboTier === "fever" ? 0.23 : 0.18;
+    const killHeal = Math.round(stats.hp * 0.14) + stats.regen * 2;
+    if (killHeal > 0) {
+      const before = state.heroHp;
+      state.heroHp = Math.min(stats.hp, state.heroHp + killHeal);
+      fieldHeal += state.heroHp - before;
+    }
+
+    const dropChance = ctx.comboTier === "fever" ? 0.055 : 0.04;
     if (nextRand(state) < dropChance) {
       state.chests.wood += 1;
       state.sessionDelta.chests += 1;
@@ -976,10 +1079,12 @@ export function applyTypingHit(
         stageAdvanced = true;
         if (state.stage < 4) {
           state.stage += 1;
-          state.chests.wood += 1;
-          state.sessionDelta.chests += 1;
-          stageChest = "wood";
-          pushLog(state, `通過關卡 ${meta.label}！獲得木質寶箱 ×1`, "loot");
+          const stageGold = Math.round((20 + state.chapter * 12) * goldMul);
+          const stageDust = 5 + state.chapter * 2;
+          state.gold += stageGold;
+          state.dust += stageDust;
+          goldGained += stageGold;
+          pushLog(state, `通過關卡 ${meta.label}！獲得 +${stageGold} 金幣與 +${stageDust} 粉塵`, "loot");
         } else {
           state.stage = 5;
           state.bossReady = true;
@@ -995,9 +1100,40 @@ export function applyTypingHit(
     }
 
     state.enemy = buildEnemyFor(state.chapter, state.stage, state.bossReady, nextRand(state));
+  } else if (state.totalHits % 2 === 0) {
+    const cJitter = 0.92 + nextRand(state) * 0.16;
+    enemyCounterDamage = calcPhysDamage(state.enemy.atk * 0.9 * cJitter, stats.def);
+    state.heroHp = Math.max(0, state.heroHp - enemyCounterDamage);
+
+    if (
+      hasSkill("holy_heal") &&
+      state.heroHp > 0 &&
+      state.heroHp / stats.hp < 0.45 &&
+      state.totalHits % 6 === 0
+    ) {
+      const emergencyHeal = Math.round(stats.hp * 0.18);
+      const before = state.heroHp;
+      state.heroHp = Math.min(stats.hp, state.heroHp + emergencyHeal);
+      fieldHeal += state.heroHp - before;
+    }
+
+    if (state.heroHp <= 0) {
+      retreated = true;
+      state.heroHp = stats.hp;
+      state.enemy.hp = state.enemy.maxHp;
+      state.sessionDelta.retreats += 1;
+      pushLog(
+        state,
+        `不敵 ${enemyName}，撤回營地整補滿血（零損失！建議強化防具或訓練體質／鐵壁）`,
+        "info",
+      );
+    }
   }
 
   const levelUps = grantExp(state, expGained);
+  if (levelUps > 0) {
+    state.heroHp = computeHeroStats(state).hp;
+  }
   state.sessionDelta.exp += expGained;
   state.sessionDelta.gold += goldGained;
   state.sessionDelta.levelUps += levelUps;
@@ -1014,6 +1150,10 @@ export function applyTypingHit(
       goldGained,
       killed,
       enemyName,
+      enemyCounterDamage,
+      fieldHeal,
+      retreated,
+      weakCharge: state.weakCharge,
       droppedChest,
       stageChest,
       weakChest,
@@ -1039,44 +1179,18 @@ export function grantDailyRewardChest(
   return { state, granted: true };
 }
 
-function rollChestRarity(tier: ChestTier, r: number): Rarity {
-  if (tier === "gold") {
-    if (r < 0.55) return "rare";
-    if (r < 0.88) return "epic";
-    return "legendary";
+function rollChestRarity(tier: ChestTier, forgeLevel: number, r: number): Rarity {
+  const odds = forgeChestOdds(tier, forgeLevel);
+  let acc = 0;
+  for (const rarity of RARITIES) {
+    acc += odds[rarity];
+    if (r < acc) return rarity;
   }
-  if (tier === "mithril") {
-    if (r < 0.45) return "uncommon";
-    if (r < 0.83) return "rare";
-    if (r < 0.97) return "epic";
-    return "legendary";
-  }
-  if (r < 0.5) return "common";
-  if (r < 0.84) return "uncommon";
-  if (r < 0.96) return "rare";
-  if (r < 0.995) return "epic";
   return "legendary";
 }
 
-function rollEquipItem(state: RpgState, rarity: Rarity): EquipItem {
-  const slot = pick(EQUIP_SLOTS, nextRand(state));
-  const prefix = pick(EQUIP_PREFIX_BY_RARITY[rarity], nextRand(state));
-  const noun = pick(EQUIP_NOUNS[slot], nextRand(state));
+function rollAffixesForRarity(state: RpgState, rarity: Rarity): EquipAffix[] {
   const meta = RARITY_META[rarity];
-  const itemLevel = Math.max(1, state.level);
-  const variance = 0.9 + nextRand(state) * 0.22;
-
-  let rawPower: number;
-  if (slot === "weapon") {
-    rawPower = (5 + itemLevel * 2.2) * meta.powerMul * variance;
-  } else if (slot === "armor") {
-    rawPower = (26 + itemLevel * 11) * meta.powerMul * variance;
-  } else if (slot === "accessory") {
-    rawPower = Math.min(24, (2.5 + itemLevel * 0.35) * meta.powerMul * variance);
-  } else {
-    rawPower = (4 + itemLevel * 1.9) * meta.powerMul * variance;
-  }
-
   const affixPool: AffixType[] = ["lifesteal", "critDmg", "bossDmg", "goldBonus", "expBonus", "thorns", "regen"];
   const affixes: EquipAffix[] = [];
   for (let i = 0; i < meta.affixCount && affixPool.length > 0; i++) {
@@ -1087,16 +1201,39 @@ function rollEquipItem(state: RpgState, rarity: Rarity): EquipItem {
     const scaled = roll + afMeta.scalePerRarity * Math.max(0, meta.rank - 1);
     affixes.push({ type, value: Math.max(1, Math.round(scaled)) });
   }
+  return affixes;
+}
+
+function rollEquipItem(state: RpgState, rarity: Rarity): EquipItem {
+  const slot = pick(EQUIP_SLOTS, nextRand(state));
+  const prefix = pick(EQUIP_PREFIX_BY_RARITY[rarity], nextRand(state));
+  const noun = pick(EQUIP_NOUNS[slot], nextRand(state));
+  const meta = RARITY_META[rarity];
+  const ch = Math.max(1, state.chapter);
+  const chScale = Math.pow(1.48, ch - 1);
+  const fMul = 1 + (Math.max(1, Math.min(MAX_FORGE_LV, state.forgeLevel)) - 1) * 0.03;
+  const variance = 0.92 + nextRand(state) * 0.18;
+
+  let rawPower: number;
+  if (slot === "weapon") {
+    rawPower = 7 * chScale * meta.powerMul * fMul * variance;
+  } else if (slot === "armor") {
+    rawPower = 46 * chScale * meta.powerMul * fMul * variance;
+  } else if (slot === "accessory") {
+    rawPower = Math.min(24, (3 + (ch - 1) * 1.4) * meta.powerMul * variance);
+  } else {
+    rawPower = 4.5 * chScale * meta.powerMul * fMul * variance;
+  }
 
   return {
     id: `eq_${state.nextItemSeq++}`,
     slot,
     name: `${prefix}${noun}`,
     rarity,
-    level: itemLevel,
+    level: ch,
     basePower: Math.max(1, Math.round(rawPower)),
     enhanceLv: 0,
-    affixes,
+    affixes: rollAffixesForRarity(state, rarity),
   };
 }
 
@@ -1113,14 +1250,14 @@ export function openChest(
   const state = cloneRpgState(prevState);
   state.chests[tier] -= 1;
 
-  const rarity = rollChestRarity(tier, nextRand(state));
+  const rarity = rollChestRarity(tier, state.forgeLevel, nextRand(state));
   const item = rollEquipItem(state, rarity);
   state.inventory = [item, ...state.inventory];
 
   const stats = computeHeroStats(state);
   const goldMul = 1 + stats.goldBonus / 100;
   const baseGold =
-    tier === "gold" ? 26 + state.chapter * 8 : tier === "mithril" ? 14 + state.chapter * 5 : 6 + state.chapter * 3;
+    tier === "gold" ? 20 + state.chapter * 6 : tier === "mithril" ? 10 + state.chapter * 3 : 4 + state.chapter * 2;
   const baseDust =
     tier === "gold" ? 12 + state.chapter * 3 : tier === "mithril" ? 6 + state.chapter * 2 : 2 + state.chapter;
   const gold = Math.round(baseGold * goldMul);
@@ -1140,6 +1277,7 @@ export function equipItem(prevState: RpgState, itemId: string): RpgState {
   const prevEq = state.equipped[target.slot];
   state.equipped[target.slot] = target;
   if (prevEq) state.inventory.unshift(prevEq);
+  state.heroHp = Math.min(computeHeroStats(state).hp, Math.max(1, state.heroHp));
   pushLog(state, `裝備了 ${target.name}${target.enhanceLv > 0 ? ` +${target.enhanceLv}` : ""}`, "info");
   return state;
 }
@@ -1166,6 +1304,72 @@ export function enhanceEquipped(
   state.dust -= cost.dust;
   target.enhanceLv += 1;
   pushLog(state, `強化成功！${target.name} 升至 +${target.enhanceLv}`, "info");
+  return { state, ok: true, cost };
+}
+
+export function reforgeEquipped(
+  prevState: RpgState,
+  slot: EquipSlot,
+): { state: RpgState; ok: boolean; error?: string; cost?: { gold: number; dust: number }; affixes?: EquipAffix[] } {
+  const cur = prevState.equipped[slot];
+  if (!cur) return { state: prevState, ok: false, error: "此欄位尚未裝備物品。" };
+  if (RARITY_META[cur.rarity].affixCount <= 0) {
+    return { state: prevState, ok: false, error: "普通品質裝備沒有詞綴，無法重鑄。" };
+  }
+  const cost = reforgeCost(cur);
+  if (prevState.gold < cost.gold || prevState.dust < cost.dust) {
+    return {
+      state: prevState,
+      ok: false,
+      error: `素材不足（需 ${cost.gold} 金幣與 ${cost.dust} 粉塵）。`,
+      cost,
+    };
+  }
+  const state = cloneRpgState(prevState);
+  const target = state.equipped[slot]!;
+  state.gold -= cost.gold;
+  state.dust -= cost.dust;
+  target.affixes = rollAffixesForRarity(state, target.rarity);
+  pushLog(state, `重鑄成功！${target.name} 詞綴已刷新`, "info");
+  return { state, ok: true, cost, affixes: target.affixes.map((a) => ({ ...a })) };
+}
+
+export function upgradeForge(
+  prevState: RpgState,
+): { state: RpgState; ok: boolean; error?: string; cost?: number } {
+  if (prevState.forgeLevel >= MAX_FORGE_LV) {
+    return { state: prevState, ok: false, error: `鍛造爐已達最高等級 Lv.${MAX_FORGE_LV}。` };
+  }
+  const cost = forgeUpgradeCost(prevState.forgeLevel);
+  if (prevState.gold < cost) {
+    return { state: prevState, ok: false, error: `金幣不足（需 ${cost} 金幣）。`, cost };
+  }
+  const state = cloneRpgState(prevState);
+  state.gold -= cost;
+  state.forgeLevel += 1;
+  pushLog(state, `鍛造爐升至 Lv.${state.forgeLevel}！開箱高品質機率與基礎品質提升`, "loot");
+  return { state, ok: true, cost };
+}
+
+export function trainStat(
+  prevState: RpgState,
+  stat: TrainingStat,
+): { state: RpgState; ok: boolean; error?: string; cost?: number } {
+  const curLv = prevState.training[stat] ?? 0;
+  if (curLv >= MAX_TRAINING_LV) {
+    return { state: prevState, ok: false, error: "該項鍛鍊已達上限。" };
+  }
+  const cost = trainingUpgradeCost(stat, curLv);
+  if (prevState.gold < cost) {
+    return { state: prevState, ok: false, error: `金幣不足（需 ${cost} 金幣）。`, cost };
+  }
+  const state = cloneRpgState(prevState);
+  state.gold -= cost;
+  state.training[stat] = curLv + 1;
+  if (stat === "hp") {
+    state.heroHp = Math.min(computeHeroStats(state).hp, state.heroHp + TRAINING_META.hp.perLv);
+  }
+  pushLog(state, `${TRAINING_META[stat].label}升至 Lv.${curLv + 1}`, "info");
   return { state, ok: true, cost };
 }
 
@@ -1215,6 +1419,9 @@ export function upgradeSkill(
   const curLv = prevState.skillLevels[skillId] ?? 0;
   if (curLv <= 0) return { state: prevState, ok: false, error: "尚未解鎖此技能。" };
   if (curLv >= MAX_SKILL_LV) return { state: prevState, ok: false, error: "技能已達最高等級 Lv.10。" };
+  if (curLv >= prevState.level) {
+    return { state: prevState, ok: false, error: `技能等級不可超過冒險者等級（目前 Lv.${prevState.level}）。` };
+  }
   const cost = skillUpgradeCost(curLv);
   if (prevState.gold < cost) {
     return { state: prevState, ok: false, error: `金幣不足（需 ${cost} 金幣）。`, cost };
@@ -1261,6 +1468,7 @@ export function simulateBossBattle(
   let bossDefDownTurns = 0;
   let healCooldown = 0;
   let shieldTurns = 0;
+  let bossEnraged = false;
 
   const hasSkill = (id: SkillId): boolean =>
     state.equippedSkills.includes(id) && (state.skillLevels[id] ?? 0) >= 1;
@@ -1275,7 +1483,7 @@ export function simulateBossBattle(
     let heal = 0;
     if (hasSkill("holy_heal") && heroHp / stats.hp < 0.55 && healCooldown === 0) {
       const lv = state.skillLevels.holy_heal ?? 1;
-      heal = Math.round(stats.hp * (0.22 + 0.025 * (lv - 1)));
+      heal = Math.round(stats.hp * (0.24 + 0.025 * (lv - 1)));
       heroHp = Math.min(stats.hp, heroHp + heal);
       healCooldown = 3;
       turns.push({
@@ -1294,11 +1502,12 @@ export function simulateBossBattle(
         bossHp,
         bossMaxHp: boss.maxHp,
         bossDefDownTurns,
+        bossEnraged,
         note: `聖光治癒回復 ${heal} HP`,
       });
     } else if (hasSkill("arcane_shield") && round % 4 === 1) {
       const lv = state.skillLevels.arcane_shield ?? 1;
-      shieldGained = Math.round(stats.hp * (0.18 + 0.02 * (lv - 1)));
+      shieldGained = Math.round(stats.hp * (0.2 + 0.02 * (lv - 1)));
       heroShield += shieldGained;
       shieldTurns = 2;
       turns.push({
@@ -1317,6 +1526,7 @@ export function simulateBossBattle(
         bossHp,
         bossMaxHp: boss.maxHp,
         bossDefDownTurns,
+        bossEnraged,
         note: `展開 ${shieldGained} 點護盾`,
       });
     }
@@ -1375,6 +1585,12 @@ export function simulateBossBattle(
       heroHp = Math.min(stats.hp, heroHp + lifeHeal);
     }
 
+    let enrageTriggeredNote = "";
+    if (!bossEnraged && bossHp > 0 && bossHp <= boss.maxHp * 0.5) {
+      bossEnraged = true;
+      enrageTriggeredNote = " · 魔王狂暴！";
+    }
+
     turns.push({
       round,
       actor: "hero",
@@ -1391,14 +1607,21 @@ export function simulateBossBattle(
       bossHp,
       bossMaxHp: boss.maxHp,
       bossDefDownTurns,
-      note: `${actionLabel}造成 ${heroDmg}${isCrit ? " 暴擊" : ""} 傷害${lifeHeal > 0 ? `，回復 ${lifeHeal}` : ""}`,
+      bossEnraged,
+      note: `${actionLabel}造成 ${heroDmg}${isCrit ? " 暴擊" : ""} 傷害${lifeHeal > 0 ? `，回復 ${lifeHeal}` : ""}${enrageTriggeredNote}`,
     });
 
     if (bossHp <= 0) break;
 
     // Boss turn
-    const bossSpecial = round % 4 === 0;
-    const bossRaw = calcPhysDamage(boss.atk * (bossSpecial ? 1.45 : 1) * (0.94 + nextRand(state) * 0.12), stats.def);
+    const bossSpecial = round % 3 === 0;
+    const specMul = boss.sprite === "boss_balrog" && bossSpecial ? 1.72 : bossSpecial ? 1.52 : 1.0;
+    const enrMul = (bossEnraged ? 1.25 : 1.0) * (round > 15 ? 1 + (round - 15) * 0.08 : 1.0);
+    const effectiveHeroDef = boss.sprite === "boss_dragon" && bossSpecial ? stats.def * 0.65 : stats.def;
+    const bossRaw = calcPhysDamage(
+      boss.atk * specMul * enrMul * (0.94 + nextRand(state) * 0.12),
+      effectiveHeroDef,
+    );
     const shieldAbsorb = Math.min(heroShield, bossRaw);
     heroShield -= shieldAbsorb;
     const hpLost = Math.max(0, bossRaw - shieldAbsorb);
@@ -1411,6 +1634,13 @@ export function simulateBossBattle(
     }
     if (thornsDmg > 0) {
       bossHp = Math.max(0, bossHp - thornsDmg);
+    }
+
+    let bossHealNote = "";
+    if (boss.sprite === "boss_treant" && bossSpecial && bossHp > 0) {
+      const bHeal = Math.round(boss.maxHp * 0.04);
+      bossHp = Math.min(boss.maxHp, bossHp + bHeal);
+      bossHealNote = `，回復 ${bHeal}`;
     }
 
     turns.push({
@@ -1429,7 +1659,8 @@ export function simulateBossBattle(
       bossHp,
       bossMaxHp: boss.maxHp,
       bossDefDownTurns,
-      note: `${bossSpecial ? boss.specialName : boss.name}造成 ${bossRaw} 傷害${shieldAbsorb > 0 ? `（護盾擋 ${shieldAbsorb}）` : ""}${thornsDmg > 0 ? `，反傷 ${thornsDmg}` : ""}`,
+      bossEnraged,
+      note: `${bossSpecial ? boss.specialName : boss.name}${bossEnraged ? "（狂暴）" : ""}造成 ${bossRaw} 傷害${shieldAbsorb > 0 ? `（護盾擋 ${shieldAbsorb}）` : ""}${thornsDmg > 0 ? `，反傷 ${thornsDmg}` : ""}${bossHealNote}`,
     });
 
     if (healCooldown > 0) healCooldown -= 1;
@@ -1444,7 +1675,7 @@ export function simulateBossBattle(
   if (won) {
     const expMul = 1 + stats.expBonus / 100;
     const goldMul = 1 + stats.goldBonus / 100;
-    const exp = Math.round((45 + state.chapter * 28) * expMul);
+    const exp = Math.round((60 + state.chapter * 35) * expMul);
     const gold = Math.round((35 + state.chapter * 22) * goldMul);
     state.gold += gold;
     state.chests.gold += 1;
@@ -1477,11 +1708,19 @@ export function simulateBossBattle(
       tips.push("試著裝備「破甲重擊」來削弱魔王防禦。");
     }
     if (state.chests.wood + state.chests.mithril + state.chests.gold > 0) {
-      tips.push("還有未開啟的寶箱，開箱換新裝備後再挑戰會更輕鬆！");
+      tips.push("還有未開啟的寶箱，升級鍛造爐後開箱換裝備會更有感！");
     }
-    tips.push("戰敗完全無懲罰，繼續練習打字累積經驗與強化素材即可再戰。");
+    if (state.gold >= trainingUpgradeCost("hp", state.training.hp ?? 0)) {
+      tips.push("手頭金幣充裕，可到「冒險者訓練所」投資體質與鐵壁提高容錯。");
+    }
+    if (state.equipped.weapon && RARITY_META[state.equipped.weapon.rarity].affixCount > 0) {
+      tips.push("也可以用鐵匠重鑄洗出「吸血／對王增傷」等關鍵詞綴！");
+    }
+    tips.push("戰敗完全無懲罰，回到營地滿血整裝後隨時再戰。");
     pushLog(state, `惜敗於 ${boss.name}，無任何損失，整裝後再挑戰！`, "info");
   }
+
+  state.heroHp = computeHeroStats(state).hp;
 
   return {
     state,
@@ -1508,7 +1747,8 @@ export function clearSessionDelta(prevState: RpgState): RpgState {
     prevState.sessionDelta.exp === 0 &&
     prevState.sessionDelta.gold === 0 &&
     prevState.sessionDelta.chests === 0 &&
-    prevState.sessionDelta.levelUps === 0
+    prevState.sessionDelta.levelUps === 0 &&
+    prevState.sessionDelta.retreats === 0
   ) {
     return prevState;
   }
@@ -1683,12 +1923,28 @@ export function sanitizeRpgState(raw: unknown): RpgState {
     gold: clampInt(dRaw.gold),
     chests: clampInt(dRaw.chests),
     levelUps: clampInt(dRaw.levelUps, 0, MAX_RPG_LEVEL),
+    retreats: clampInt(dRaw.retreats),
   };
 
   const dailyDate =
     typeof r.dailyChestClaimedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.dailyChestClaimedDate)
       ? r.dailyChestClaimedDate
       : "";
+
+  const training: Record<TrainingStat, number> = { hp: 0, atk: 0, def: 0, critDmg: 0 };
+  if (r.training && typeof r.training === "object" && !Array.isArray(r.training)) {
+    for (const [k, v] of Object.entries(r.training as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(k) || !VALID_TRAINING_STATS.has(k)) continue;
+      training[k as TrainingStat] = clampInt(v, 0, MAX_TRAINING_LV);
+    }
+  }
+  const forgeLevel = clampInt(r.forgeLevel, 1, MAX_FORGE_LV);
+  const weakCharge = clampInt(r.weakCharge, 0, WEAK_CHARGE_TARGET - 1);
+  const maxHeroHp = computeHeroStats({ level, equipped, training }).hp;
+  const heroHp =
+    typeof r.heroHp === "number" && Number.isFinite(r.heroHp)
+      ? clampInt(r.heroHp, 1, maxHeroHp)
+      : maxHeroHp;
 
   return {
     version: RPG_VERSION,
@@ -1705,6 +1961,10 @@ export function sanitizeRpgState(raw: unknown): RpgState {
     highestStage,
     totalHits: clampInt(r.totalHits),
     totalKills: clampInt(r.totalKills),
+    heroHp,
+    weakCharge,
+    forgeLevel,
+    training,
     enemy,
     chests,
     equipped,
