@@ -1,7 +1,7 @@
 name: Deploy GitHub Pages
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,17 +14,55 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Checkout main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          path: main-src
+      - name: Check dev branch
+        id: check_dev
+        working-directory: main-src
+        run: |
+          if git ls-remote --exit-code --heads origin dev >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout dev
+        if: steps.check_dev.outputs.exists == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: dev
+          path: dev-src
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
+          cache-dependency-path: '**/package-lock.json'
+      - name: Build main
+        working-directory: main-src
+        run: |
+          npm ci
+          npm run build
+      - name: Build dev
+        if: steps.check_dev.outputs.exists == 'true'
+        working-directory: dev-src
+        run: |
+          npm ci
+          npm run build
+      - name: Assemble site
+        run: |
+          rm -rf site
+          mkdir -p site
+          cp -a main-src/dist/. site/
+          if [ -d dev-src/dist ]; then
+            mkdir -p site/dev
+            cp -a dev-src/dist/. site/dev/
+          fi
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
-          path: dist
+          path: site
   deploy:
     needs: build
     environment:
