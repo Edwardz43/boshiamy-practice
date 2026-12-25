@@ -2,12 +2,15 @@
 
 本專案為純前端離線可用 PWA，協助練習嘸蝦米（無蝦米）輸入法，發佈於 GitHub Pages（`https://edwardz43.github.io/boshiamy-practice/`）。
 
+> **版本分線（2026-12-25）**：經典版已封版於 tag `v1.0.0`／分支 `legacy-v1`（`main` 凍結於 `c6e076d`，不再追加功能）。後續主要開發線為 **`dev`（`v2.0.0-alpha.1`）「蝦米無雙 3D — 奇幻無雙版」**，獨立測試網址為 `https://edwardz43.github.io/boshiamy-practice/dev/`。
+
 ---
 
 ## 1. 技術棧、開發環境與部署指令
 
 - **核心框架**：React 19 + TypeScript 5.7 + Vite 6（`base: "./"`，支援子路徑部署）
-- **PWA 引擎**：`vite-plugin-pwa` 0.21（Workbox `autoUpdate`，產出 `sw.js`）
+- **3D 戰鬥引擎（v2.0）**：Three.js `0.188.0`（WebGL2 + EffectComposer Bloom，含 Canvas 2D 回退）
+- **PWA 引擎**：`vite-plugin-pwa` 0.21（Workbox `autoUpdate`，產出 `sw.js`，以 `navigateFallbackDenylist` 排除 `/dev/`）
 - **Node 版本**：Node.js 22（對應 GitHub Actions `pages.yml`）
 - **測試工具**：`esbuild`（直接打包純 TS 邏輯以 `node` 單元測試）+ `playwright-core`（Chromium UI / RWD / CSP 測試）
 - **無後端、無外部追蹤**：資料全部存於瀏覽器 `localStorage`；唯一外部連線為文章練習呼叫繁體維基百科隨機條目 API（`https://zh.wikipedia.org`）。
@@ -42,6 +45,7 @@ node test-puzzle.mjs
 node test-rain.mjs
 node test-daily.mjs
 node test-rpg.mjs
+node test-arena.mjs
 
 # UI / CSP / RWD 測試（需先啟動上方 preview 伺服器）
 node test-csp.mjs
@@ -64,6 +68,7 @@ node test-rain-ui.mjs
 node test-f3-f4-ui.mjs
 node test-daily-ui.mjs
 node test-rpg-ui.mjs
+node test-arena-ui.mjs
 
 # 重建繁簡字元對照表（由 data-src/ 產出 public/opencc-chars.json）
 node scripts/build-opencc.mjs
@@ -74,7 +79,8 @@ npm run sync-context
 
 ### 部署至 GitHub Pages
 
-- 推送 commit 至 `main` 分支後，由 `.github/workflows/pages.yml` 自動執行 `npm ci` → `npm run build` → 上傳 `dist/` → 部署至 GitHub Pages。
+- 推送 commit 至 `main` 或 `dev` 分支後，由 `.github/workflows/pages.yml` 自動雙分支建置：`main` 部署至站台根目錄（凍結的 `v1.0.0`），`dev` 部署至 `/dev/` 子路徑（`v2.0` 奇幻無雙測試站）。
+- `vite.config.ts` 透過 `navigateFallbackDenylist: [/\/dev(\/|$)/]` 防止主站 Service Worker 攔截 `/dev/` 導覽。
 - `main` 受分支保護，禁止 force-push 或將 `dist/` 手動 commit 至根目錄。
 
 ---
@@ -84,13 +90,13 @@ npm run sync-context
 ```text
 boshiamy-practice/
 ├── index.html                  # 進入點，含嚴格 meta CSP 與 PWA meta tags
-├── vite.config.ts              # Vite + VitePWA（Workbox 預快取）設定
-├── package.json                # 依賴與腳本定義
+├── vite.config.ts              # Vite + VitePWA（Workbox 預快取與 /dev/ denylist）設定
+├── package.json                # 依賴與腳本定義（dev 分支為 2.0.0-alpha.1）
 ├── AGENTS.md                   # 代理協作、隱私紅線、測試與交接規則
 ├── ARCHITECTURE.md             # 本文件（專案架構與資料結構總覽）
 ├── docs/
 │   └── RPG_DESIGN.md           # 「冒險者遠征」奇幻打字驅動 RPG 正式企劃書（v1 基準＋v2 平衡重構）
-├── .github/workflows/pages.yml # main 分支推送自動建置與部署 Pages
+├── .github/workflows/pages.yml # main 與 dev 雙分支自動建置並部署至 Pages（root 與 /dev/）
 ├── scripts/
 │   ├── build-opencc.mjs        # 將 OpenCC 原始表編譯為 public/opencc-chars.json
 │   └── sync-context.sh         # 透過 repomix 產出程式碼 Markdown 快照
@@ -100,11 +106,16 @@ boshiamy-practice/
 │   ├── opencc-chars.json       # 繁簡字元對照表（t2s 4,148 / s2t 4,012，快照排除）
 │   ├── opencc-LICENSE.txt      # OpenCC Apache-2.0 授權聲明（不可刪除）
 │   ├── manifest.webmanifest    # PWA Manifest
+│   ├── models/                 # v2.0 3D CC0-1.0 雕刻模型資產（26 個 .glb＋6 個外部 .png＋LICENSE.txt，共 6.6 MB；.glb 不進 SW 預快取）
 │   ├── rpg/                    # 正統 HD-2D CC0 離線資產（43 個動畫點陣精靈／背景／地板／寶箱／斬擊＋LICENSE.txt，191.3 KB，快照排除）
 │   └── icon-*.png / apple-touch-icon.png
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切列，手機零 <input>）
+│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、VFX、Bloom 與 Canvas 2D 回退）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、四軌題庫、暴擊窗口、Boss 必殺與偏好鍵）
+│   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場斬擊／暴擊／必殺音效
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
 │   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）均勻／加權抽題、跨輪冷卻與持久化工具
@@ -208,7 +219,7 @@ boshiamy-practice/
 
 - **Manifest**：靜態維護於 `public/manifest.webmanifest`（`vite.config.ts` 設 `manifest: false` 避免覆寫），`start_url` 與 `scope` 均為 `./`，`display: "standalone"`，支援 Mac / iOS 加入主畫面。
 - **Service Worker**：由 `vite-plugin-pwa` 自動生成 `sw.js`，於 `src/main.tsx` 執行 `registerSW({ immediate: true })`，採 `registerType: "autoUpdate"`。
-- **Workbox 預快取**：`globPatterns` 涵蓋 `**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2,json}`，將程式碼、圖示、HD-2D RPG `.png`／`.webp` 資產、`liu-table.json` 與 `opencc-chars.json` 全數預快取以支援完全離線使用；`navigateFallback: "index.html"`。
+- **Workbox 預快取**：`globPatterns` 涵蓋 `**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2,json}`，將程式碼、圖示、HD-2D RPG `.png`／`.webp` 資產、`liu-table.json` 與 `opencc-chars.json` 全數預快取以支援完全離線使用；`public/models/*.glb` **不納入**預快取，改採執行期按需延遲載入。`navigateFallback: "index.html"` 並設定 `navigateFallbackDenylist: [/\/dev(\/|$)/]` 保護雙分支部署。
 - **CSP 策略**：`index.html` 透過 `<meta http-equiv="Content-Security-Policy">` 嚴格限制資源來源（`script-src 'self'`、`connect-src 'self' https://zh.wikipedia.org`、`object-src 'none'`），且由 `test-csp.mjs` 驗證零違規。
 
 ---
