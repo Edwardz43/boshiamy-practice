@@ -5,6 +5,7 @@ import { filterShortPool, shortCodesOf, type ShortCharItem } from "./shortLogic"
 import { formatCodeRoots } from "./simplifiedLogic";
 
 export type ArenaSkin = "mecha" | "fantasy";
+export type FantasyHeroClass = "knight" | "mage" | "barbarian" | "rogue";
 export type ArenaTrack = "roots" | "chars" | "short" | "weak";
 export type ArenaRuleMode = "arcade" | "zen";
 
@@ -44,6 +45,7 @@ export type ArenaCombatEvent = {
 export type ArenaState = {
   phase: "playing" | "paused" | "gameover";
   skin: ArenaSkin;
+  heroClass: FantasyHeroClass;
   track: ArenaTrack;
   ruleMode: ArenaRuleMode;
   hearts: number;
@@ -80,6 +82,7 @@ export type ArenaResolution = {
 };
 
 export const ARENA_SKIN_KEY = "boshiamy-arena-skin-v1";
+export const ARENA_HERO_KEY = "boshiamy-arena-hero-v1";
 export const ARENA_TRACK_KEY = "boshiamy-arena-track-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
 
@@ -102,18 +105,36 @@ export const ARENA_TRACKS: { id: ArenaTrack; label: string; desc: string }[] = [
   { id: "weak", label: "弱點", desc: "錯字＋生字本專攻" },
 ];
 
+export const FANTASY_HEROES: {
+  id: FantasyHeroClass;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  title: string;
+  ultLabel: string;
+}[] = [
+  { id: "knight", label: "⚔️ 聖騎士", shortLabel: "騎士", icon: "⚔️", title: "聖光劍氣斬", ultLabel: "天降聖光柱" },
+  { id: "mage", label: "🪄 魔導師", shortLabel: "魔導", icon: "🪄", title: "奧術星彈", ultLabel: "雙星隕石雨" },
+  { id: "barbarian", label: "🪓 狂戰士", shortLabel: "狂戰", icon: "🪓", title: "烈焰巨斧斬", ultLabel: "360° 熔岩旋風" },
+  { id: "rogue", label: "🗡️ 暗影遊俠", shortLabel: "遊俠", icon: "🗡️", title: "疾風雙影斬", ultLabel: "翡翠刃舞" },
+];
+
 export const ARENA_FLAGS: Record<ArenaSkin, readonly string[]> = {
   mecha: ["電漿", "烈焰", "超導", "星輝"],
-  fantasy: ["櫻嵐", "疾風", "霜刃", "烈陽"],
+  fantasy: ["聖焰", "秘法", "霜盾", "晨曦"],
 };
 
 export const ARENA_BOSS_NAMES: Record<ArenaSkin, readonly string[]> = {
   mecha: ["赤眼泰坦 Mk.I", "軌道攔截艦", "深紅殲滅核", "星環支配者"],
-  fantasy: ["赤櫻鬼將", "蒼穹風魔", "永凍骨龍", "炎獄魔神"],
+  fantasy: ["骸骨大將軍", "冥炎骨王", "深淵死靈王", "黑曜魔將"],
 };
 
 export function isArenaSkin(v: string | null | undefined): v is ArenaSkin {
   return v === "mecha" || v === "fantasy";
+}
+
+export function isFantasyHeroClass(v: string | null | undefined): v is FantasyHeroClass {
+  return v === "knight" || v === "mage" || v === "barbarian" || v === "rogue";
 }
 
 export function isArenaTrack(v: string | null | undefined): v is ArenaTrack {
@@ -136,15 +157,18 @@ export function flagNameForIndex(skin: ArenaSkin, index: number): string {
 
 export function createArenaState(opts?: {
   skin?: ArenaSkin;
+  heroClass?: FantasyHeroClass;
   track?: ArenaTrack;
   ruleMode?: ArenaRuleMode;
 }): ArenaState {
-  const skin = opts?.skin ?? "mecha";
+  const skin = opts?.skin ?? "fantasy";
+  const heroClass = opts?.heroClass ?? "knight";
   const track = opts?.track ?? "chars";
   const ruleMode = opts?.ruleMode ?? "arcade";
   return {
     phase: "playing",
     skin,
+    heroClass,
     track,
     ruleMode,
     hearts: ARENA_TUNING.MAX_HEARTS,
@@ -635,14 +659,17 @@ export function resolveArenaSkip(prev: ArenaState, q: ArenaQuestion): ArenaResol
 
 export function loadArenaPrefs(getItem: (k: string) => string | null): {
   skin: ArenaSkin;
+  heroClass: FantasyHeroClass;
   track: ArenaTrack;
   ruleMode: ArenaRuleMode;
 } {
   const s = getItem(ARENA_SKIN_KEY);
+  const h = getItem(ARENA_HERO_KEY);
   const t = getItem(ARENA_TRACK_KEY);
   const r = getItem(ARENA_RULE_KEY);
   return {
-    skin: isArenaSkin(s) ? s : "mecha",
+    skin: isArenaSkin(s) ? s : "fantasy",
+    heroClass: isFantasyHeroClass(h) ? h : "knight",
     track: isArenaTrack(t) ? t : "chars",
     ruleMode: isArenaRuleMode(r) ? r : "arcade",
   };
@@ -650,7 +677,7 @@ export function loadArenaPrefs(getItem: (k: string) => string | null): {
 
 export function saveArenaPref(
   setItem: (k: string, v: string) => void,
-  key: typeof ARENA_SKIN_KEY | typeof ARENA_TRACK_KEY | typeof ARENA_RULE_KEY,
+  key: typeof ARENA_SKIN_KEY | typeof ARENA_HERO_KEY | typeof ARENA_TRACK_KEY | typeof ARENA_RULE_KEY,
   value: string,
 ): void {
   setItem(key, value);

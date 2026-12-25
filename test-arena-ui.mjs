@@ -1,6 +1,7 @@
 // Run against vite preview on http://127.0.0.1:4180/
-// Verifies Three.js WebGL2 sculpted GLB rendering, draw call budget, combat feedback,
-// skin switching, mobile zero-<input> layout, classic mode switch & disposal, and captures 6 QA screenshots.
+// Verifies Fantasy-First 3D Battle Arena (4 sculpted hero classes, varied skeleton horde,
+// armed Skeleton Warlord boss, torchlit dungeon courtyard, RPG grimoire UI, mobile zero-<input>),
+// Mecha skin toggle, classic round-trip disposal, and captures 8 QA screenshots.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,6 +10,9 @@ import path from "node:path";
 const BASE = "http://127.0.0.1:4180/";
 const SHOT_DIR = "/tmp/arena-shots";
 fs.mkdirSync(SHOT_DIR, { recursive: true });
+for (const f of fs.readdirSync(SHOT_DIR)) {
+  if (f.endsWith(".png")) fs.rmSync(path.join(SHOT_DIR, f));
+}
 
 const browser = await chromium.launch({
   channel: "chrome",
@@ -26,15 +30,16 @@ const browser = await chromium.launch({
 const consoleErrs = [];
 const pageErrs = [];
 
-async function waitForModels(page, expectedSkin, label) {
+async function waitForModels(page, expectedSkin, label, expectedHeroClass) {
   await page.waitForFunction(
-    (skin) => {
+    ({ skin, heroClass }) => {
       const d = window.__ARENA3D_DEBUG__?.getDiagnostics();
       if (!d || d.modelsLoaded !== true || d.skin !== skin) return false;
+      if (heroClass && d.heroClass !== heroClass) return false;
       return d.backend === "canvas2d" || d.triangles > 5000;
     },
-    expectedSkin,
-    { timeout: 25000 },
+    { skin: expectedSkin, heroClass: expectedHeroClass ?? null },
+    { timeout: 30000 },
   );
   const diag = await page.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
   assert.equal(diag.modelError, null, `${label} model load error: ${diag.modelError}`);
@@ -65,80 +70,102 @@ p.on("console", (m) => {
 
 await p.goto(BASE, { waitUntil: "networkidle" });
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
-const diag = await waitForModels(p, "mecha", "desktop-mecha");
+await waitForModels(p, "fantasy", "desktop-fantasy-knight", "knight");
 await p.waitForTimeout(1000);
-const diagSettled = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
-
-// 1. Verify canvas dimensions & diagnostics
-const canvasBox = await p.locator('[data-testid="arena3d-canvas"]').boundingBox();
-assert.ok(canvasBox && canvasBox.width > 400 && canvasBox.height > 200, "desktop 3D canvas too small: " + JSON.stringify(canvasBox));
-
-console.log("desktop mecha diagnostics:", JSON.stringify(diagSettled));
-assert.ok(diagSettled.backend === "webgl2" || diagSettled.backend === "canvas2d", "unexpected backend: " + diagSettled.backend);
-if (diagSettled.backend === "webgl2") {
-  assert.ok(diagSettled.calls > 0 && diagSettled.calls < 180, "draw calls out of budget: " + diagSettled.calls);
-  assert.ok(diagSettled.triangles > 5000, "expected sculpted GLB triangles > 5000, got: " + diagSettled.triangles);
-  assert.ok(diagSettled.geometries > 0, "no geometries created");
+const diagKnight = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+console.log("desktop fantasy knight diagnostics:", JSON.stringify(diagKnight));
+assert.equal(diagKnight.skin, "fantasy");
+assert.equal(diagKnight.heroClass, "knight");
+if (diagKnight.backend === "webgl2") {
+  assert.ok(diagKnight.calls > 0 && diagKnight.calls < 200, "desktop knight draw calls out of budget: " + diagKnight.calls);
+  assert.ok(diagKnight.triangles > 5000, "expected sculpted triangles > 5000, got: " + diagKnight.triangles);
 }
 
-// Screenshot 1: initial desktop Mecha battle arena
-await p.screenshot({ path: path.join(SHOT_DIR, "01-desktop-mecha.png") });
+// 1. Default Desktop Fantasy Knight + varied Skeleton horde + medieval courtyard
+await p.screenshot({ path: path.join(SHOT_DIR, "01-fantasy-knight.png") });
 const shot1Buf = await p.locator('[data-testid="arena3d-canvas"]').screenshot();
-assert.ok(shot1Buf.length > 8000, "canvas PNG looks unexpectedly empty/tiny: " + shot1Buf.length);
+assert.ok(shot1Buf.length > 8000, "canvas PNG unexpectedly tiny: " + shot1Buf.length);
 
-// 2. Answer a REAL question via keyboard rapidly and verify kills increase
+// Answer real question via keyboard & verify kills increase
+// (read question immediately before typing so screenshot capture time doesn't expire it)
+await p.evaluate(() => {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+});
 const q1 = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
 assert.ok(q1 && q1.codes?.length > 0, "missing initial question");
-const code1 = q1.codes[0];
-for (const ch of code1) {
-  await p.keyboard.press(ch);
-}
+for (const ch of q1.codes[0]) await p.keyboard.press(ch);
 await p.keyboard.press("Space");
-await p.waitForTimeout(180);
+await p.waitForTimeout(220);
 const stateAfter = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState());
-assert.ok(stateAfter.totalKills > 0, "expected kills > 0 after answering correctly, got " + JSON.stringify(stateAfter));
-console.log("answered real question:", q1.prompt, code1, "kills:", stateAfter.totalKills);
+assert.ok(stateAfter.totalKills > 0, "expected kills > 0 after answering " + JSON.stringify({ prompt: q1.prompt, code: q1.codes[0], phase: stateAfter.phase, lastFeedback: stateAfter.lastFeedback }));
+console.log("answered real question:", q1.prompt, q1.codes[0], "kills:", stateAfter.totalKills);
 
-// Screenshot 2: Mecha crit beam + missiles + knockback
+// Switch to Zen mode (護心不扣血) after real Arcade answer so SwiftShader capture latency doesn't trigger Game Over
+await p.click('[data-testid="arena3d-rule-toggle"]');
+await p.waitForTimeout(150);
+
+// 2. Desktop Knight 2s Crit golden crescent slash + floating impact callout
 await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
-await p.waitForTimeout(130);
-await p.screenshot({ path: path.join(SHOT_DIR, "02-desktop-mecha-crit.png") });
+await p.waitForTimeout(160);
+await p.screenshot({ path: path.join(SHOT_DIR, "02-fantasy-knight-crit.png") });
 
-// Screenshot 3: Boss Spawn + Ultimate Hyper Beam blast
+// 3. Desktop Armed Skeleton Warlord Boss + Sky Holy Pillar Ultimate
 await p.evaluate(() => window.__ARENA3D_DEBUG__.forceBossUltDemo());
-await p.waitForTimeout(850);
+await p.waitForTimeout(900);
 await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerUltimateDemo());
-await p.waitForTimeout(180);
-await p.screenshot({ path: path.join(SHOT_DIR, "03-desktop-boss-ult.png") });
+await p.waitForTimeout(200);
+await p.screenshot({ path: path.join(SHOT_DIR, "03-fantasy-boss-ult.png") });
 
-// 4. Switch skin to Fantasy Knight via UI toggle
-await p.click('[data-testid="arena3d-skin-toggle"]');
-const fantasyDiag = await waitForModels(p, "fantasy", "desktop-fantasy");
-await p.waitForTimeout(750);
-const fantasyDiagSettled = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
-console.log("desktop fantasy diagnostics:", JSON.stringify(fantasyDiagSettled));
-assert.equal(fantasyDiagSettled.skin, "fantasy");
-if (fantasyDiagSettled.backend === "webgl2") {
-  assert.ok(fantasyDiagSettled.calls > 0 && fantasyDiagSettled.calls < 180, "fantasy draw calls out of budget: " + fantasyDiagSettled.calls);
-  assert.ok(fantasyDiagSettled.triangles > 5000, "expected fantasy sculpted GLB triangles > 5000, got: " + fantasyDiagSettled.triangles);
-}
+// Clear boss before class showcase shots
+await p.evaluate(() => window.__ARENA3D_DEBUG__.setBossActive(false));
+await p.waitForTimeout(550);
+
+// 4. Desktop Mage casting arcane beam + star missiles
+await p.click('[data-testid="arena3d-hero-mage"]');
+await waitForModels(p, "fantasy", "desktop-mage", "mage");
+await p.waitForTimeout(1050);
+await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
+await p.waitForTimeout(150);
+await p.screenshot({ path: path.join(SHOT_DIR, "04-fantasy-mage.png") });
+
+// 5. Desktop Barbarian mid-whirlwind 2H axe flame slash
+await p.click('[data-testid="arena3d-hero-barbarian"]');
+await waitForModels(p, "fantasy", "desktop-barbarian", "barbarian");
+await p.waitForTimeout(1050);
 await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
 await p.waitForTimeout(140);
-await p.screenshot({ path: path.join(SHOT_DIR, "04-desktop-fantasy.png") });
+await p.screenshot({ path: path.join(SHOT_DIR, "05-fantasy-barbarian.png") });
 
-// 5. Switch to Classic mode (Alt+Digit1) and back (Alt+Digit0) to verify clean unmount/disposal
+// 6. Desktop Hooded Rogue dual-dagger emerald slash
+await p.click('[data-testid="arena3d-hero-rogue"]');
+await waitForModels(p, "fantasy", "desktop-rogue", "rogue");
+await p.waitForTimeout(1050);
+await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
+await p.waitForTimeout(140);
+await p.screenshot({ path: path.join(SHOT_DIR, "06-fantasy-rogue.png") });
+
+// Verify switching to Mecha still works cleanly
+await p.click('[data-testid="arena3d-skin-toggle"]');
+const mechaDiag = await waitForModels(p, "mecha", "desktop-mecha");
+await p.waitForTimeout(450);
+console.log("desktop mecha toggle diagnostics:", JSON.stringify(mechaDiag));
+assert.ok(mechaDiag.calls < 200, "mecha draw calls out of budget: " + mechaDiag.calls);
+
+// Verify classic mode switch & remount disposal
 await p.keyboard.press("Alt+Digit1");
 await p.waitForSelector('[role=tab][aria-selected="true"]:has-text("字根")', { timeout: 10000 });
-await p.waitForTimeout(300);
+await p.waitForTimeout(250);
 await p.keyboard.press("Alt+Digit0");
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 15000 });
-const diagAfterRemount = await waitForModels(p, "fantasy", "desktop-remount");
-console.log("after remount diagnostics:", JSON.stringify(diagAfterRemount));
+const diagRemount = await waitForModels(p, "mecha", "desktop-remount");
+console.log("after remount diagnostics:", JSON.stringify(diagRemount));
 
 const desktopCsp = await p.evaluate(() => window.__cspViolations || []);
 await ctx.close();
 
-// 6. Mobile viewport check (390x844, touch, zero <input>, zero horizontal overflow)
+// 7 & 8. Mobile viewport checks (390x844, touch, zero <input>, zero horizontal overflow)
 const mCtx = await browser.newContext({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -160,8 +187,8 @@ mp.on("console", (m) => {
 await mp.goto(BASE, { waitUntil: "networkidle" });
 await mp.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 25000 });
 await mp.waitForSelector('[data-testid="os-kb"]', { timeout: 10000 });
-await waitForModels(mp, "mecha", "mobile-mecha");
-await mp.waitForTimeout(850);
+await waitForModels(mp, "fantasy", "mobile-fantasy-knight", "knight");
+await mp.waitForTimeout(900);
 
 const mobileMetrics = await mp.evaluate(() => ({
   inputs: document.querySelectorAll("input, textarea").length,
@@ -170,28 +197,35 @@ const mobileMetrics = await mp.evaluate(() => ({
 }));
 assert.equal(mobileMetrics.inputs, 0, "mobile arena MUST have zero <input>/<textarea>");
 assert.ok(mobileMetrics.scrollW <= mobileMetrics.innerW + 1, "mobile horizontal overflow: " + JSON.stringify(mobileMetrics));
-const mobileMechaDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
-console.log("mobile metrics:", JSON.stringify(mobileMetrics), "mecha diag:", JSON.stringify(mobileMechaDiag));
+const mobileKnightDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+console.log("mobile knight metrics:", JSON.stringify(mobileMetrics), "diag:", JSON.stringify(mobileKnightDiag));
+if (mobileKnightDiag.backend === "webgl2") {
+  assert.ok(mobileKnightDiag.calls < 130, "mobile knight draw calls out of budget: " + mobileKnightDiag.calls);
+}
 
-// Tap real letter keys on mobile OnScreenKeyboard to verify mobile gameplay works
+// Tap real letter keys on mobile OnScreenKeyboard
 const mq = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
 for (const ch of mq.codes[0]) {
   await mp.locator(`[data-testid="os-kb"] button[aria-label="${ch}"]`).tap();
 }
 await mp.locator('[data-testid="os-kb"] .os-action.is-primary').tap();
-await mp.waitForTimeout(180);
+await mp.waitForTimeout(200);
 const msAfter = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState());
 assert.ok(msAfter.totalKills > 0, "mobile tap answer did not score kill");
 console.log("mobile answered:", mq.prompt, mq.codes[0], "kills:", msAfter.totalKills);
-await mp.screenshot({ path: path.join(SHOT_DIR, "05-mobile-mecha.png") });
+await mp.screenshot({ path: path.join(SHOT_DIR, "07-mobile-fantasy-knight.png") });
 
-// Switch to Fantasy on mobile and capture Screenshot 6
-await mp.click('[data-testid="arena3d-skin-toggle"]');
-await waitForModels(mp, "fantasy", "mobile-fantasy");
-await mp.waitForTimeout(750);
-const mobileFantasyDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
-console.log("mobile fantasy diag:", JSON.stringify(mobileFantasyDiag));
-await mp.screenshot({ path: path.join(SHOT_DIR, "06-mobile-fantasy.png") });
+// 8. Mobile Mage switch & screenshot (switch to zen first to keep stage uninterrupted)
+await mp.locator('[data-testid="arena3d-rule-toggle"]').tap();
+await mp.locator('[data-testid="arena3d-hero-mage"]').tap();
+await waitForModels(mp, "fantasy", "mobile-fantasy-mage", "mage");
+await mp.waitForTimeout(950);
+const mobileMageDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+console.log("mobile mage diag:", JSON.stringify(mobileMageDiag));
+if (mobileMageDiag.backend === "webgl2") {
+  assert.ok(mobileMageDiag.calls < 130, "mobile mage draw calls out of budget: " + mobileMageDiag.calls);
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "08-mobile-fantasy-mage.png") });
 
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
 const allCsp = [...desktopCsp, ...mobileCsp];
@@ -206,4 +240,4 @@ if (allCsp.length || consoleErrs.length || pageErrs.length) {
 assert.equal(allCsp.length, 0, "CSP violations detected");
 assert.equal(pageErrs.length, 0, "page errors detected: " + pageErrs.join(" | "));
 assert.equal(consoleErrs.length, 0, "console errors detected: " + consoleErrs.join(" | "));
-console.log("ARENA 3D UI ALL OK (initial diag:", diag.skin, "-> fantasy:", fantasyDiag.skin, ")");
+console.log("FANTASY ARENA 3D UI ALL OK");

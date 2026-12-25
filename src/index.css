@@ -8535,15 +8535,168 @@ html.mobile-practice #root {
   from { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
+/* ── Fantasy Edition: Obsidian + Burnished Gold + Torch Amber Grimoire Theme ── */
+.arena3d-root.is-fantasy {
+  background: #100b14;
+}
+.arena3d-root.is-fantasy .arena3d-stage {
+  background: #140d1b;
+}
+.arena3d-root.is-fantasy .arena3d-mobile-strip {
+  background: rgba(22, 13, 24, 0.96);
+  border-bottom-color: rgba(245, 184, 65, 0.28);
+}
+.arena3d-root.is-fantasy .arena3d-mobile-strip .mobile-mode-chip.is-on {
+  background: linear-gradient(135deg, #b45309, #d97706);
+  border-color: rgba(253, 224, 71, 0.78);
+}
+.arena3d-root.is-fantasy .arena3d-deck {
+  background:
+    radial-gradient(ellipse at top, rgba(217, 119, 6, 0.2), transparent 62%),
+    linear-gradient(180deg, #1a121f 0%, #0d0811 100%);
+  border-top-color: rgba(245, 184, 65, 0.42);
+}
+.arena3d-root.is-fantasy .arena3d-track-pill.is-on {
+  background: linear-gradient(135deg, #92400e, #d97706);
+  border-color: rgba(253, 224, 71, 0.85);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.42);
+}
+.arena3d-root.is-fantasy .arena3d-prompt-panel,
+.arena3d-root.is-fantasy .arena3d-mobile-prompt {
+  background: linear-gradient(180deg, rgba(35, 22, 36, 0.9), rgba(20, 12, 23, 0.94));
+  border-color: rgba(245, 184, 65, 0.38);
+  box-shadow: inset 0 1px 0 rgba(253, 224, 71, 0.12), 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+.arena3d-root.is-fantasy .arena3d-glyph,
+.arena3d-root.is-fantasy .arena3d-mobile-glyph {
+  background: linear-gradient(180deg, #2b1d2c, #1a111c);
+  border-color: rgba(245, 184, 65, 0.56);
+  color: #fef3c7;
+}
+.arena3d-root.is-fantasy .arena3d-sub-badge {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fde68a;
+  border-color: rgba(245, 184, 65, 0.46);
+}
+.arena3d-root.is-fantasy .arena3d-control-panel {
+  background: rgba(28, 18, 30, 0.82);
+  border-color: rgba(245, 184, 65, 0.24);
+}
+.arena3d-root.is-fantasy .arena3d-mini-key {
+  background: rgba(46, 30, 44, 0.88);
+  border-color: rgba(217, 169, 98, 0.26);
+  color: #f5ebd6;
+}
+.arena3d-root.is-fantasy .arena3d-keyslot {
+  background: rgba(20, 13, 22, 0.9);
+  border-color: rgba(217, 169, 98, 0.34);
+}
+.arena3d-root.is-fantasy .arena3d-keyslot.is-filled {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #fbbf24;
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.38);
+}
+.arena3d-root.is-fantasy .arena3d-hud-card,
+.arena3d-root.is-fantasy .arena3d-ult-card {
+  background: rgba(24, 15, 24, 0.78);
+  border-color: rgba(245, 184, 65, 0.44);
+}
+.arena3d-root.is-fantasy .arena3d-timer-fill {
+  background: linear-gradient(90deg, #b45309, #f59e0b);
+}
+.arena3d-root.is-fantasy .arena3d-timer-fill.is-crit {
+  background: linear-gradient(90deg, #f59e0b, #fef08a);
+}
+
+/* ── Fantasy 4-Class Switcher Bar ── */
+.arena3d-class-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  pointer-events: auto;
+}
+.arena3d-class-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 184, 65, 0.34);
+  background: rgba(24, 15, 26, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #e7d7bd;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.arena3d-class-pill:hover {
+  background: rgba(58, 35, 42, 0.9);
+  border-color: rgba(253, 224, 71, 0.65);
+}
+.arena3d-class-pill.is-on {
+  background: linear-gradient(135deg, #b45309, #d97706);
+  border-color: #fde047;
+  color: #fffbeb;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.5);
+}
+.arena3d-root.is-mobile .arena3d-class-bar {
+  max-width: 245px;
+  gap: 4px;
+}
+.arena3d-root.is-mobile .arena3d-class-pill {
+  padding: 4px 7px;
+  font-size: 11px;
+  min-block-size: 30px;
+}
+
+/* ── Floating Combat Impact Callout ── */
+.arena3d-impact-pop {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font-size: clamp(1.1rem, 0.95rem + 0.9vw, 1.8rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fef3c7;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(245, 158, 11, 0.7);
+  z-index: 5;
+  white-space: nowrap;
+  animation: arenaImpactPop 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.arena3d-impact-pop.is-crit {
+  color: #fde047;
+  font-size: clamp(1.3rem, 1.05rem + 1.1vw, 2.05rem);
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(250, 204, 21, 0.9);
+}
+.arena3d-impact-pop.is-ult {
+  color: #fff7ed;
+  font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.4rem);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.92), 0 0 30px rgba(249, 115, 22, 0.95);
+}
+
 @keyframes arenaPulseGlow {
   from { box-shadow: 0 0 10px rgba(250, 204, 21, 0.4); }
   to { box-shadow: 0 0 24px rgba(250, 204, 21, 0.85); }
+}
+@keyframes arenaImpactPop {
+  0% { opacity: 0; transform: translate(-50%, -28%) scale(0.7); }
+  18% { opacity: 1; transform: translate(-50%, -56%) scale(1.12); }
+  72% { opacity: 1; transform: translate(-50%, -74%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -98%) scale(0.96); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .arena3d-kill-feed,
   .arena3d-banner,
-  .arena3d-ult-card.is-max {
+  .arena3d-ult-card.is-max,
+  .arena3d-impact-pop {
     animation: none;
   }
 }

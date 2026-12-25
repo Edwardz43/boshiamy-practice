@@ -183,14 +183,28 @@ assert.equal(zen.hearts, 3);
 assert.equal(zen.phase, "playing");
 console.log("8. arcade vs zen rules ok");
 
-// 9. Prefs sanitization
+// 9. Prefs sanitization & Fantasy hero class defaults
+const defaultState = createArenaState();
+assert.equal(defaultState.skin, "fantasy");
+assert.equal(defaultState.heroClass, "knight");
+
 const prefs = loadArenaPrefs((k) => {
-  if (k.includes("skin")) return "fantasy";
+  if (k.includes("skin")) return "mecha";
+  if (k.includes("hero")) return "mage";
   if (k.includes("track")) return "invalid";
   if (k.includes("rule")) return "zen";
   return null;
 });
-assert.deepEqual(prefs, { skin: "fantasy", track: "chars", ruleMode: "zen" });
-console.log("9. prefs ok");
+assert.deepEqual(prefs, { skin: "mecha", heroClass: "mage", track: "chars", ruleMode: "zen" });
+
+const badHeroPrefs = loadArenaPrefs((k) => {
+  if (k.includes("hero")) return "paladin";
+  return null;
+});
+assert.deepEqual(badHeroPrefs, { skin: "fantasy", heroClass: "knight", track: "chars", ruleMode: "arcade" });
+assert.equal(mod.FANTASY_HEROES.length, 4);
+assert.equal(mod.isFantasyHeroClass("rogue"), true);
+assert.equal(mod.isFantasyHeroClass("unknown"), false);
+console.log("9. prefs & fantasy hero classes ok");
 
 console.log("ARENA LOGIC ALL OK");

@@ -12,7 +12,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import type { ArenaSkin } from "./arenaLogic";
+import type { ArenaSkin, FantasyHeroClass } from "./arenaLogic";
 
 export const ARENA_3D_TUNING = {
   ENEMY_COUNT: 9,
@@ -46,6 +46,7 @@ export type ArenaDiagnostics = {
   activeEnemies: number;
   bossActive: boolean;
   skin: ArenaSkin;
+  heroClass: FantasyHeroClass;
   bloomEnabled: boolean;
   modelsLoaded: boolean;
   modelError: string | null;
@@ -53,6 +54,7 @@ export type ArenaDiagnostics = {
 
 export interface ArenaEngineHandle {
   setSkin: (skin: ArenaSkin) => void;
+  setHeroClass: (heroClass: FantasyHeroClass) => void;
   setBossActive: (active: boolean) => void;
   setPaused: (paused: boolean) => void;
   setReducedMotion: (reduced: boolean) => void;
@@ -219,31 +221,71 @@ const SKIN_PALETTES: Record<ArenaSkin, SkinPalette> = {
     propLightB: 0xf59e0b,
   },
   fantasy: {
-    skyTop: 0x0d0924,
-    skyMid: 0x201542,
-    skyHorizon: 0x3b265a,
-    fog: 0x1c1436,
-    hemiSky: 0xb7a7ff,
-    hemiGround: 0x241b17,
+    skyTop: 0x120b1f,
+    skyMid: 0x261738,
+    skyHorizon: 0x452b3b,
+    fog: 0x21152b,
+    hemiSky: 0xd8b48e,
+    hemiGround: 0x2b1e16,
     keyColor: 0xffe4b5,
-    rimColor: 0x60a5fa,
-    accentColor: 0xf59e0b,
+    rimColor: 0xf59e0b,
+    accentColor: 0xd97706,
     ringColor: 0xfbbf24,
     heroGlow: 0xfde047,
-    ultColor: 0xf472b6,
+    ultColor: 0xfbbf24,
     bossGlow: 0xf97316,
-    propLightA: 0xff9f40,
-    propLightB: 0xff8030,
+    propLightA: 0xff9636,
+    propLightB: 0xff7b28,
   },
 };
 
-const KNIGHT_HIDDEN_NODES = new Set([
-  "1H_Sword_Offhand",
-  "Rectangle_Shield",
-  "Round_Shield",
-  "Spike_Shield",
-  "2H_Sword",
-]);
+const HERO_HIDDEN_NODES: Record<FantasyHeroClass, Set<string>> = {
+  knight: new Set([
+    "1H_Sword_Offhand",
+    "Rectangle_Shield",
+    "Round_Shield",
+    "Spike_Shield",
+    "2H_Sword",
+  ]),
+  mage: new Set(["Spellbook", "1H_Wand"]),
+  barbarian: new Set(["1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "Mug"]),
+  rogue: new Set(["1H_Crossbow", "2H_Crossbow", "Throwable"]),
+};
+
+const HERO_ROLE_MAPS: Record<FantasyHeroClass, Partial<Record<AnimRole, string[]>>> = {
+  knight: {
+    idle: ["Idle"],
+    run: ["Running_A"],
+    attack: ["1H_Melee_Attack_Slice_Diagonal"],
+    crit: ["1H_Melee_Attack_Slice_Horizontal"],
+    ult: ["2H_Melee_Attack_Spin", "Cheer"],
+    hit: ["Hit_A"],
+  },
+  mage: {
+    idle: ["Idle"],
+    run: ["Running_A"],
+    attack: ["Spellcast_Shoot"],
+    crit: ["Spellcast_Long", "Spellcast_Raise"],
+    ult: ["Spellcast_Raise", "Cheer"],
+    hit: ["Hit_A"],
+  },
+  barbarian: {
+    idle: ["Idle"],
+    run: ["Running_A"],
+    attack: ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop"],
+    crit: ["2H_Melee_Attack_Spin"],
+    ult: ["2H_Melee_Attack_Spin", "Cheer"],
+    hit: ["Hit_A"],
+  },
+  rogue: {
+    idle: ["Idle"],
+    run: ["Running_A"],
+    attack: ["Dualwield_Melee_Attack_Slice"],
+    crit: ["Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"],
+    ult: ["Dualwield_Melee_Attack_Slice", "Cheer"],
+    hit: ["Hit_A"],
+  },
+};
 
 function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
   const size = 512;
@@ -315,18 +357,19 @@ function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
         ctx.stroke();
       }
     } else {
-      // Weathered medieval dungeon stone courtyard matching KayKit textures
-      const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, size * 0.5);
-      grad.addColorStop(0, "#4b4a5e");
-      grad.addColorStop(0.56, "#343245");
-      grad.addColorStop(1, "#221e2e");
+      // Warm weathered medieval dungeon flagstone courtyard
+      const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, size * 0.52);
+      grad.addColorStop(0, "#5a4e50");
+      grad.addColorStop(0.55, "#3d353c");
+      grad.addColorStop(0.88, "#292128");
+      grad.addColorStop(1, "#181217");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
 
-      // Stone flagstone concentric rings
-      ctx.strokeStyle = "rgba(18, 14, 28, 0.58)";
-      ctx.lineWidth = 3;
-      for (const r of [56, 104, 152, 200, 240]) {
+      // Stone flagstone concentric rings with worn mortar lines
+      ctx.strokeStyle = "rgba(20, 14, 16, 0.65)";
+      ctx.lineWidth = 3.5;
+      for (const r of [56, 104, 152, 200, 242]) {
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
@@ -344,22 +387,27 @@ function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
           ctx.stroke();
         }
       }
-      // Subtle stone grain speckles
-      for (let i = 0; i < 420; i++) {
+      // Subtle weathered warm stone grain & moss hints
+      for (let i = 0; i < 480; i++) {
         const sx = (i * 97) % size;
         const sy = (i * 193) % size;
-        ctx.fillStyle = i % 2 === 0 ? "rgba(255,245,230,0.05)" : "rgba(10,8,18,0.12)";
-        ctx.fillRect(sx, sy, 3 + (i % 4), 2 + (i % 3));
+        ctx.fillStyle =
+          i % 5 === 0
+            ? "rgba(245,190,120,0.06)"
+            : i % 2 === 0
+              ? "rgba(255,240,220,0.04)"
+              : "rgba(12,8,10,0.14)";
+        ctx.fillRect(sx, sy, 3 + (i % 5), 2 + (i % 4));
       }
 
-      // Golden rune summoning circle
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+      // Antique warm-gold arcane summoning circle
+      ctx.strokeStyle = "rgba(245, 184, 65, 0.72)";
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(cx, cy, 108, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.42)";
+      ctx.strokeStyle = "rgba(217, 119, 6, 0.45)";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(cx, cy, 196, 0, Math.PI * 2);
@@ -376,6 +424,13 @@ function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
         }
         ctx.stroke();
       }
+
+      // Outer stone wall ambient shadow ring (no sci-fi cyan!)
+      const edgeGrad = ctx.createRadialGradient(cx, cy, 188, cx, cy, 256);
+      edgeGrad.addColorStop(0, "rgba(0,0,0,0)");
+      edgeGrad.addColorStop(1, "rgba(10,6,8,0.68)");
+      ctx.fillStyle = edgeGrad;
+      ctx.fillRect(0, 0, size, size);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -730,7 +785,7 @@ function disposeObjectTreeUnique(obj: THREE.Object3D): void {
 }
 
 function disposeSkinPack(pack: SkinAssetPack): void {
-  disposeObjectTreeUnique(pack.hero.scene);
+  if (pack.skin !== "fantasy") disposeObjectTreeUnique(pack.hero.scene);
   for (const e of pack.enemies) disposeObjectTreeUnique(e.scene);
   disposeObjectTreeUnique(pack.boss.scene);
   for (const p of Object.values(pack.props)) disposeObjectTreeUnique(p.scene);
@@ -829,6 +884,7 @@ function createCanvas2DFallback(
     setSkin: (s) => {
       skin = s;
     },
+    setHeroClass: () => undefined,
     setBossActive: (a) => {
       bossActive = a;
     },
@@ -849,9 +905,10 @@ function createCanvas2DFallback(
       triangles: 0,
       geometries: 0,
       textures: 0,
-      activeEnemies: 12,
+      activeEnemies: 9,
       bossActive,
       skin,
+      heroClass: "knight",
       bloomEnabled: false,
       modelsLoaded: true,
       modelError: null,
@@ -868,6 +925,7 @@ export function createArena3DEngine(
   canvas: HTMLCanvasElement,
   opts: {
     initialSkin: ArenaSkin;
+    initialHeroClass?: FantasyHeroClass;
     isMobile: boolean;
     reducedMotion?: boolean;
     onModelsLoaded?: (loaded: boolean, error: string | null) => void;
@@ -889,6 +947,7 @@ export function createArena3DEngine(
   }
 
   let skin: ArenaSkin = opts.initialSkin;
+  let heroClass: FantasyHeroClass = opts.initialHeroClass ?? "knight";
   let isMobile = opts.isMobile;
   let reducedMotion = Boolean(opts.reducedMotion);
   let paused = false;
@@ -897,6 +956,7 @@ export function createArena3DEngine(
   let modelsLoaded = false;
   let modelError: string | null = null;
   let skinRequestSeq = 0;
+  let heroRequestSeq = 0;
 
   const activeEnemyCount = opts.isMobile
     ? ARENA_3D_TUNING.ENEMY_COUNT_MOBILE
@@ -1207,6 +1267,28 @@ export function createArena3DEngine(
     return { scene: gltf.scene, animations: gltf.animations || [], roleClips };
   }
 
+  const heroTemplateCache = new Map<FantasyHeroClass, Promise<ModelTemplate>>();
+  const loadedHeroTemplates: ModelTemplate[] = [];
+
+  function loadFantasyHero(cls: FantasyHeroClass): Promise<ModelTemplate> {
+    const existing = heroTemplateCache.get(cls);
+    if (existing) return existing;
+    const url = `./models/fantasy/${cls}.glb`;
+    const p = loadTemplate(url, "knight", HERO_ROLE_MAPS[cls], {
+      castShadow: true,
+      hideNodes: HERO_HIDDEN_NODES[cls],
+    }).then((tpl) => {
+      if (disposed) {
+        disposeObjectTreeUnique(tpl.scene);
+      } else {
+        loadedHeroTemplates.push(tpl);
+      }
+      return tpl;
+    });
+    heroTemplateCache.set(cls, p);
+    return p;
+  }
+
   function loadSkinPack(targetSkin: ArenaSkin): Promise<SkinAssetPack> {
     const existing = packCache.get(targetSkin);
     if (existing) return existing;
@@ -1214,20 +1296,24 @@ export function createArena3DEngine(
     const promise = (async (): Promise<SkinAssetPack> => {
       let pack: SkinAssetPack;
       if (targetSkin === "fantasy") {
-        const [hero, minion, boss, pillar, wall, torch, banner, rubble] = await Promise.all([
-          loadTemplate(
-            "./models/fantasy/knight.glb",
-            "knight",
-            {
-              idle: ["Idle"],
-              run: ["Running_A"],
-              attack: ["1H_Melee_Attack_Slice_Diagonal"],
-              crit: ["1H_Melee_Attack_Slice_Horizontal"],
-              ult: ["2H_Melee_Attack_Spin", "Cheer"],
-              hit: ["Hit_A"],
-            },
-            { castShadow: true, hideNodes: KNIGHT_HIDDEN_NODES },
-          ),
+        const [
+          hero,
+          minion,
+          skelRogue,
+          skelMage,
+          boss,
+          bossBlade,
+          bossShield,
+          pillar,
+          wall,
+          torch,
+          banner,
+          bannerRed,
+          chest,
+          barrel,
+          rubble,
+        ] = await Promise.all([
+          loadFantasyHero(heroClass),
           loadTemplate(
             "./models/fantasy/skeleton_minion.glb",
             "minion",
@@ -1235,6 +1321,30 @@ export function createArena3DEngine(
               idle: ["Idle"],
               run: ["Running_A"],
               attack: ["1H_Melee_Attack_Slice_Diagonal"],
+              hit: ["Hit_A"],
+              death: ["Death_A"],
+            },
+            { castShadow: false },
+          ),
+          loadTemplate(
+            "./models/fantasy/skeleton_rogue.glb",
+            "minion",
+            {
+              idle: ["Idle"],
+              run: ["Running_A"],
+              attack: ["1H_Melee_Attack_Slice_Diagonal"],
+              hit: ["Hit_A"],
+              death: ["Death_A"],
+            },
+            { castShadow: false },
+          ),
+          loadTemplate(
+            "./models/fantasy/skeleton_mage.glb",
+            "minion",
+            {
+              idle: ["Idle"],
+              run: ["Running_A"],
+              attack: ["Spellcast_Shoot"],
               hit: ["Hit_A"],
               death: ["Death_A"],
             },
@@ -1252,18 +1362,23 @@ export function createArena3DEngine(
             },
             { castShadow: true },
           ),
+          loadTemplate("./models/fantasy/skeleton_blade.glb", "skelBoss", {}, { castShadow: true }),
+          loadTemplate("./models/fantasy/skeleton_shield.glb", "skelBoss", {}, { castShadow: true }),
           loadTemplate("./models/fantasy/pillar_decorated.glb", "dungeonProp", {}, { castShadow: false }),
           loadTemplate("./models/fantasy/wall_arched.glb", "dungeonProp", {}, { castShadow: false }),
           loadTemplate("./models/fantasy/torch_lit.glb", "dungeonProp", {}, { castShadow: false }),
           loadTemplate("./models/fantasy/banner_shield_blue.glb", "dungeonProp", {}, { castShadow: false }),
+          loadTemplate("./models/fantasy/banner_red.glb", "dungeonProp", {}, { castShadow: false }),
+          loadTemplate("./models/fantasy/chest_gold.glb", "dungeonProp", {}, { castShadow: false }),
+          loadTemplate("./models/fantasy/barrel_decorated.glb", "dungeonProp", {}, { castShadow: false }),
           loadTemplate("./models/fantasy/rubble_large.glb", "dungeonProp", {}, { castShadow: false }),
         ]);
         pack = {
           skin: "fantasy",
           hero,
-          enemies: [minion],
+          enemies: [minion, skelRogue, skelMage],
           boss,
-          props: { pillar, wall, torch, banner, rubble },
+          props: { pillar, wall, torch, banner, bannerRed, chest, barrel, rubble, bossBlade, bossShield },
         };
       } else {
         const [hero, walker, flying, boss, column, streetLight, turret, teleporter] = await Promise.all([
@@ -1418,20 +1533,57 @@ export function createArena3DEngine(
     hemiLight.groundColor.setHex(p.hemiGround);
     keyLight.color.setHex(p.keyColor);
     rimLight.color.setHex(p.rimColor);
-    rimGlowMat.emissive.setHex(p.accentColor);
+    skyRing.visible = nextSkin === "mecha";
+    if (nextSkin === "fantasy") {
+      rimGlowMat.color.setHex(0x3b2f2a);
+      rimGlowMat.emissive.setHex(0xd97706);
+      rimGlowMat.emissiveIntensity = 0.45;
+      rimGlowMat.roughness = 0.65;
+    } else {
+      rimGlowMat.color.setHex(0x0f172a);
+      rimGlowMat.emissive.setHex(p.accentColor);
+      rimGlowMat.emissiveIntensity = 1.55;
+      rimGlowMat.roughness = 0.25;
+    }
+    rimGlowMat.needsUpdate = true;
     propLightA.color.setHex(p.propLightA);
     propLightB.color.setHex(p.propLightB);
-    moteMat.color.setHex(p.heroGlow);
+    moteMat.color.setHex(nextSkin === "fantasy" ? 0xfbbf24 : p.heroGlow);
     shardMat.color.setHex(p.heroGlow);
     bossRingMat.color.setHex(p.bossGlow);
     bossHaloMat.color.setHex(p.bossGlow);
     floorMat.map = floorTexCache[nextSkin] ?? null;
-    floorMat.roughness = nextSkin === "mecha" ? 0.48 : 0.84;
-    floorMat.metalness = nextSkin === "mecha" ? 0.42 : 0.08;
+    floorMat.roughness = nextSkin === "mecha" ? 0.48 : 0.88;
+    floorMat.metalness = nextSkin === "mecha" ? 0.42 : 0.06;
     floorMat.needsUpdate = true;
   }
 
-  function mountSkinPack(pack: SkinAssetPack): void {
+  function swapHeroModel(template: ModelTemplate, playFlourish = false): void {
+    heroRig?.dispose();
+    heroRig = null;
+    if (heroPivot) {
+      heroPivot.traverse((obj) => {
+        const sk = obj as THREE.SkinnedMesh;
+        if (sk.isSkinnedMesh && sk.skeleton) sk.skeleton.dispose();
+      });
+      skinRootGroup.remove(heroPivot);
+      heroPivot = null;
+    }
+    const heroClone = cloneSkinned(template.scene);
+    heroPivot = wrapAndGroundModel(heroClone, 2.15, 2.45);
+    heroPivot.position.set(HERO_BASE_X, 0, HERO_BASE_Z);
+    heroFacingTarget = Math.PI * 0.82;
+    heroPivot.rotation.y = heroFacingTarget;
+    skinRootGroup.add(heroPivot);
+    heroRig = createAnimRig(heroClone, template.roleClips);
+    if (playFlourish) {
+      heroRig.playOnce("crit", "idle", 1.25);
+    } else {
+      heroRig.playLoop("idle");
+    }
+  }
+
+  function mountSkinPack(pack: SkinAssetPack, activeHeroTemplate?: ModelTemplate): void {
     clearMountedSkin();
     applyPalette(pack.skin);
 
@@ -1472,23 +1624,41 @@ export function createArena3DEngine(
       }
       flames.instanceMatrix.needsUpdate = true;
       skinRootGroup.add(flames);
-      // 4 Banners grounded cleanly in the gaps between the rear arches
+      // 4 alternating blue/red banners grounded cleanly between the rear arches
       const bannerAngles = [-Math.PI * 0.72, -Math.PI * 0.54, -Math.PI * 0.46, -Math.PI * 0.28];
-      for (const a of bannerAngles) {
-        const b = wrapAndGroundModel(pack.props.banner.scene.clone(true), 3.1, 2.2);
+      bannerAngles.forEach((a, idx) => {
+        const src = idx % 2 === 1 && pack.props.bannerRed ? pack.props.bannerRed : pack.props.banner;
+        const b = wrapAndGroundModel(src.scene.clone(true), 3.1, 2.2);
         const x = Math.cos(a) * 9.35;
         const z = Math.sin(a) * 9.35;
         b.position.set(x, 0, z);
         b.rotation.y = Math.atan2(-x, -z);
         skinRootGroup.add(b);
+      });
+      // 2 Gold Chests flanking the rear dungeon alcove
+      if (pack.props.chest) {
+        for (const [cx, cz] of [[-5.6, -6.2], [5.6, -6.2]]) {
+          const ch = wrapAndGroundModel(pack.props.chest.scene.clone(true), 1.15, 1.6);
+          ch.position.set(cx, 0, cz);
+          ch.rotation.y = Math.atan2(-cx, 2.0 - cz);
+          skinRootGroup.add(ch);
+        }
       }
-      // 3 Rubble piles
+      // 2 Decorated Barrels on sides
+      if (pack.props.barrel) {
+        for (const [bx, bz, ry] of [[-7.5, -2.0, 0.3], [7.5, -2.0, -0.5]]) {
+          const ba = wrapAndGroundModel(pack.props.barrel.scene.clone(true), 1.35, 1.45);
+          ba.position.set(bx, 0, bz);
+          ba.rotation.y = ry;
+          skinRootGroup.add(ba);
+        }
+      }
+      // 2 Rubble piles
       for (const [rx, rz, ry] of [
-        [-6.2, -5.8, 0.4],
-        [5.8, -6.4, 1.9],
-        [-7.8, 1.2, 2.7],
+        [-6.8, -5.0, 0.4],
+        [6.8, -5.0, 1.9],
       ]) {
-        const r = wrapAndGroundModel(pack.props.rubble.scene.clone(true), 1.05, 1.8);
+        const r = wrapAndGroundModel(pack.props.rubble.scene.clone(true), 0.95, 1.7);
         r.position.set(rx, 0, rz);
         r.rotation.y = ry;
         skinRootGroup.add(r);
@@ -1528,18 +1698,29 @@ export function createArena3DEngine(
     }
 
     // 2. Sculpted Hero Rig
-    const heroClone = cloneSkinned(pack.hero.scene);
-    heroPivot = wrapAndGroundModel(heroClone, 2.15, 2.4);
-    heroPivot.position.set(HERO_BASE_X, 0, HERO_BASE_Z);
-    heroFacingTarget = Math.PI * 0.82;
-    heroPivot.rotation.y = heroFacingTarget;
-    skinRootGroup.add(heroPivot);
-    heroRig = createAnimRig(heroClone, pack.hero.roleClips);
-    heroRig.playLoop("idle");
+    swapHeroModel(activeHeroTemplate ?? pack.hero, false);
 
-    // 3. Sculpted Grounded Boss Rig
+    // 3. Sculpted Grounded Boss Rig (with armed hand slots for Skeleton Warlord!)
     const bossClone = cloneSkinned(pack.boss.scene);
-    bossPivot = wrapAndGroundModel(bossClone, pack.skin === "mecha" ? 3.25 : 3.35, 3.5);
+    if (pack.skin === "fantasy") {
+      const slotR = bossClone.getObjectByName("handslot.r");
+      const slotL = bossClone.getObjectByName("handslot.l");
+      if (slotR && pack.props.bossBlade) {
+        const blade = pack.props.bossBlade.scene.clone(true);
+        blade.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+        });
+        slotR.add(blade);
+      }
+      if (slotL && pack.props.bossShield) {
+        const shield = pack.props.bossShield.scene.clone(true);
+        shield.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+        });
+        slotL.add(shield);
+      }
+    }
+    bossPivot = wrapAndGroundModel(bossClone, pack.skin === "mecha" ? 3.25 : 3.35, 3.7);
     bossPivot.position.set(BOSS_BASE_X, bossActive ? 0 : 9.0, BOSS_BASE_Z);
     bossPivot.rotation.y = Math.atan2(HERO_BASE_X - BOSS_BASE_X, HERO_BASE_Z - BOSS_BASE_Z);
     bossPivot.visible = bossActive;
@@ -1556,16 +1737,23 @@ export function createArena3DEngine(
     bossRig = createAnimRig(bossClone, pack.boss.roleClips);
     bossRig.playLoop("idle");
 
-    // 4. Sculpted Animated Enemy Horde (SkeletonUtils.clone per enemy)
+    // 4. Sculpted Animated Enemy Horde (Skeleton Minion / Rogue / Mage variety in Fantasy!)
     enemies = [];
+    const fantasyMix = [0, 1, 2, 0, 1, 2, 0, 0, 1];
     for (let i = 0; i < activeEnemyCount; i++) {
       const isFlying = pack.skin === "mecha" && i % 2 === 1;
-      const tpl = isFlying && pack.enemies[1] ? pack.enemies[1] : pack.enemies[0];
+      let tpl: ModelTemplate;
+      if (pack.skin === "fantasy") {
+        const idx = fantasyMix[i % fantasyMix.length];
+        tpl = pack.enemies[idx] ?? pack.enemies[0];
+      } else {
+        tpl = isFlying && pack.enemies[1] ? pack.enemies[1] : pack.enemies[0];
+      }
       const eClone = cloneSkinned(tpl.scene);
       const ePivot = wrapAndGroundModel(
         eClone,
-        pack.skin === "fantasy" ? 1.5 : isFlying ? 1.3 : 1.45,
-        pack.skin === "fantasy" ? 1.65 : isFlying ? 1.65 : 1.55,
+        pack.skin === "fantasy" ? 1.52 : isFlying ? 1.3 : 1.45,
+        pack.skin === "fantasy" ? 1.7 : isFlying ? 1.65 : 1.55,
       );
       skinRootGroup.add(ePivot);
       const eRig = createAnimRig(eClone, tpl.roleClips);
@@ -1598,6 +1786,20 @@ export function createArena3DEngine(
     }
   }
 
+  function requestHeroClass(nextHero: FantasyHeroClass): void {
+    heroClass = nextHero;
+    if (skin !== "fantasy") return;
+    const mySeq = ++heroRequestSeq;
+    loadFantasyHero(nextHero)
+      .then((tpl) => {
+        if (disposed || skin !== "fantasy" || mySeq !== heroRequestSeq) return;
+        swapHeroModel(tpl, true);
+      })
+      .catch(() => {
+        /* keep current hero if load fails */
+      });
+  }
+
   function requestSkinLoad(targetSkin: ArenaSkin): void {
     skin = targetSkin;
     const mySeq = ++skinRequestSeq;
@@ -1606,10 +1808,13 @@ export function createArena3DEngine(
     opts.onModelsLoaded?.(false, null);
     applyPalette(targetSkin);
 
-    loadSkinPack(targetSkin)
-      .then((pack) => {
+    const heroPromise =
+      targetSkin === "fantasy" ? loadFantasyHero(heroClass) : Promise.resolve(undefined);
+
+    Promise.all([loadSkinPack(targetSkin), heroPromise])
+      .then(([pack, heroTpl]) => {
         if (disposed || mySeq !== skinRequestSeq) return;
-        mountSkinPack(pack);
+        mountSkinPack(pack, heroTpl);
         modelsLoaded = true;
         modelError = null;
         opts.onModelsLoaded?.(true, null);
@@ -1845,34 +2050,71 @@ export function createArena3DEngine(
     const hx = HERO_BASE_X;
     const hz = HERO_BASE_Z;
 
+    const fantasyAccent =
+      heroClass === "mage"
+        ? 0xa855f7
+        : heroClass === "barbarian"
+          ? 0xf97316
+          : heroClass === "rogue"
+            ? 0x34d399
+            : 0xfde047;
+    const fantasySecondary =
+      heroClass === "mage"
+        ? 0x38bdf8
+        : heroClass === "barbarian"
+          ? 0xef4444
+          : heroClass === "rogue"
+            ? 0xa7f3d0
+            : 0xfef08a;
+
     if (kind === "ult") {
       hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_ULT_MS / 1000;
       trauma = reducedMotion ? 0.1 : 1.0;
       fovPunch = reducedMotion ? 0 : 7.0;
-      flashLight.color.setHex(p.ultColor);
+      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.ultColor);
       flashLight.intensity = 18;
       flashLight.position.set(hx, 3.0, -1.0);
       heroRig?.playOnce("ult", "idle", 1.25);
       heroFacingTarget = Math.atan2(BOSS_BASE_X - hx, BOSS_BASE_Z - hz);
 
-      const blasted = knockbackEnemies(enemies.length, 16.5, p.ultColor);
-      spawnRing(hx, hz, p.ultColor, 12.5, 0.65);
-      spawnRing(BOSS_BASE_X, BOSS_BASE_Z, p.ringColor, 10.5, 0.72);
+      const blasted = knockbackEnemies(enemies.length, 16.5, skin === "fantasy" ? fantasyAccent : p.ultColor);
+      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.ultColor, 12.5, 0.65);
+      spawnRing(BOSS_BASE_X, BOSS_BASE_Z, skin === "fantasy" ? fantasySecondary : p.ringColor, 10.5, 0.72);
       if (skin === "mecha") {
+        missileMat.color.setHex(0xfde047);
         spawnBeam(hx, 1.55, hz - 0.4, BOSS_BASE_X, 2.2, -12.0, 0.68, 0x7ceeff, 0.68);
         spawnBeam(hx, 1.55, hz - 0.4, BOSS_BASE_X, 2.2, -12.0, 0.3, 0xffffff, 0.62);
         for (let i = 0; i < 6; i++) {
           const target = blasted[i % Math.max(1, blasted.length)];
           if (target) spawnMissile(target.px, target.py + 0.9, target.pz, i % 2 === 0 ? -1 : 1);
         }
+      } else if (heroClass === "mage") {
+        missileMat.color.setHex(0xc084fc);
+        spawnBeam(BOSS_BASE_X - 1.2, 12.0, BOSS_BASE_Z + 0.4, BOSS_BASE_X - 1.2, 0.0, BOSS_BASE_Z + 0.4, 0.85, 0xc084fc, 0.75);
+        spawnBeam(BOSS_BASE_X + 1.2, 12.0, BOSS_BASE_Z - 0.4, BOSS_BASE_X + 1.2, 0.0, BOSS_BASE_Z - 0.4, 0.85, 0x38bdf8, 0.75);
+        for (let i = 0; i < 6; i++) {
+          const target = blasted[i % Math.max(1, blasted.length)];
+          if (target) spawnMissile(target.px, target.py + 0.9, target.pz, i % 2 === 0 ? -1 : 1);
+        }
+      } else if (heroClass === "barbarian") {
+        spawnBeam(BOSS_BASE_X - 1.0, 10.5, BOSS_BASE_Z, BOSS_BASE_X - 1.0, 0.0, BOSS_BASE_Z, 0.92, 0xf97316, 0.72);
+        spawnBeam(BOSS_BASE_X + 1.0, 10.5, BOSS_BASE_Z, BOSS_BASE_X + 1.0, 0.0, BOSS_BASE_Z, 0.78, 0xef4444, 0.72);
+        spawnSlash(hx, 1.35, hz - 2.0, 0xf97316, 1.1, 4.9, Math.PI * 0.48, 0.56, 11.0);
+        spawnSlash(hx, 1.55, hz - 2.0, 0xef4444, 0.95, 4.5, -Math.PI * 0.46, 0.52, -10.5);
+      } else if (heroClass === "rogue") {
+        spawnBeam(BOSS_BASE_X, 11.0, BOSS_BASE_Z, BOSS_BASE_X, 0.0, BOSS_BASE_Z, 0.65, 0x34d399, 0.68);
+        spawnSlash(hx, 1.35, hz - 2.0, 0x34d399, 0.95, 4.4, Math.PI * 0.36, 0.5, 13.0);
+        spawnSlash(hx, 1.65, hz - 2.0, 0xa7f3d0, 0.95, 4.2, -Math.PI * 0.36, 0.5, -13.0);
+        spawnSlash(BOSS_BASE_X, 1.5, BOSS_BASE_Z, 0x6ee7b7, 0.8, 3.6, Math.PI * 0.48, 0.54, 12.0);
       } else {
-        spawnBeam(BOSS_BASE_X, 12.0, BOSS_BASE_Z, BOSS_BASE_X, 0.0, BOSS_BASE_Z, 1.05, 0xf472b6, 0.75);
-        spawnBeam(BOSS_BASE_X, 12.0, BOSS_BASE_Z, BOSS_BASE_X, 0.0, BOSS_BASE_Z, 0.44, 0xfef08a, 0.68);
-        spawnSlash(hx, 1.45, hz - 2.1, 0xffa6d8, 1.0, 4.6, Math.PI * 0.46, 0.56, 9.0);
-        spawnSlash(hx, 1.7, hz - 2.1, 0xfde047, 1.0, 4.1, -Math.PI * 0.42, 0.52, -8.0);
+        // Knight: Sky Holy Pillar + golden whirlwind slashes
+        spawnBeam(BOSS_BASE_X, 12.5, BOSS_BASE_Z, BOSS_BASE_X, 0.0, BOSS_BASE_Z, 0.85, 0xfde047, 0.78);
+        spawnBeam(BOSS_BASE_X, 12.5, BOSS_BASE_Z, BOSS_BASE_X, 0.0, BOSS_BASE_Z, 0.34, 0xffffff, 0.7);
+        spawnSlash(hx, 1.45, hz - 2.25, 0xfde047, 0.9, 4.0, Math.PI * 0.46, 0.56, 9.0);
+        spawnSlash(hx, 1.7, hz - 2.25, 0xfef08a, 0.85, 3.6, -Math.PI * 0.42, 0.52, -8.0);
       }
       bossRig?.playOnce("attack", "idle", 1.1);
-      spawnShards(BOSS_BASE_X, 2.1, BOSS_BASE_Z, 34, p.ultColor);
+      spawnShards(BOSS_BASE_X, 2.1, BOSS_BASE_Z, 34, skin === "fantasy" ? fantasyAccent : p.ultColor);
       return;
     }
 
@@ -1880,24 +2122,44 @@ export function createArena3DEngine(
       hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_CRIT_MS / 1000;
       trauma = reducedMotion ? 0.06 : 0.58;
       fovPunch = reducedMotion ? 0 : 3.8;
-      flashLight.color.setHex(p.heroGlow);
+      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.heroGlow);
       flashLight.intensity = 10.5;
       flashLight.position.set(hx, 2.2, hz - 2.0);
       heroRig?.playOnce("crit", "idle", 1.35);
 
-      const blasted = knockbackEnemies(Math.max(4, Math.floor(enemies.length * 0.65)), 12.5, p.heroGlow);
+      const blasted = knockbackEnemies(
+        Math.max(4, Math.floor(enemies.length * 0.65)),
+        12.5,
+        skin === "fantasy" ? fantasyAccent : p.heroGlow,
+      );
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
-      spawnRing(hx, hz, p.heroGlow, 7.2, 0.42);
+      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.heroGlow, 7.2, 0.42);
       if (skin === "mecha") {
+        missileMat.color.setHex(0xfde047);
         spawnBeam(hx - 0.35, 1.45, hz - 0.3, t0.px, t0.py + 0.9, t0.pz, 0.18, 0x38e8ff, 0.32);
         spawnBeam(hx + 0.35, 1.45, hz - 0.3, t0.px + 0.6, t0.py + 1.0, t0.pz, 0.18, 0x38e8ff, 0.32);
         for (let i = 0; i < Math.min(4, blasted.length); i++) {
           spawnMissile(blasted[i].px, blasted[i].py + 0.9, blasted[i].pz, i % 2 === 0 ? -1 : 1);
         }
+      } else if (heroClass === "mage") {
+        missileMat.color.setHex(0xc084fc);
+        spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px, t0.py + 0.9, t0.pz, 0.18, 0xa855f7, 0.34);
+        spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px + 0.5, t0.py + 1.1, t0.pz, 0.1, 0x38bdf8, 0.3);
+        for (let i = 0; i < Math.min(4, blasted.length); i++) {
+          spawnMissile(blasted[i].px, blasted[i].py + 0.9, blasted[i].pz, i % 2 === 0 ? -1 : 1);
+        }
+      } else if (heroClass === "barbarian") {
+        spawnSlash(hx, 1.25, hz - 2.15, 0xf97316, 0.82, 2.75, Math.PI * 0.49, 0.36, 9.5);
+        spawnSlash(hx, 1.45, hz - 2.15, 0xef4444, 0.68, 2.45, -Math.PI * 0.46, 0.34, -9.0);
+        spawnRing(t0.px, t0.pz, 0xf97316, 4.4, 0.36);
+      } else if (heroClass === "rogue") {
+        spawnSlash(hx, 1.35, hz - 2.15, 0x34d399, 0.72, 2.35, Math.PI * 0.3, 0.28, 12.0);
+        spawnSlash(hx, 1.5, hz - 2.15, 0xa7f3d0, 0.72, 2.35, -Math.PI * 0.3, 0.28, -12.0);
+        spawnShards(t0.px, t0.py + 0.9, t0.pz, 14, 0x34d399);
       } else {
-        spawnSlash(hx, 1.35, hz - 2.1, 0xfde047, 0.78, 2.65, Math.PI * 0.48, 0.34, 7.2);
-        spawnSlash(hx, 1.55, hz - 2.1, 0x34d399, 0.6, 2.35, -Math.PI * 0.38, 0.3, -6.5);
+        spawnSlash(hx, 1.35, hz - 2.3, 0xfde047, 0.68, 2.25, Math.PI * 0.48, 0.34, 7.2);
+        spawnSlash(hx, 1.55, hz - 2.3, 0xfef08a, 0.54, 2.0, -Math.PI * 0.38, 0.3, -6.5);
       }
       return;
     }
@@ -1905,19 +2167,26 @@ export function createArena3DEngine(
     // Standard hit
     trauma = reducedMotion ? 0 : 0.24;
     fovPunch = reducedMotion ? 0 : 1.4;
-    flashLight.color.setHex(p.accentColor);
+    const hitColor = skin === "fantasy" ? fantasyAccent : p.accentColor;
+    flashLight.color.setHex(hitColor);
     flashLight.intensity = 6.0;
     flashLight.position.set(hx, 2.0, hz - 1.5);
     heroRig?.playOnce("attack", "idle", 1.35);
-    const blasted = knockbackEnemies(2, 9.0, p.accentColor);
+    const blasted = knockbackEnemies(2, 9.0, hitColor);
     const tgt = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
     heroFacingTarget = Math.atan2(tgt.px - hx, tgt.pz - hz);
     if (skin === "mecha") {
       spawnBeam(hx + 0.32, 1.35, hz - 0.35, tgt.px, tgt.py + 0.9, tgt.pz, 0.12, 0x38e8ff, 0.22);
+    } else if (heroClass === "mage") {
+      spawnBeam(hx + 0.25, 1.55, hz - 0.4, tgt.px, tgt.py + 0.9, tgt.pz, 0.13, 0xa855f7, 0.24);
+    } else if (heroClass === "barbarian") {
+      spawnSlash(hx, 1.3, hz - 2.0, 0xf97316, 0.74, 2.25, Math.PI * 0.46, 0.28, 7.5);
+    } else if (heroClass === "rogue") {
+      spawnSlash(hx, 1.35, hz - 2.0, 0x34d399, 0.62, 1.95, Math.PI * 0.32, 0.22, 10.5);
     } else {
       spawnSlash(hx, 1.35, hz - 2.1, 0xfef08a, 0.68, 2.0, Math.PI * 0.44, 0.26, 6.0);
     }
-    spawnRing(tgt.px, tgt.pz, p.accentColor, 2.6, 0.28);
+    spawnRing(tgt.px, tgt.pz, hitColor, 2.6, 0.28);
   }
 
   function triggerMiss(): void {
@@ -2169,7 +2438,7 @@ export function createArena3DEngine(
         const scVal = THREE.MathUtils.lerp(s.startScale, s.endScale, 1 - Math.pow(1 - t, 3));
         s.mesh.scale.setScalar(scVal);
         s.mesh.rotation.z += s.spinSpeed * effectiveDt;
-        s.mat.opacity = Math.max(0, (1 - t) * 0.82);
+        s.mat.opacity = Math.max(0, (1 - t) * 0.58);
       }
     }
 
@@ -2232,6 +2501,10 @@ export function createArena3DEngine(
       if (disposed || nextSkin === skin) return;
       requestSkinLoad(nextSkin);
     },
+    setHeroClass: (nextHero) => {
+      if (disposed || nextHero === heroClass) return;
+      requestHeroClass(nextHero);
+    },
     setBossActive: (active) => {
       if (disposed) return;
       bossActive = active;
@@ -2263,6 +2536,7 @@ export function createArena3DEngine(
       activeEnemies: enemies.filter((e) => e.state === "alive").length,
       bossActive,
       skin,
+      heroClass,
       bloomEnabled,
       modelsLoaded,
       modelError,
@@ -2277,6 +2551,9 @@ export function createArena3DEngine(
       for (const pack of loadedPacks) disposeSkinPack(pack);
       loadedPacks.length = 0;
       packCache.clear();
+      for (const tpl of loadedHeroTemplates) disposeObjectTreeUnique(tpl.scene);
+      loadedHeroTemplates.length = 0;
+      heroTemplateCache.clear();
       if (composer) composer.dispose();
       if (composerRT) composerRT.dispose();
       envRT.dispose();

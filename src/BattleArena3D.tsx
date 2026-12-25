@@ -8,10 +8,12 @@ import type { DrillMode } from "./historyLogic";
 import type { ShortCharItem } from "./shortLogic";
 import {
   ARENA_FLAGS,
+  ARENA_HERO_KEY,
   ARENA_RULE_KEY,
   ARENA_SKIN_KEY,
   ARENA_TRACKS,
   ARENA_TRACK_KEY,
+  FANTASY_HEROES,
   bossNameForCycle,
   createArenaState,
   drawNextArenaQuestion,
@@ -26,6 +28,7 @@ import {
   type ArenaSkin,
   type ArenaState,
   type ArenaTrack,
+  type FantasyHeroClass,
 } from "./arenaLogic";
 import {
   playArenaBossSpawnSound,
@@ -82,6 +85,7 @@ export interface ArenaDebugApi {
   getState: () => ArenaState;
   getQuestion: () => ArenaQuestion;
   setSkin: (skin: ArenaSkin) => void;
+  setHeroClass: (heroClass: FantasyHeroClass) => void;
   setBossActive: (active: boolean) => void;
   triggerAttackDemo: (kind: "hit" | "crit" | "ult") => void;
   forceBossUltDemo: () => void;
@@ -131,6 +135,8 @@ export default function BattleArena3D(props: {
   const bannerSeqRef = useRef(1);
   const bannerTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const impactSeqRef = useRef(1);
+  const impactTimerRef = useRef<number | null>(null);
   const lastKeyFlashRef = useRef<number | null>(null);
 
   const [state, setState] = useState<ArenaState>(() => createArenaState(initialPrefs));
@@ -166,6 +172,11 @@ export default function BattleArena3D(props: {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [killFlash, setKillFlash] = useState<string | null>(null);
+  const [impactCallout, setImpactCallout] = useState<{
+    id: number;
+    text: string;
+    tone: "hit" | "crit" | "ult";
+  } | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [modelsReady, setModelsReady] = useState(false);
 
@@ -190,6 +201,15 @@ export default function BattleArena3D(props: {
       setKillFlash(null);
       feedbackTimerRef.current = null;
     }, 1300);
+  }, []);
+
+  const showImpactCallout = useCallback((text: string, tone: "hit" | "crit" | "ult") => {
+    if (impactTimerRef.current != null) window.clearTimeout(impactTimerRef.current);
+    setImpactCallout({ id: impactSeqRef.current++, text, tone });
+    impactTimerRef.current = window.setTimeout(() => {
+      setImpactCallout(null);
+      impactTimerRef.current = null;
+    }, tone === "ult" ? 1300 : 950);
   }, []);
 
   const pushRecent = useCallback((key: string) => {
@@ -223,6 +243,7 @@ export default function BattleArena3D(props: {
     let initialResetDone = false;
     const engine = createArena3DEngine(canvas, {
       initialSkin: stateRef.current.skin,
+      initialHeroClass: stateRef.current.heroClass,
       isMobile,
       reducedMotion,
       onModelsLoaded: (loaded) => {
@@ -245,6 +266,7 @@ export default function BattleArena3D(props: {
       engineRef.current = null;
       if (bannerTimerRef.current != null) window.clearTimeout(bannerTimerRef.current);
       if (feedbackTimerRef.current != null) window.clearTimeout(feedbackTimerRef.current);
+      if (impactTimerRef.current != null) window.clearTimeout(impactTimerRef.current);
       if (lastKeyFlashRef.current != null) window.clearTimeout(lastKeyFlashRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -253,6 +275,10 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     engineRef.current?.setSkin(state.skin);
   }, [state.skin]);
+
+  useEffect(() => {
+    engineRef.current?.setHeroClass(state.heroClass);
+  }, [state.heroClass]);
 
   useEffect(() => {
     engineRef.current?.setBossActive(state.bossActive);
@@ -336,10 +362,15 @@ export default function BattleArena3D(props: {
           engineRef.current?.triggerAttack("ult", res.state.combo);
           if (soundOn) playArenaUltimateSound(cur.skin);
           flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體`);
+          showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
           showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
           drawNext({ isBossUlt: false });
         } else {
           engineRef.current?.triggerAttack(res.isCrit ? "crit" : "hit", res.state.combo);
+          showImpactCallout(
+            res.isCrit ? `⚡ 暴擊斬 +${res.killsGained}` : `+${res.killsGained} 斬`,
+            res.isCrit ? "crit" : "hit",
+          );
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
             flashKillText(`${res.isCrit ? "⚡ 爆擊！" : ""}擊破 ${res.killsGained} 體`);
@@ -383,7 +414,7 @@ export default function BattleArena3D(props: {
         }
       }
     },
-    [drawNext, flashKillText, props, showBanner, soundOn],
+    [drawNext, flashKillText, props, showBanner, showImpactCallout, soundOn],
   );
 
   const handleSkip = useCallback(() => {
@@ -400,6 +431,7 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     const next = createArenaState({
       skin: cur.skin,
+      heroClass: cur.heroClass,
       track: cur.track,
       ruleMode: cur.ruleMode,
     });
@@ -416,7 +448,16 @@ export default function BattleArena3D(props: {
       skin: nextSkin,
       bossName: bossNameForCycle(nextSkin, s.flags),
     }));
-    showBanner(nextSkin === "mecha" ? "🦾 已切換：紅金動力機甲" : "⚔️ 已切換：聖光符文騎士", "ok", 1100);
+    showBanner(nextSkin === "mecha" ? "🦾 已切換：科幻機甲戰場" : "⚔️ 已切換：奇幻地城戰場", "ok", 1100);
+  }, [showBanner]);
+
+  const handleSwitchHeroClass = useCallback((nextClass: FantasyHeroClass) => {
+    saveArenaPref(safeSetItem, ARENA_HERO_KEY, nextClass);
+    setState((s) => ({ ...s, heroClass: nextClass }));
+    const meta = FANTASY_HEROES.find((h) => h.id === nextClass);
+    if (meta) {
+      showBanner(`${meta.icon} 切換職業：${meta.label.replace(meta.icon, "").trim()}（${meta.title}）`, "ok", 1300);
+    }
   }, [showBanner]);
 
   const handleSwitchTrack = useCallback(
@@ -538,6 +579,7 @@ export default function BattleArena3D(props: {
       getState: () => stateRef.current,
       getQuestion: () => questionRef.current,
       setSkin: (s) => handleSwitchSkin(s),
+      setHeroClass: (c) => handleSwitchHeroClass(c),
       setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
       triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10),
       forceBossUltDemo: () => {
@@ -548,19 +590,21 @@ export default function BattleArena3D(props: {
       forceCritDemo: () => {
         engineRef.current?.triggerAttack("crit", 5);
         flashKillText("⚡ 爆擊！擊破 24 體");
+        showImpactCallout("⚡ 暴擊斬 +24", "crit");
         showBanner("⚡ 2 秒內爆擊橫掃！", "crit", 1800);
       },
       triggerUltimateDemo: () => {
         setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 60, flags: Math.max(1, prev.flags) }));
         engineRef.current?.triggerAttack("ult", 10);
         flashKillText("💥 必殺爆發！擊破 60 體");
+        showImpactCallout("💥 奧義討伐 +60", "ult");
         showBanner(`💥 必殺技・討伐 ${stateRef.current.bossName}！`, "ult", 2600);
       },
     };
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [drawNext, flashKillText, handleSwitchSkin, showBanner]);
+  }, [drawNext, flashKillText, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
 
   const timeLimit = question.timeLimitMs;
   const remainingMs = Math.max(0, timeLimit - elapsedMs);
@@ -604,6 +648,16 @@ export default function BattleArena3D(props: {
           </div>
         ) : null}
 
+        {impactCallout ? (
+          <div
+            key={impactCallout.id}
+            className={`arena3d-impact-pop is-${impactCallout.tone}`}
+            aria-hidden="true"
+          >
+            {impactCallout.text}
+          </div>
+        ) : null}
+
         {/* HUD Layer */}
         <div className="arena3d-hud">
           {/* Top-Left: Hearts / Level / Defeated Counter */}
@@ -636,7 +690,7 @@ export default function BattleArena3D(props: {
             ) : null}
           </div>
 
-          {/* Top-Right: Ult Gauge + Skin/Mode/Audio/Classic Controls */}
+          {/* Top-Right: Ult Gauge + Skin/Mode/Audio/Classic Controls + Fantasy Class Bar */}
           <div className="arena3d-hud-right">
             <div
               className={"arena3d-ult-card" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
@@ -656,8 +710,8 @@ export default function BattleArena3D(props: {
                 className="arena3d-chip-btn"
                 data-testid="arena3d-skin-toggle"
                 onClick={() => handleSwitchSkin(state.skin === "mecha" ? "fantasy" : "mecha")}
-                aria-label="切換角色造型"
-                title="切換紅金機甲 / 聖光騎士"
+                aria-label="切換世界主題"
+                title="切換奇幻地城 / 科幻機甲"
               >
                 {state.skin === "mecha" ? "🦾 機甲" : "⚔️ 奇幻"}
               </button>
@@ -709,6 +763,27 @@ export default function BattleArena3D(props: {
                 </button>
               ) : null}
             </div>
+            {state.skin === "fantasy" ? (
+              <div className="arena3d-class-bar" role="group" aria-label="切換奇幻職業">
+                {FANTASY_HEROES.map((h) => {
+                  const active = state.heroClass === h.id;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      className={"arena3d-class-pill" + (active ? " is-on" : "")}
+                      data-testid={`arena3d-hero-${h.id}`}
+                      aria-pressed={active}
+                      title={`${h.label}：${h.title} / 必殺「${h.ultLabel}」`}
+                      onClick={() => handleSwitchHeroClass(h.id)}
+                    >
+                      <span aria-hidden="true">{h.icon}</span>
+                      <span>{h.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           {/* Center-Top Floating Callout Banner */}
