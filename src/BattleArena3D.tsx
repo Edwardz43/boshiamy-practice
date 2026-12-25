@@ -167,6 +167,7 @@ export default function BattleArena3D(props: {
   const [banner, setBanner] = useState<BannerState | null>(null);
   const [killFlash, setKillFlash] = useState<string | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [modelsReady, setModelsReady] = useState(false);
 
   const reducedMotion = useMemo(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -219,10 +220,19 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    let initialResetDone = false;
     const engine = createArena3DEngine(canvas, {
       initialSkin: stateRef.current.skin,
       isMobile,
       reducedMotion,
+      onModelsLoaded: (loaded) => {
+        setModelsReady(loaded);
+        if (loaded && !initialResetDone) {
+          initialResetDone = true;
+          questionStartRef.current = Date.now();
+          setElapsedMs(0);
+        }
+      },
     });
     engineRef.current = engine;
     const raf = window.requestAnimationFrame(() => {
@@ -587,6 +597,12 @@ export default function BattleArena3D(props: {
 
         {/* Subtle cinematic vignette */}
         <div className="arena3d-vignette" aria-hidden="true" />
+
+        {!modelsReady ? (
+          <div className="arena3d-loading-pill" data-testid="arena3d-loading" role="status">
+            載入 3D 模型中…
+          </div>
+        ) : null}
 
         {/* HUD Layer */}
         <div className="arena3d-hud">

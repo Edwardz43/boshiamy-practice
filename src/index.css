@@ -7673,6 +7673,24 @@ html.mobile-practice #root {
     linear-gradient(to bottom, rgba(4, 8, 20, 0.28) 0%, transparent 18%, transparent 78%, rgba(7, 13, 30, 0.86) 100%);
 }
 
+.arena3d-loading-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(10, 16, 34, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  z-index: 4;
+}
+
 /* ── Translucent HUD Overlay ── */
 .arena3d-hud {
   position: absolute;
