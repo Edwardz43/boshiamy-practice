@@ -1,7 +1,7 @@
 import { useEffect, useRef, type JSX } from "react";
 import { THEME_LIST, useThemeControl, type ColorMode, type GlyphFont, type GlyphSize } from "./theme";
 
-export type NavMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
+export type NavMode = "arena" | "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
 
 export function BrandMark(props: { size?: number }): JSX.Element {
   const size = props.size ?? 34;
@@ -54,6 +54,13 @@ export function ModeIcon(props: { mode: NavMode }): JSX.Element {
     "aria-hidden": true as const,
   };
   switch (props.mode) {
+    case "arena":
+      return (
+        <svg {...common}>
+          <path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z" />
+          <path d="M12 22V12M20 6.5L12 12 4 6.5" />
+        </svg>
+      );
     case "roots":
       return (
         <svg {...common}>

@@ -3,6 +3,7 @@ import type { GrokTheme } from "./theme";
 import { ModeIcon, type NavMode } from "./ThemePicker";
 
 export const MOBILE_MODES: { value: NavMode; label: string; shortLabel: string; group: "practice" | "fun" | "tools" }[] = [
+  { value: "arena", label: "3D 無雙", shortLabel: "3D無雙", group: "fun" },
   { value: "roots", label: "字根練習", shortLabel: "字根", group: "practice" },
   { value: "short", label: "簡碼練習", shortLabel: "簡碼", group: "practice" },
   { value: "chars", label: "常用字", shortLabel: "常用字", group: "practice" },

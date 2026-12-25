@@ -7573,3 +7573,959 @@ html.mobile-practice #root {
   }
 }
 
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 蝦米無雙 3D (Game-First Three.js Split-Screen Battle Arena)
+ * Uses dynamic viewport units (dvh), safe-area insets, clamp() fluid type,
+ * coarse-pointer touch targets (>=44px), and prefers-reduced-motion guards.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.arena3d-loading {
+  display: grid;
+  place-items: center;
+  min-block-size: 100dvh;
+  background: #070d1f;
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.arena3d-top-launch-btn {
+  background: linear-gradient(135deg, #0f172a, #1d4ed8);
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.55);
+  font-weight: 700;
+}
+.arena3d-top-launch-btn:hover {
+  filter: brightness(1.1);
+}
+
+.arena3d-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-block-size: 100dvh;
+  width: 100%;
+  background: #060b19;
+  color: #f1f5f9;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena3d-mobile-strip {
+  flex: 0 0 auto;
+  background: rgba(7, 12, 27, 0.96);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 4px 6px;
+}
+.arena3d-mobile-strip .mobile-mode-strip {
+  margin: 0;
+  padding: 2px 2px;
+}
+.arena3d-mobile-strip .mobile-mode-chip {
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+.arena3d-mobile-strip .mobile-mode-chip.is-on {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  color: #ffffff;
+  border-color: rgba(125, 211, 252, 0.7);
+}
+.arena3d-root.is-fantasy .arena3d-mobile-strip .mobile-mode-chip.is-on {
+  background: linear-gradient(135deg, #10b981, #7c3aed);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+/* ── Top Half: 3D Battle Viewport ── */
+.arena3d-stage {
+  position: relative;
+  flex: 1 1 54%;
+  min-block-size: 230px;
+  width: 100%;
+  background: #060b19;
+  overflow: hidden;
+}
+.arena3d-root.is-mobile .arena3d-stage {
+  flex: 1 1 42%;
+  min-block-size: 175px;
+}
+
+.arena3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.arena3d-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(4, 7, 18, 0.56) 100%),
+    linear-gradient(to bottom, rgba(4, 8, 20, 0.28) 0%, transparent 18%, transparent 78%, rgba(7, 13, 30, 0.86) 100%);
+}
+
+/* ── Translucent HUD Overlay ── */
+.arena3d-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.arena3d-root.is-mobile .arena3d-hud {
+  padding: 8px 10px;
+}
+
+.arena3d-hud-left {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 46%;
+}
+.arena3d-root.is-mobile .arena3d-hud-left {
+  top: 8px;
+  left: 8px;
+  gap: 5px;
+}
+
+.arena3d-hud-card {
+  background: rgba(9, 16, 36, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 12px;
+  padding: 8px 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.arena3d-root.is-fantasy .arena3d-hud-card {
+  border-color: rgba(251, 191, 36, 0.42);
+}
+.arena3d-root.is-mobile .arena3d-hud-card {
+  padding: 5px 8px;
+  border-radius: 10px;
+}
+
+.arena3d-hearts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.arena3d-heart {
+  font-size: 16px;
+  line-height: 1;
+}
+.arena3d-heart.is-full {
+  color: #fb7185;
+  text-shadow: 0 0 8px rgba(251, 113, 133, 0.75);
+}
+.arena3d-heart.is-empty {
+  color: rgba(148, 163, 184, 0.35);
+}
+.arena3d-zen-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+.arena3d-lv-pill {
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.arena3d-kills {
+  margin-top: 3px;
+  font-size: clamp(0.76rem, 0.72rem + 0.25vw, 0.92rem);
+  color: #cbd5e1;
+}
+.arena3d-kills strong {
+  color: #fef08a;
+  font-size: 1.12em;
+}
+
+.arena3d-kill-feed {
+  align-self: flex-start;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.9);
+  color: #0b1120;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.45);
+  animation: arenaPopIn 0.2s ease-out;
+}
+
+.arena3d-hud-right {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.arena3d-root.is-mobile .arena3d-hud-right {
+  top: 8px;
+  right: 8px;
+  gap: 5px;
+}
+
+.arena3d-ult-card {
+  min-width: 158px;
+  background: rgba(9, 16, 36, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 12px;
+  padding: 7px 11px;
+}
+.arena3d-root.is-mobile .arena3d-ult-card {
+  min-width: 118px;
+  padding: 5px 8px;
+  border-radius: 10px;
+}
+.arena3d-ult-card.is-max {
+  border-color: #fde047;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.55);
+  animation: arenaPulseGlow 0.9s ease-in-out infinite alternate;
+}
+.arena3d-ult-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+.arena3d-ult-head strong {
+  color: #ffffff;
+}
+.arena3d-ult-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.arena3d-ult-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #facc15, #f97316);
+  transition: width 0.2s ease-out;
+}
+.arena3d-root.is-fantasy .arena3d-ult-fill {
+  background: linear-gradient(90deg, #34d399, #facc15, #f472b6);
+}
+
+.arena3d-hud-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  pointer-events: auto;
+}
+.arena3d-chip-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f1f5f9;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.arena3d-chip-btn:hover {
+  background: rgba(30, 41, 59, 0.94);
+  border-color: rgba(125, 211, 252, 0.75);
+}
+.arena3d-chip-btn.is-icon {
+  padding: 5px 8px;
+  min-inline-size: 32px;
+}
+.arena3d-chip-btn.is-on {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+.arena3d-chip-btn.is-zen {
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+}
+.arena3d-chip-btn.is-classic {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
+.arena3d-banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.96rem);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  max-width: 88vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: arenaBannerIn 0.22s ease-out;
+  z-index: 4;
+}
+.arena3d-root.is-mobile .arena3d-banner {
+  top: auto;
+  bottom: 34px;
+  padding: 5px 12px;
+}
+.arena3d-banner.is-crit {
+  background: linear-gradient(90deg, #f59e0b, #facc15);
+  color: #0b1120;
+}
+.arena3d-banner.is-ult {
+  background: linear-gradient(90deg, #0ea5e9, #a855f7, #ec4899);
+  color: #ffffff;
+}
+.arena3d-banner.is-boss {
+  background: linear-gradient(90deg, #be123c, #ea580c);
+  color: #fff7ed;
+}
+.arena3d-banner.is-level {
+  background: linear-gradient(90deg, #10b981, #34d399);
+  color: #022c22;
+}
+.arena3d-banner.is-ok {
+  background: rgba(15, 23, 42, 0.88);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+.arena3d-banner.is-bad {
+  background: rgba(127, 29, 29, 0.92);
+  color: #fecaca;
+  border: 1px solid rgba(251, 113, 133, 0.6);
+}
+
+.arena3d-flags-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.arena3d-root.is-mobile .arena3d-flags-bar {
+  bottom: 6px;
+  left: 8px;
+  gap: 4px;
+}
+.arena3d-flag {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.62);
+  color: rgba(148, 163, 184, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.arena3d-flag.is-earned {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(234, 88, 12, 0.9));
+  color: #fff7ed;
+  border-color: #fde047;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
+}
+.arena3d-flag-count {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.arena3d-boss-plate {
+  position: absolute;
+  bottom: 10px;
+  right: 14px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(159, 18, 57, 0.88);
+  border: 1px solid rgba(253, 164, 175, 0.72);
+  color: #fff1f2;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+}
+
+/* ── Pause / Game Over Overlay ── */
+.arena3d-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 9, 24, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 10;
+  padding: 16px;
+}
+.arena3d-overlay-card {
+  width: min(440px, 100%);
+  background: linear-gradient(180deg, #0f172a, #0b1120);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 18px;
+  padding: 20px;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+.arena3d-overlay-card.is-over {
+  border-color: rgba(251, 191, 36, 0.55);
+}
+.arena3d-overlay-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  text-wrap: balance;
+}
+.arena3d-overlay-card p {
+  margin: 0 0 14px;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+.arena3d-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.arena3d-summary-grid div {
+  background: rgba(30, 41, 59, 0.68);
+  border-radius: 10px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.arena3d-summary-grid span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.arena3d-summary-grid strong {
+  font-size: 15px;
+  color: #fef08a;
+}
+.arena3d-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.arena3d-primary-btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff7ed;
+}
+.arena3d-ghost-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+}
+
+/* ── Bottom Half: Tactical Command Deck ── */
+.arena3d-deck {
+  flex: 0 0 46%;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px 14px;
+  background:
+    radial-gradient(ellipse at top, rgba(30, 64, 175, 0.22), transparent 65%),
+    linear-gradient(180deg, #091126 0%, #050a18 100%);
+  border-top: 1px solid rgba(56, 189, 248, 0.3);
+  overflow-y: auto;
+}
+.arena3d-root.is-fantasy .arena3d-deck {
+  background:
+    radial-gradient(ellipse at top, rgba(124, 58, 237, 0.24), transparent 65%),
+    linear-gradient(180deg, #16102b 0%, #0b0717 100%);
+  border-top-color: rgba(251, 191, 36, 0.34);
+}
+.arena3d-root.is-mobile .arena3d-deck {
+  flex: 0 0 auto;
+  padding: 8px 8px 10px;
+  gap: 6px;
+  overflow: visible;
+}
+
+.arena3d-track-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+.arena3d-track-pill {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.65);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.arena3d-track-pill.is-on {
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #ffffff;
+  border-color: rgba(125, 211, 252, 0.8);
+  box-shadow: 0 0 14px rgba(14, 165, 233, 0.38);
+}
+.arena3d-root.is-fantasy .arena3d-track-pill.is-on {
+  background: linear-gradient(135deg, #059669, #7c3aed);
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
+}
+.arena3d-combo-pill {
+  margin-left: auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.arena3d-combo-pill.is-hot {
+  background: linear-gradient(90deg, #e11d48, #f59e0b);
+  color: #ffffff;
+  border-color: #fde047;
+}
+.arena3d-combo-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+/* Desktop 2-column horizontal deck */
+.arena3d-desktop-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 16px;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  align-items: stretch;
+  min-block-size: 0;
+}
+
+.arena3d-prompt-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.arena3d-prompt-panel.is-boss-ult {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.5), rgba(15, 23, 42, 0.92));
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.28);
+}
+
+.arena3d-prompt-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.arena3d-sub-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.arena3d-sub-badge.is-ult {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde047;
+  border-color: #facc15;
+}
+.arena3d-timer-text {
+  font-size: 14px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.arena3d-timer-text.is-crit {
+  color: #fde047;
+}
+
+.arena3d-prompt-body {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.arena3d-glyph {
+  flex: 0 0 auto;
+  width: clamp(82px, 10vw, 118px);
+  height: clamp(82px, 10vw, 118px);
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  font-size: clamp(2.8rem, 1.8rem + 3vw, 4.4rem);
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(30, 41, 59, 0.85);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.arena3d-prompt-panel.is-boss-ult .arena3d-glyph {
+  border-color: #facc15;
+  color: #fef08a;
+  background: rgba(69, 10, 10, 0.72);
+}
+
+.arena3d-code-area {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.arena3d-code-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.arena3d-keyslot {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid rgba(148, 163, 184, 0.32);
+  color: rgba(148, 163, 184, 0.5);
+}
+.arena3d-keyslot.is-filled {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: #facc15;
+  color: #fde047;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.32);
+}
+.arena3d-hint-line {
+  font-size: 13px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.arena3d-timer-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: visible;
+}
+.arena3d-timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #38bdf8;
+  transition: width 0.06s linear;
+}
+.arena3d-timer-fill.is-crit {
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.65);
+}
+.arena3d-timer-fill.is-danger {
+  background: linear-gradient(90deg, #ef4444, #fb7185);
+}
+.arena3d-timer-fill.is-zen {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+.arena3d-crit-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  border-radius: 2px;
+  background: #fde047;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.9);
+}
+.arena3d-feedback {
+  font-size: 12px;
+  font-weight: 700;
+  color: #93c5fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arena3d-feedback.is-crit,
+.arena3d-feedback.is-ult {
+  color: #fde047;
+}
+.arena3d-feedback.is-bad,
+.arena3d-feedback.is-timeout {
+  color: #fda4af;
+}
+
+/* Desktop right tactical keypad panel */
+.arena3d-control-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.arena3d-mini-kb {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.arena3d-mini-row {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.arena3d-mini-key {
+  appearance: none;
+  flex: 0 1 42px;
+  min-width: 28px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+}
+.arena3d-mini-key:hover {
+  background: rgba(51, 65, 85, 0.95);
+}
+.arena3d-mini-key.is-typed {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #facc15;
+  color: #fde047;
+}
+.arena3d-mini-key.is-hit {
+  background: #38bdf8;
+  border-color: #e0f2fe;
+  color: #082f49;
+  transform: scale(0.94);
+}
+
+.arena3d-action-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 1.35fr;
+  gap: 8px;
+}
+.arena3d-ctrl-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(30, 41, 59, 0.88);
+  color: #e2e8f0;
+}
+.arena3d-ctrl-btn:hover {
+  background: rgba(51, 65, 85, 0.96);
+}
+.arena3d-ctrl-btn.is-fire {
+  border-color: rgba(251, 191, 36, 0.7);
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff7ed;
+  font-weight: 800;
+}
+.arena3d-shortcut-note {
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.arena3d-shortcut-note code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
+/* Mobile compact deck + dark themed OnScreenKeyboard */
+.arena3d-mobile-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.arena3d-mobile-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+.arena3d-mobile-prompt.is-boss-ult {
+  border-color: #facc15;
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.56), rgba(15, 23, 42, 0.92));
+}
+.arena3d-mobile-glyph {
+  flex: 0 0 auto;
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 36px;
+  font-weight: 700;
+  background: rgba(30, 41, 59, 0.92);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+.arena3d-mobile-info {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.arena3d-mobile-toprow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.arena3d-code-slots.is-mobile {
+  gap: 5px;
+}
+.arena3d-code-slots.is-mobile .arena3d-keyslot {
+  min-width: 32px;
+  height: 30px;
+  font-size: 16px;
+  border-width: 1.5px;
+}
+.arena3d-timer-track.is-mobile {
+  height: 7px;
+}
+.arena3d-hint-line.is-mobile {
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.arena3d-mobile-kb-wrap .os-kb {
+  gap: 5px;
+}
+.arena3d-mobile-kb-wrap .os-key {
+  background: rgba(30, 41, 59, 0.92);
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+.arena3d-mobile-kb-wrap .os-key-roots {
+  color: #93c5fd;
+}
+.arena3d-mobile-kb-wrap .os-key.is-pressed {
+  background: #0ea5e9;
+  color: #082f49;
+}
+.arena3d-mobile-kb-wrap .os-action {
+  background: rgba(30, 41, 59, 0.92);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.34);
+}
+.arena3d-mobile-kb-wrap .os-action.is-primary {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff7ed;
+  border-color: #fde047;
+}
+
+/* Coarse-pointer touch target sizing (>=44px) per form-factor adaptation */
+@media (pointer: coarse) {
+  .arena3d-chip-btn,
+  .arena3d-track-pill,
+  .arena3d-ctrl-btn {
+    min-block-size: 40px;
+  }
+  .arena3d-chip-btn.is-icon {
+    min-inline-size: 40px;
+  }
+}
+
+@media (max-width: 820px) {
+  .arena3d-desktop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@keyframes arenaPopIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes arenaBannerIn {
+  from { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes arenaPulseGlow {
+  from { box-shadow: 0 0 10px rgba(250, 204, 21, 0.4); }
+  to { box-shadow: 0 0 24px rgba(250, 204, 21, 0.85); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena3d-kill-feed,
+  .arena3d-banner,
+  .arena3d-ult-card.is-max {
+    animation: none;
+  }
+}

@@ -1,0 +1,1005 @@
+// Game-First 50/50 split-screen Three.js 3D Battle Arena component (蝦米無雙 3D).
+// Desktop: keyboard-driven (a-z, Space/Enter, Backspace, /, Esc).
+// Mobile: strictly zero <input>/<textarea>, paired directly with OnScreenKeyboard.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import type { GrokTheme } from "./theme";
+import type { DrillMode } from "./historyLogic";
+import type { ShortCharItem } from "./shortLogic";
+import {
+  ARENA_FLAGS,
+  ARENA_RULE_KEY,
+  ARENA_SKIN_KEY,
+  ARENA_TRACKS,
+  ARENA_TRACK_KEY,
+  bossNameForCycle,
+  createArenaState,
+  drawNextArenaQuestion,
+  loadArenaPrefs,
+  resolveArenaAnswer,
+  resolveArenaSkip,
+  resolveArenaTimeout,
+  saveArenaPref,
+  type ArenaQuestion,
+  type ArenaRootSource,
+  type ArenaRuleMode,
+  type ArenaSkin,
+  type ArenaState,
+  type ArenaTrack,
+} from "./arenaLogic";
+import {
+  playArenaBossSpawnSound,
+  playArenaHitSound,
+  playArenaMissSound,
+  playArenaUltimateSound,
+} from "./arenaAudio";
+import { playKeySound, unlockAudio } from "./sound";
+import { createArena3DEngine, type ArenaDiagnostics, type ArenaEngineHandle } from "./arena3dEngine";
+import { OnScreenKeyboard } from "./OnScreenKeyboard";
+
+const MINI_KB_ROWS: string[][] = [
+  ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+  ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+  ["z", "x", "c", "v", "b", "n", "m"],
+];
+
+function safeGetItem(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(k: string, v: string): void {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function trackToDrillMode(track: ArenaTrack): DrillMode {
+  if (track === "roots") return "roots";
+  if (track === "short") return "short";
+  return "chars";
+}
+
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+type BannerState = {
+  id: number;
+  text: string;
+  tone: "crit" | "ult" | "boss" | "level" | "ok" | "bad";
+};
+
+export interface ArenaDebugApi {
+  getDiagnostics: () => ArenaDiagnostics | null;
+  getState: () => ArenaState;
+  getQuestion: () => ArenaQuestion;
+  setSkin: (skin: ArenaSkin) => void;
+  setBossActive: (active: boolean) => void;
+  triggerAttackDemo: (kind: "hit" | "crit" | "ult") => void;
+  forceBossUltDemo: () => void;
+  forceCritDemo: () => void;
+  triggerUltimateDemo: () => void;
+}
+
+declare global {
+  interface Window {
+    __ARENA3D_DEBUG__?: ArenaDebugApi;
+  }
+}
+
+export default function BattleArena3D(props: {
+  theme: GrokTheme;
+  isMobile: boolean;
+  roots: readonly ArenaRootSource[];
+  chars: readonly ShortCharItem[];
+  reps: Record<string, string>;
+  missChars: Record<string, number>;
+  wordbook: string[];
+  soundOn: boolean;
+  sheetOpen?: boolean;
+  onToggleSound: () => void;
+  onOpenSettings?: () => void;
+  onExitToClassic: (mode?: "roots" | "chars" | "short") => void;
+  onAttempt?: (info: {
+    mode: DrillMode;
+    ch?: string;
+    rootKey?: string;
+    correct: boolean;
+    ms: number;
+  }) => void;
+  onMiss?: (info: { ch?: string; rootKey?: string }) => void;
+  mobileModeStrip?: ReactNode;
+  mobileRpgCapsule?: ReactNode;
+  mobileSheets?: ReactNode;
+}): JSX.Element {
+  const { theme, isMobile, roots, chars, reps, missChars, wordbook, soundOn } = props;
+
+  const initialPrefs = useMemo(() => loadArenaPrefs(safeGetItem), []);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<ArenaEngineHandle | null>(null);
+  const questionIdRef = useRef(1);
+  const recentKeysRef = useRef<string[]>([]);
+  const questionStartRef = useRef<number>(Date.now());
+  const bannerSeqRef = useRef(1);
+  const bannerTimerRef = useRef<number | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const lastKeyFlashRef = useRef<number | null>(null);
+
+  const [state, setState] = useState<ArenaState>(() => createArenaState(initialPrefs));
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const poolData = useMemo(
+    () => ({ roots, chars, reps, missChars, wordbook, track: state.track }),
+    [roots, chars, reps, missChars, wordbook, state.track],
+  );
+  const poolDataRef = useRef(poolData);
+  poolDataRef.current = poolData;
+
+  const [question, setQuestion] = useState<ArenaQuestion>(() => {
+    const draw = drawNextArenaQuestion({
+      id: questionIdRef.current++,
+      data: { roots, chars, reps, missChars, wordbook, track: initialPrefs.track },
+      isMobile,
+      isBossUlt: false,
+      recentKeys: [],
+    });
+    recentKeysRef.current = [draw.key];
+    return draw.question;
+  });
+  const questionRef = useRef(question);
+  questionRef.current = question;
+
+  const [typed, setTyped] = useState("");
+  const typedRef = useRef(typed);
+  typedRef.current = typed;
+
+  const [showHint, setShowHint] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [banner, setBanner] = useState<BannerState | null>(null);
+  const [killFlash, setKillFlash] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+
+  const reducedMotion = useMemo(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }, []);
+
+  const showBanner = useCallback((text: string, tone: BannerState["tone"], durationMs = 1500) => {
+    if (bannerTimerRef.current != null) window.clearTimeout(bannerTimerRef.current);
+    setBanner({ id: bannerSeqRef.current++, text, tone });
+    bannerTimerRef.current = window.setTimeout(() => {
+      setBanner(null);
+      bannerTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
+  const flashKillText = useCallback((text: string) => {
+    if (feedbackTimerRef.current != null) window.clearTimeout(feedbackTimerRef.current);
+    setKillFlash(text);
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setKillFlash(null);
+      feedbackTimerRef.current = null;
+    }, 1300);
+  }, []);
+
+  const pushRecent = useCallback((key: string) => {
+    recentKeysRef.current = [key, ...recentKeysRef.current.filter((k) => k !== key)].slice(0, 10);
+  }, []);
+
+  const drawNext = useCallback(
+    (opts?: { track?: ArenaTrack; isBossUlt?: boolean }) => {
+      const nextTrack = opts?.track ?? stateRef.current.track;
+      const draw = drawNextArenaQuestion({
+        id: questionIdRef.current++,
+        data: { ...poolDataRef.current, track: nextTrack },
+        isMobile,
+        isBossUlt: Boolean(opts?.isBossUlt),
+        recentKeys: recentKeysRef.current,
+      });
+      pushRecent(draw.key);
+      questionStartRef.current = Date.now();
+      setQuestion(draw.question);
+      setTyped("");
+      setShowHint(false);
+      setElapsedMs(0);
+    },
+    [isMobile, pushRecent],
+  );
+
+  // Mount Three.js 3D engine once; clean dispose on unmount
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const engine = createArena3DEngine(canvas, {
+      initialSkin: stateRef.current.skin,
+      isMobile,
+      reducedMotion,
+    });
+    engineRef.current = engine;
+    const raf = window.requestAnimationFrame(() => {
+      questionStartRef.current = Date.now();
+      setElapsedMs(0);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      engine.dispose();
+      engineRef.current = null;
+      if (bannerTimerRef.current != null) window.clearTimeout(bannerTimerRef.current);
+      if (feedbackTimerRef.current != null) window.clearTimeout(feedbackTimerRef.current);
+      if (lastKeyFlashRef.current != null) window.clearTimeout(lastKeyFlashRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setSkin(state.skin);
+  }, [state.skin]);
+
+  useEffect(() => {
+    engineRef.current?.setBossActive(state.bossActive);
+  }, [state.bossActive]);
+
+  useEffect(() => {
+    engineRef.current?.setPaused(state.phase !== "playing" || Boolean(props.sheetOpen));
+  }, [state.phase, props.sheetOpen]);
+
+  useEffect(() => {
+    engineRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion]);
+
+  const handleTimeout = useCallback(() => {
+    const cur = stateRef.current;
+    const q = questionRef.current;
+    if (cur.phase !== "playing" || cur.ruleMode !== "arcade") return;
+    const res = resolveArenaTimeout(cur, q);
+    setState(res.state);
+    engineRef.current?.triggerMiss();
+    if (soundOn) playArenaMissSound();
+    props.onAttempt?.({
+      mode: trackToDrillMode(cur.track),
+      ch: q.sourceChar,
+      rootKey: q.sourceRootKey,
+      correct: false,
+      ms: q.timeLimitMs,
+    });
+    props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
+    if (q.isBossUlt) {
+      showBanner("必殺題逾時 · 免扣心！能量保留一半", "bad", 1600);
+    } else if (res.state.phase === "gameover") {
+      showBanner("防線失守！按 Enter 再戰", "bad", 2000);
+      return;
+    } else {
+      showBanner(`時間到（正解 ${q.displayCode}）`, "bad", 1200);
+    }
+    drawNext({ isBossUlt: false });
+  }, [drawNext, props, showBanner, soundOn]);
+
+  // Smooth countdown timer (paused on gameover/paused/sheetOpen)
+  useEffect(() => {
+    if (state.phase !== "playing" || props.sheetOpen) return;
+    questionStartRef.current = Date.now() - elapsedMs;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const dt = Math.max(0, Date.now() - questionStartRef.current);
+      if (stateRef.current.ruleMode === "arcade" && dt >= questionRef.current.timeLimitMs) {
+        setElapsedMs(questionRef.current.timeLimitMs);
+        handleTimeout();
+      } else {
+        setElapsedMs(dt);
+      }
+    }, 50);
+    return () => window.clearInterval(id);
+    // Intentionally re-arm when phase, question, ruleMode, or sheet changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.ruleMode, question.id, props.sheetOpen, handleTimeout]);
+
+  const submitAnswer = useCallback(
+    (rawOverride?: string) => {
+      const cur = stateRef.current;
+      const q = questionRef.current;
+      if (cur.phase !== "playing") return;
+      const raw = (rawOverride ?? typedRef.current).trim();
+      if (!raw) return;
+
+      const ms = Math.max(10, Date.now() - questionStartRef.current);
+      const res = resolveArenaAnswer(cur, q, raw, ms);
+      setState(res.state);
+
+      if (res.ok) {
+        props.onAttempt?.({
+          mode: trackToDrillMode(cur.track),
+          ch: q.sourceChar,
+          rootKey: q.sourceRootKey,
+          correct: true,
+          ms,
+        });
+        if (res.isUlt) {
+          engineRef.current?.triggerAttack("ult", res.state.combo);
+          if (soundOn) playArenaUltimateSound(cur.skin);
+          flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體`);
+          showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
+          drawNext({ isBossUlt: false });
+        } else {
+          engineRef.current?.triggerAttack(res.isCrit ? "crit" : "hit", res.state.combo);
+          if (res.bossSpawned) {
+            if (soundOn) playArenaBossSpawnSound();
+            flashKillText(`${res.isCrit ? "⚡ 爆擊！" : ""}擊破 ${res.killsGained} 體`);
+            showBanner(`👑 ${cur.bossName} 現身！下一題免扣心必殺戰`, "boss", 2100);
+            drawNext({ isBossUlt: true });
+          } else {
+            if (soundOn) playArenaHitSound(cur.skin, res.isCrit);
+            flashKillText(
+              res.isCrit
+                ? `⚡ 爆擊！擊破 ${res.killsGained} 體`
+                : `擊破 ${res.killsGained} 體`,
+            );
+            if (res.levelUp) {
+              showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
+            } else if (res.isCrit) {
+              showBanner(res.usedShort ? "⚡ 簡碼瞬殺！雙倍集氣！" : "⚡ 2 秒內爆擊橫掃！", "crit", 1100);
+            }
+            drawNext({ isBossUlt: false });
+          }
+        }
+      } else {
+        engineRef.current?.triggerMiss();
+        if (soundOn) playArenaMissSound();
+        props.onAttempt?.({
+          mode: trackToDrillMode(cur.track),
+          ch: q.sourceChar,
+          rootKey: q.sourceRootKey,
+          correct: false,
+          ms,
+        });
+        props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
+        if (q.isBossUlt) {
+          showBanner(`必殺題未中（正解 ${q.displayCode}）· 免扣心！`, "bad", 1600);
+          drawNext({ isBossUlt: false });
+        } else if (res.state.phase === "gameover") {
+          showBanner("防線失守！按 Enter 再戰", "bad", 2000);
+        } else {
+          showBanner(`未命中 · 正解 ${q.displayCode}`, "bad", 1200);
+          setTyped("");
+          if (cur.ruleMode === "arcade") drawNext({ isBossUlt: false });
+        }
+      }
+    },
+    [drawNext, flashKillText, props, showBanner, soundOn],
+  );
+
+  const handleSkip = useCallback(() => {
+    const cur = stateRef.current;
+    const q = questionRef.current;
+    if (cur.phase !== "playing") return;
+    const res = resolveArenaSkip(cur, q);
+    setState(res.state);
+    showBanner(res.event.label, "bad", 1300);
+    drawNext({ isBossUlt: false });
+  }, [drawNext, showBanner]);
+
+  const handleRestart = useCallback(() => {
+    const cur = stateRef.current;
+    const next = createArenaState({
+      skin: cur.skin,
+      track: cur.track,
+      ruleMode: cur.ruleMode,
+    });
+    setState(next);
+    engineRef.current?.setBossActive(false);
+    drawNext({ track: cur.track, isBossUlt: false });
+    showBanner("🔥 戰場重啟！全速開轟！", "ok", 1100);
+  }, [drawNext, showBanner]);
+
+  const handleSwitchSkin = useCallback((nextSkin: ArenaSkin) => {
+    saveArenaPref(safeSetItem, ARENA_SKIN_KEY, nextSkin);
+    setState((s) => ({
+      ...s,
+      skin: nextSkin,
+      bossName: bossNameForCycle(nextSkin, s.flags),
+    }));
+    showBanner(nextSkin === "mecha" ? "🦾 已切換：紅金動力機甲" : "⚔️ 已切換：聖光符文騎士", "ok", 1100);
+  }, [showBanner]);
+
+  const handleSwitchTrack = useCallback(
+    (nextTrack: ArenaTrack) => {
+      saveArenaPref(safeSetItem, ARENA_TRACK_KEY, nextTrack);
+      setState((s) => ({ ...s, track: nextTrack }));
+      drawNext({ track: nextTrack, isBossUlt: false });
+    },
+    [drawNext],
+  );
+
+  const handleToggleRule = useCallback(() => {
+    setState((s) => {
+      const nextRule: ArenaRuleMode = s.ruleMode === "arcade" ? "zen" : "arcade";
+      saveArenaPref(safeSetItem, ARENA_RULE_KEY, nextRule);
+      showBanner(
+        nextRule === "zen" ? "🛡️ 護心模式：不限時不扣心（保留 2s 爆擊）" : "⚡ 街機模式：3 心限時挑戰",
+        "ok",
+        1300,
+      );
+      return {
+        ...s,
+        ruleMode: nextRule,
+        hearts: nextRule === "zen" ? s.maxHearts : s.hearts,
+        phase: s.phase === "gameover" && nextRule === "zen" ? "playing" : s.phase,
+      };
+    });
+  }, [showBanner]);
+
+  const handleTogglePause = useCallback(() => {
+    setState((s) => {
+      if (s.phase === "gameover") return s;
+      return { ...s, phase: s.phase === "paused" ? "playing" : "paused" };
+    });
+  }, []);
+
+  const pressLetter = useCallback(
+    (letter: string) => {
+      const l = letter.toLowerCase();
+      if (soundOn) {
+        unlockAudio();
+        playKeySound();
+      }
+      if (lastKeyFlashRef.current != null) window.clearTimeout(lastKeyFlashRef.current);
+      setActiveKey(l);
+      lastKeyFlashRef.current = window.setTimeout(() => setActiveKey(null), 160);
+
+      if (stateRef.current.phase !== "playing") return;
+      if (stateRef.current.track === "roots" && !questionRef.current.isBossUlt) {
+        setTyped(l);
+        submitAnswer(l);
+        return;
+      }
+      setTyped((prev) => (prev + l).slice(0, 6));
+    },
+    [soundOn, submitAnswer],
+  );
+
+  const pressDelete = useCallback(() => {
+    if (stateRef.current.phase !== "playing") return;
+    setTyped((prev) => prev.slice(0, -1));
+  }, []);
+
+  // Desktop physical keyboard handler
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (props.sheetOpen || isEditableTarget(ev.target)) return;
+
+      const cur = stateRef.current;
+      if (cur.phase === "gameover") {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          handleRestart();
+        }
+        return;
+      }
+      if (cur.phase === "paused") {
+        if (ev.key === "Escape" || ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          handleTogglePause();
+        }
+        return;
+      }
+
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        handleSkip();
+        return;
+      }
+      if (ev.key === "/") {
+        ev.preventDefault();
+        setShowHint(true);
+        return;
+      }
+      if (ev.key === "Backspace") {
+        ev.preventDefault();
+        pressDelete();
+        return;
+      }
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        submitAnswer();
+        return;
+      }
+      if (/^[a-zA-Z]$/.test(ev.key)) {
+        ev.preventDefault();
+        pressLetter(ev.key);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handleRestart, handleSkip, handleTogglePause, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+
+  // Register safe QA debug hooks for Playwright visual inspection
+  useEffect(() => {
+    window.__ARENA3D_DEBUG__ = {
+      getDiagnostics: () => engineRef.current?.getDiagnostics() ?? null,
+      getState: () => stateRef.current,
+      getQuestion: () => questionRef.current,
+      setSkin: (s) => handleSwitchSkin(s),
+      setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
+      triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10),
+      forceBossUltDemo: () => {
+        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true }));
+        drawNext({ isBossUlt: true });
+        showBanner(`👑 ${stateRef.current.bossName} 降臨！免扣心必殺題`, "boss", 2400);
+      },
+      forceCritDemo: () => {
+        engineRef.current?.triggerAttack("crit", 5);
+        flashKillText("⚡ 爆擊！擊破 24 體");
+        showBanner("⚡ 2 秒內爆擊橫掃！", "crit", 1800);
+      },
+      triggerUltimateDemo: () => {
+        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 60, flags: Math.max(1, prev.flags) }));
+        engineRef.current?.triggerAttack("ult", 10);
+        flashKillText("💥 必殺爆發！擊破 60 體");
+        showBanner(`💥 必殺技・討伐 ${stateRef.current.bossName}！`, "ult", 2600);
+      },
+    };
+    return () => {
+      delete window.__ARENA3D_DEBUG__;
+    };
+  }, [drawNext, flashKillText, handleSwitchSkin, showBanner]);
+
+  const timeLimit = question.timeLimitMs;
+  const remainingMs = Math.max(0, timeLimit - elapsedMs);
+  const remainingPct =
+    state.ruleMode === "arcade"
+      ? Math.max(0, Math.min(100, (remainingMs / Math.max(1, timeLimit)) * 100))
+      : 100;
+  // Position of the 2-second crit marker on the remaining bar (from the right edge toward zero,
+  // or measured cleanly as "left elapsed": elapsed 0→timeLimit, crit zone is first 2s!).
+  const critPct = Math.min(100, (question.critWindowMs / Math.max(1, timeLimit)) * 100);
+  const inCritWindow = elapsedMs <= question.critWindowMs;
+  const elapsedPct = Math.max(0, Math.min(100, (elapsedMs / Math.max(1, timeLimit)) * 100));
+  const ultPct = Math.max(0, Math.min(100, (state.ultCharge / Math.max(1, state.ultTarget)) * 100));
+  const accuracyPct = state.answered > 0 ? Math.round((state.correct / state.answered) * 100) : 100;
+  const flagNames = ARENA_FLAGS[state.skin];
+  const collectedSlotCount = state.flags % state.maxFlags === 0 && state.flags > 0 ? state.maxFlags : state.flags % state.maxFlags;
+  const codeSlotCount = Math.max(1, typed.length, Math.min(4, question.displayCode.length || 1));
+
+  return (
+    <div
+      className={"arena3d-root" + (isMobile ? " is-mobile" : "") + (state.skin === "fantasy" ? " is-fantasy" : " is-mecha")}
+      data-testid="arena3d-root"
+      data-skin={state.skin}
+      data-boss={state.bossActive ? "true" : "false"}
+    >
+      {/* Mobile mode switcher bar so users can jump between 3D Arena & classic drills effortlessly */}
+      {isMobile && props.mobileModeStrip ? (
+        <div className="arena3d-mobile-strip">{props.mobileModeStrip}</div>
+      ) : null}
+
+      {/* Top Half: Live 3D Battle Viewport */}
+      <section className="arena3d-stage" aria-label="3D 戰鬥舞台">
+        <canvas ref={canvasRef} className="arena3d-canvas" data-testid="arena3d-canvas" />
+
+        {/* Subtle cinematic vignette */}
+        <div className="arena3d-vignette" aria-hidden="true" />
+
+        {/* HUD Layer */}
+        <div className="arena3d-hud">
+          {/* Top-Left: Hearts / Level / Defeated Counter */}
+          <div className="arena3d-hud-left">
+            <div className="arena3d-hud-card">
+              <div className="arena3d-hearts" aria-label={state.ruleMode === "zen" ? "護心模式不扣心" : `生命 ${state.hearts} / ${state.maxHearts}`}>
+                {state.ruleMode === "zen" ? (
+                  <span className="arena3d-zen-badge">🛡️ 護心</span>
+                ) : (
+                  Array.from({ length: state.maxHearts }, (_, i) => (
+                    <span
+                      key={i}
+                      className={"arena3d-heart" + (i < state.hearts ? " is-full" : " is-empty")}
+                      aria-hidden="true"
+                    >
+                      ♥
+                    </span>
+                  ))
+                )}
+                <span className="arena3d-lv-pill">Lv.{state.level}</span>
+              </div>
+              <div className="arena3d-kills" data-testid="arena3d-kills">
+                擊破 <strong>{state.totalKills}</strong> 體
+              </div>
+            </div>
+            {killFlash ? (
+              <div className="arena3d-kill-feed" data-testid="arena3d-kill-feed" role="status">
+                {killFlash}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Top-Right: Ult Gauge + Skin/Mode/Audio/Classic Controls */}
+          <div className="arena3d-hud-right">
+            <div
+              className={"arena3d-ult-card" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
+              data-testid="arena3d-ult-gauge"
+            >
+              <div className="arena3d-ult-head">
+                <span>必殺</span>
+                <strong>{state.ultCharge >= state.ultTarget || state.bossActive ? "MAX!" : `${state.ultCharge}/${state.ultTarget}`}</strong>
+              </div>
+              <div className="arena3d-ult-track">
+                <div className="arena3d-ult-fill" style={{ width: `${ultPct}%` }} />
+              </div>
+            </div>
+            <div className="arena3d-hud-btns">
+              <button
+                type="button"
+                className="arena3d-chip-btn"
+                data-testid="arena3d-skin-toggle"
+                onClick={() => handleSwitchSkin(state.skin === "mecha" ? "fantasy" : "mecha")}
+                aria-label="切換角色造型"
+                title="切換紅金機甲 / 聖光騎士"
+              >
+                {state.skin === "mecha" ? "🦾 機甲" : "⚔️ 奇幻"}
+              </button>
+              <button
+                type="button"
+                className={"arena3d-chip-btn" + (state.ruleMode === "zen" ? " is-zen" : "")}
+                data-testid="arena3d-rule-toggle"
+                onClick={handleToggleRule}
+                title="切換街機限時 / 護心不扣血"
+              >
+                {state.ruleMode === "arcade" ? "街機" : "護心"}
+              </button>
+              <button
+                type="button"
+                className={"arena3d-chip-btn is-icon" + (soundOn ? " is-on" : "")}
+                data-testid="arena3d-sound-toggle"
+                aria-pressed={soundOn}
+                aria-label={soundOn ? "關閉音效" : "開啟音效"}
+                onClick={props.onToggleSound}
+              >
+                {soundOn ? "🔊" : "🔇"}
+              </button>
+              <button
+                type="button"
+                className="arena3d-chip-btn is-icon"
+                data-testid="arena3d-pause-btn"
+                aria-label={state.phase === "paused" ? "繼續" : "暫停"}
+                onClick={handleTogglePause}
+              >
+                {state.phase === "paused" ? "▶" : "⏸"}
+              </button>
+              {!isMobile ? (
+                <button
+                  type="button"
+                  className="arena3d-chip-btn is-classic"
+                  data-testid="arena3d-exit-classic"
+                  onClick={() => props.onExitToClassic("chars")}
+                >
+                  經典模式
+                </button>
+              ) : props.onOpenSettings ? (
+                <button
+                  type="button"
+                  className="arena3d-chip-btn is-icon"
+                  aria-label="開啟設定"
+                  onClick={props.onOpenSettings}
+                >
+                  ⚙
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Center-Top Floating Callout Banner */}
+          {banner ? (
+            <div
+              key={banner.id}
+              className={`arena3d-banner is-${banner.tone}`}
+              data-testid="arena3d-banner"
+              role="status"
+            >
+              {banner.text}
+            </div>
+          ) : null}
+
+          {/* Bottom-Left Flag Badges */}
+          <div className="arena3d-flags-bar" aria-label="已奪旗幟">
+            {flagNames.map((fn, idx) => {
+              const earned = idx < collectedSlotCount;
+              return (
+                <span key={fn} className={"arena3d-flag" + (earned ? " is-earned" : "")}>
+                  {fn}
+                </span>
+              );
+            })}
+            <span className="arena3d-flag-count">
+              {state.flags}/{state.maxFlags}
+            </span>
+          </div>
+
+          {/* Boss Nameplate when active */}
+          {state.bossActive ? (
+            <div className="arena3d-boss-plate" data-testid="arena3d-boss-plate">
+              👑 {state.bossName}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Pause / Game Over Overlay */}
+        {state.phase === "paused" ? (
+          <div className="arena3d-overlay" data-testid="arena3d-pause-overlay">
+            <div className="arena3d-overlay-card">
+              <h2>戰場暫停</h2>
+              <p>已擊破 {state.totalKills} 體 · 最高 {state.maxCombo} 連斬</p>
+              <div className="arena3d-overlay-actions">
+                <button type="button" className="arena3d-primary-btn" onClick={handleTogglePause}>
+                  繼續戰鬥
+                </button>
+                <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
+                  重新開戰
+                </button>
+                <button type="button" className="arena3d-ghost-btn" onClick={() => props.onExitToClassic("chars")}>
+                  回經典模式
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {state.phase === "gameover" ? (
+          <div className="arena3d-overlay" data-testid="arena3d-gameover-overlay">
+            <div className="arena3d-overlay-card is-over">
+              <h2>防線失守・戰績結算</h2>
+              <div className="arena3d-summary-grid">
+                <div><span>總擊破</span><strong>{state.totalKills} 體</strong></div>
+                <div><span>最高連斬</span><strong>{state.maxCombo}</strong></div>
+                <div><span>爆擊次數</span><strong>{state.critCount}</strong></div>
+                <div><span>必殺討伐</span><strong>{state.ultCount}</strong></div>
+                <div><span>正確率</span><strong>{accuracyPct}%</strong></div>
+                <div><span>等級</span><strong>Lv.{state.level}</strong></div>
+              </div>
+              <div className="arena3d-overlay-actions">
+                <button type="button" className="arena3d-primary-btn" data-testid="arena3d-restart-btn" onClick={handleRestart}>
+                  再戰一局（Enter）
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
+                  onClick={() => {
+                    saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
+                    setState((s) => ({ ...createArenaState({ skin: s.skin, track: s.track, ruleMode: "zen" }) }));
+                    drawNext({ isBossUlt: false });
+                  }}
+                >
+                  切護心模式續戰
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Bottom Half: Dark Tactical Command Deck */}
+      <section className="arena3d-deck" aria-label="答題操作區">
+        {/* Track Selector Row */}
+        <div className="arena3d-track-row" role="tablist" aria-label="練習軌道">
+          {ARENA_TRACKS.map((t) => {
+            const on = state.track === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-testid={"arena3d-track-" + t.id}
+                className={"arena3d-track-pill" + (on ? " is-on" : "")}
+                onClick={() => handleSwitchTrack(t.id)}
+                title={t.desc}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+          {!isMobile && props.mobileRpgCapsule ? null : null}
+          {state.combo > 0 ? (
+            <span className={"arena3d-combo-pill" + (state.combo >= 7 ? " is-hot" : "")} data-testid="arena3d-combo">
+              🔥 {state.combo} 連斬
+            </span>
+          ) : (
+            <span className="arena3d-combo-hint">
+              {state.bossActive ? "免扣心必殺中" : `再 ${Math.max(1, state.ultTarget - state.ultCharge)} 氣召魔王`}
+            </span>
+          )}
+        </div>
+
+        {/* Desktop horizontal 2-column command deck */}
+        {!isMobile ? (
+          <div className="arena3d-desktop-grid">
+            <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "")}>
+              <div className="arena3d-prompt-meta">
+                <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
+                  {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+                </span>
+                <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
+                  {state.ruleMode === "arcade"
+                    ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
+                    : inCritWindow
+                      ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
+                      : "護心計時"}
+                </span>
+              </div>
+
+              <div className="arena3d-prompt-body">
+                <div className="arena3d-glyph" data-testid="arena3d-prompt">
+                  {question.prompt}
+                </div>
+                <div className="arena3d-code-area">
+                  <div className="arena3d-code-slots" aria-label={`已輸入 ${typed.toUpperCase() || "空白"}`}>
+                    {Array.from({ length: codeSlotCount }, (_, idx) => {
+                      const ch = typed[idx];
+                      return (
+                        <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
+                          {ch ? ch.toUpperCase() : "·"}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="arena3d-hint-line" data-testid="arena3d-hint">
+                    {showHint
+                      ? `提示：${question.hintText}（答案 ${question.displayCode}）`
+                      : inCritWindow
+                        ? "⚡ 2 秒內送出＝爆擊橫掃！"
+                        : question.isBossUlt
+                          ? "答錯不扣心，大膽出手！"
+                          : "按 / 顯示提示 · Space / Enter 發射"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Progress bar showing 2s Fast-Crit Marker */}
+              <div className="arena3d-timer-track" aria-hidden="true">
+                {state.ruleMode === "arcade" ? (
+                  <div
+                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
+                    style={{ width: `${Math.max(0, 100 - elapsedPct)}%` }}
+                  />
+                ) : (
+                  <div
+                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : " is-zen")}
+                    style={{ width: `${inCritWindow ? Math.max(0, 100 - (elapsedMs / question.critWindowMs) * 100) : 100}%` }}
+                  />
+                )}
+                <span
+                  className="arena3d-crit-marker"
+                  style={{ left: `${state.ruleMode === "arcade" ? 100 - critPct : 0}%` }}
+                  title="2 秒內爆擊門檻"
+                />
+              </div>
+              {state.lastFeedback ? (
+                <div className={`arena3d-feedback is-${state.lastVerdict ?? "ok"}`} data-testid="arena3d-feedback">
+                  {state.lastFeedback}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="arena3d-control-panel">
+              <div className="arena3d-mini-kb" aria-hidden="true">
+                {MINI_KB_ROWS.map((row, ri) => (
+                  <div key={ri} className="arena3d-mini-row">
+                    {row.map((k) => {
+                      const isLit = activeKey === k;
+                      const isTyped = typed.includes(k);
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          tabIndex={-1}
+                          className={"arena3d-mini-key" + (isLit ? " is-hit" : isTyped ? " is-typed" : "")}
+                          onClick={() => pressLetter(k)}
+                        >
+                          {k.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+              <div className="arena3d-action-row">
+                <button type="button" className="arena3d-ctrl-btn" onClick={() => setShowHint(true)}>
+                  提示 /
+                </button>
+                <button type="button" className="arena3d-ctrl-btn" onClick={handleSkip}>
+                  跳過 Esc
+                </button>
+                <button type="button" className="arena3d-ctrl-btn" onClick={pressDelete}>
+                  刪除 ⌫
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-ctrl-btn is-fire"
+                  data-testid="arena3d-submit-btn"
+                  onClick={() => submitAnswer()}
+                >
+                  {state.bossActive ? "必殺發射" : "開火 Space"}
+                </button>
+              </div>
+              <div className="arena3d-shortcut-note">
+                直接鍵盤盲打 A–Z · <code>⌥1–⌥9</code> 切回各練習 · <code>⌥0</code> 回到 3D 無雙
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Mobile layout: compact problem strip + OnScreenKeyboard (ZERO <input>!) */
+          <div className="arena3d-mobile-deck">
+            <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "")}>
+              <div className="arena3d-mobile-glyph" data-testid="arena3d-prompt">
+                {question.prompt}
+              </div>
+              <div className="arena3d-mobile-info">
+                <div className="arena3d-mobile-toprow">
+                  <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
+                    {question.isBossUlt ? "必殺·免扣心" : question.subLabel}
+                  </span>
+                  <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
+                    {state.ruleMode === "arcade"
+                      ? `${(remainingMs / 1000).toFixed(1)}s`
+                      : inCritWindow
+                        ? "⚡爆擊窗"
+                        : "護心"}
+                  </span>
+                </div>
+                <div className="arena3d-code-slots is-mobile">
+                  {Array.from({ length: codeSlotCount }, (_, idx) => {
+                    const ch = typed[idx];
+                    return (
+                      <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
+                        {ch ? ch.toUpperCase() : "·"}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="arena3d-timer-track is-mobile" aria-hidden="true">
+                  <div
+                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
+                    style={{ width: `${state.ruleMode === "arcade" ? Math.max(0, 100 - elapsedPct) : 100}%` }}
+                  />
+                  {state.ruleMode === "arcade" ? (
+                    <span className="arena3d-crit-marker" style={{ left: `${100 - critPct}%` }} />
+                  ) : null}
+                </div>
+                {showHint ? (
+                  <div className="arena3d-hint-line is-mobile">
+                    {question.hintText}（{question.displayCode}）
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="arena3d-mobile-kb-wrap">
+              <OnScreenKeyboard
+                theme={theme}
+                reps={reps}
+                showRoots={state.track === "roots" || showHint}
+                submitLabel={state.bossActive ? "必殺!" : "開火"}
+                skipLabel="跳過"
+                submitDisabled={typed.length === 0 && state.track !== "roots"}
+                hintDisabled={showHint}
+                onLetter={pressLetter}
+                onDelete={pressDelete}
+                onHint={() => setShowHint(true)}
+                onSkip={handleSkip}
+                onSubmit={() => submitAnswer()}
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
+      {isMobile ? props.mobileSheets : null}
+    </div>
+  );
+}

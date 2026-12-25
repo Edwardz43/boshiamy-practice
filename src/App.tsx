@@ -144,6 +144,8 @@ const HistoryMode = lazy(() => import("./HistoryMode"));
 const FunHub = lazy(() => import("./FunHub"));
 // 冒險者遠征（輕量奇幻放置 RPG 面板）is its own chunk, loaded on first open.
 const RpgModal = lazy(() => import("./RpgModal"));
+// 蝦米無雙 3D（Game-First Three.js 戰鬥實驗舞台）is its own chunk so main stays fast.
+const BattleArena3D = lazy(() => import("./BattleArena3D"));
 
 const STORAGE_KEY = "boshiamy-practice-stats-v1";
 const AUTO_NEXT_KEY = "boshiamy-auto-next-v2";
@@ -240,7 +242,7 @@ type RootItem = {
   memo: string;
 };
 
-type Mode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
+type Mode = "arena" | "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "fun" | "lookup" | "history";
 type RootDir = "forward" | "reverse";
 type Diff = 100 | 300 | 600 | 1000;
 const DIFFS: { v: Diff; key: string; code: string }[] = [
@@ -795,7 +797,7 @@ export default function App(): JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
 
-  const [mode, setMode] = useState<Mode>("roots");
+  const [mode, setMode] = useState<Mode>("arena");
   const [rootDir, setRootDir] = useState<RootDir>("forward");
   const [rootCat, setRootCat] = useState<RootFilterCat>("all");
   const [diff, setDiff] = useState<Diff>(100);
@@ -1103,7 +1105,7 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     if (isMobile || themeOpen || shortcutsOpen) return;
-    if (mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
+    if (mode === "arena" || mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
     if (mode === "timed" && phase !== "run") return;
     const t = window.setTimeout(() => focusInput(), 40);
     return () => window.clearTimeout(t);
@@ -1780,7 +1782,7 @@ export default function App(): JSX.Element {
           return;
         }
         if (c === "KeyZ" && !isMobile) {
-          if (mode !== "lookup" && mode !== "history") {
+          if (mode !== "arena" && mode !== "lookup" && mode !== "history") {
             ev.preventDefault();
             setZenMode((z) => !z);
           }
@@ -1792,7 +1794,8 @@ export default function App(): JSX.Element {
           return;
         }
         let hit = true;
-        if (c === "Digit1") switchMode("roots");
+        if (c === "Digit0") switchMode("arena");
+        else if (c === "Digit1") switchMode("roots");
         else if (c === "Digit2") switchMode("chars");
         else if (c === "Digit3") switchMode("timed");
         else if (c === "Digit4") switchMode("article");
@@ -1801,7 +1804,7 @@ export default function App(): JSX.Element {
         else if (c === "Digit7") switchMode("short");
         else if (c === "Digit8") switchMode("phrases");
         else if (c === "Digit9") switchMode("fun");
-        else if ((mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") && c !== "KeyK") hit = false;
+        else if ((mode === "arena" || mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") && c !== "KeyK") hit = false;
         else if (c === "KeyQ") {
           if (mode === "roots") setRootDir("forward");
           else if (mode === "short") {
@@ -1834,14 +1837,14 @@ export default function App(): JSX.Element {
         return;
       }
       if (ev.metaKey || ev.ctrlKey) return;
-      if (!isMobile && ev.key === "?" && mode !== "lookup" && !(ev.target instanceof HTMLTextAreaElement)) {
+      if (!isMobile && ev.key === "?" && mode !== "lookup" && mode !== "arena" && !(ev.target instanceof HTMLTextAreaElement)) {
         ev.preventDefault();
         setShortcutsOpen((o) => !o);
         return;
       }
       if (!isMobile && shortcutsOpen) return;
-      // 文章練習、詞彙連打與趣味館 handle their own keys; 查碼 is plain text entry (LookupMode).
-      if (mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
+      // 文章練習、詞彙連打、趣味館與 3D 無雙 handle their own keys; 查碼 is plain text entry (LookupMode).
+      if (mode === "arena" || mode === "article" || mode === "phrases" || mode === "fun" || mode === "lookup" || mode === "history") return;
       const k = ev.key;
       if (isMobile) {
         const typing =
@@ -2929,6 +2932,52 @@ export default function App(): JSX.Element {
       />
     );
 
+    if (mode === "arena") {
+      return (
+        <Suspense fallback={<div className="arena3d-loading">載入 3D 戰場中…</div>}>
+          <BattleArena3D
+            theme={theme}
+            isMobile
+            roots={ROOTS}
+            chars={CHARS}
+            reps={KEY_REPS}
+            missChars={missChars}
+            wordbook={wordbook}
+            soundOn={soundOn}
+            sheetOpen={showSettings || showKb || showShortTable || showRpg}
+            onToggleSound={toggleSound}
+            onOpenSettings={() => setShowSettings(true)}
+            onExitToClassic={(m) => switchMode(m ?? "chars")}
+            onAttempt={({ mode: dm, ch, correct, ms }) => {
+              let graduated = false;
+              if (correct && ch && CHAR_SET.has(ch)) graduated = decayMissChar(ch);
+              setHistory((h) => recordAttempt(h, dm, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+              if (correct) {
+                setOk((v) => v + 1);
+                setTried((v) => v + 1);
+                triggerRpgHit(dm, { weakGraduated: graduated });
+              } else {
+                setTried((v) => v + 1);
+              }
+            }}
+            onMiss={({ ch }) => {
+              if (ch && CHAR_SET.has(ch)) markMissChar(ch);
+            }}
+            mobileModeStrip={mobileModeStrip}
+            mobileRpgCapsule={mobileRpgCapsuleEl}
+            mobileSheets={
+              <>
+                {settingsSheet}
+                {chartSheet}
+                {shortTableSheet}
+                {rpgModalEl}
+              </>
+            }
+          />
+        </Suspense>
+      );
+    }
+
     if (mode === "history") {
       return (
         <Suspense fallback={<div className="mobile-shell" style={{ background: theme.bg.base }} />}>
@@ -3242,6 +3291,41 @@ export default function App(): JSX.Element {
     );
   }
 
+  if (!isMobile && mode === "arena") {
+    return (
+      <Suspense fallback={<div className="arena3d-loading">載入 3D 戰場中…</div>}>
+        <BattleArena3D
+          theme={theme}
+          isMobile={false}
+          roots={ROOTS}
+          chars={CHARS}
+          reps={KEY_REPS}
+          missChars={missChars}
+          wordbook={wordbook}
+          soundOn={soundOn}
+          sheetOpen={showRpg || themeOpen || shortcutsOpen}
+          onToggleSound={toggleSound}
+          onExitToClassic={(m) => switchMode(m ?? "chars")}
+          onAttempt={({ mode: dm, ch, correct, ms }) => {
+            let graduated = false;
+            if (correct && ch && CHAR_SET.has(ch)) graduated = decayMissChar(ch);
+            setHistory((h) => recordAttempt(h, dm, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
+            if (correct) {
+              setOk((v) => v + 1);
+              setTried((v) => v + 1);
+              triggerRpgHit(dm, { weakGraduated: graduated });
+            } else {
+              setTried((v) => v + 1);
+            }
+          }}
+          onMiss={({ ch }) => {
+            if (ch && CHAR_SET.has(ch)) markMissChar(ch);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   const isZenEligible = mode !== "lookup" && mode !== "history";
   const zenActive = !isMobile && zenMode && isZenEligible;
   const showDesktopTodayBar = mode !== "lookup" && mode !== "history" && mode !== "article";
@@ -3313,6 +3397,16 @@ export default function App(): JSX.Element {
                 <span className="stat-pill-val">{ok} / {tried}</span>
               </div>
             </div>
+            <button
+              type="button"
+              className="ui-pill arena3d-top-launch-btn"
+              data-testid="launch-arena3d"
+              title="回到 3D 無雙戰場（⌥0）"
+              onClick={() => switchMode("arena")}
+            >
+              <span aria-hidden="true">🎮</span>
+              <span>3D 無雙</span>
+            </button>
             <button
               type="button"
               className={"ui-pill sound-toggle-btn" + (soundOn ? " is-on" : "")}
