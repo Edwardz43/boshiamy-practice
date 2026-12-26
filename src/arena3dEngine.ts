@@ -58,6 +58,7 @@ export interface ArenaEngineHandle {
   setBossActive: (active: boolean) => void;
   setPaused: (paused: boolean) => void;
   setReducedMotion: (reduced: boolean) => void;
+  setDifficultyScale: (scale: number) => void;
   triggerAttack: (
     kind: ArenaAttackKind,
     combo?: number,
@@ -897,6 +898,7 @@ function createCanvas2DFallback(
       paused = p;
     },
     setReducedMotion: () => undefined,
+    setDifficultyScale: () => undefined,
     triggerAttack: (kind, _combo, opts) => {
       const charge = opts?.chargeRatio ?? 0.5;
       if (kind === "ult") {
@@ -976,6 +978,7 @@ export function createArena3DEngine(
   let skin: ArenaSkin = opts.initialSkin;
   let heroClass: FantasyHeroClass = opts.initialHeroClass ?? "knight";
   let isMobile = opts.isMobile;
+  let difficultyScale = 1.0;
   let reducedMotion = Boolean(opts.reducedMotion);
   let paused = false;
   let bossActive = false;
@@ -2477,7 +2480,7 @@ export function createArena3DEngine(
       }
       e.rig.update(effectiveDt);
       if (e.state === "alive") {
-        e.angle += e.orbitSpeed * effectiveDt;
+        e.angle += e.orbitSpeed * difficultyScale * effectiveDt;
         if (e.angle < -Math.PI * 0.9) {
           e.angle = -Math.PI * 0.9;
           e.orbitSpeed = Math.abs(e.orbitSpeed);
@@ -2485,7 +2488,7 @@ export function createArena3DEngine(
           e.angle = -Math.PI * 0.1;
           e.orbitSpeed = -Math.abs(e.orbitSpeed);
         }
-        e.radius = Math.max(3.3 + (i % 3) * 0.95, e.radius - effectiveDt * 0.14);
+        e.radius = Math.max(3.3 + (i % 3) * 0.95, e.radius - effectiveDt * 0.14 * difficultyScale);
         e.px = Math.cos(e.angle) * e.radius;
         e.pz = Math.sin(e.angle) * e.radius + 0.1;
         e.py = e.kind === "flying" ? e.baseY + Math.sin(simTime * e.bobSpeed + e.bobPhase) * 0.2 : 0;
@@ -2691,6 +2694,11 @@ export function createArena3DEngine(
     },
     setReducedMotion: (rm) => {
       reducedMotion = rm;
+    },
+    setDifficultyScale: (scale) => {
+      if (Number.isFinite(scale)) {
+        difficultyScale = Math.max(0.7, Math.min(1.8, scale));
+      }
     },
     triggerAttack: (kind, _combo, opts) => {
       if (disposed) return;

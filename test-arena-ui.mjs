@@ -189,6 +189,10 @@ await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerSkillDemo("arcane"));
 await p.waitForTimeout(160);
 await p.screenshot({ path: path.join(SHOT_DIR, "10-phrase-arcane.png") });
 
+// Clear any boss spawned by short/phrase charge before measuring baseline Mecha draw calls
+await p.evaluate(() => window.__ARENA3D_DEBUG__.setBossActive(false));
+await p.waitForTimeout(250);
+
 // Verify switching to Mecha still works cleanly
 await p.click('[data-testid="arena3d-skin-toggle"]');
 const mechaDiag = await waitForModels(p, "mecha", "desktop-mecha");
@@ -204,6 +208,56 @@ await p.keyboard.press("Alt+Digit0");
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 15000 });
 const diagRemount = await waitForModels(p, "mecha", "desktop-remount");
 console.log("after remount diagnostics:", JSON.stringify(diagRemount));
+
+// 12. Desktop DDA toggle cycle (auto -> t1 -> t3 -> t5 修羅) + persistence across reload
+await p.click('[data-testid="arena3d-skin-toggle"]');
+await waitForModels(p, "fantasy", "desktop-dda-fantasy", "knight");
+await p.waitForSelector('[data-testid="arena3d-diff-toggle"]', { timeout: 10000 });
+await p.waitForSelector('[data-testid="arena3d-dda-badge"]', { timeout: 10000 });
+for (let i = 0; i < 6; i++) {
+  const modeNow = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().dda.mode);
+  if (modeNow === "t5") break;
+  await p.click('[data-testid="arena3d-diff-toggle"]');
+  await p.waitForTimeout(80);
+}
+await p.waitForTimeout(220);
+await p.click('[data-testid="arena3d-track-chars"]');
+await p.waitForTimeout(250);
+const shuraCheck = await p.evaluate(() => ({
+  mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
+  tier: window.__ARENA3D_DEBUG__.getState().dda.tier,
+  timeLimitMs: window.__ARENA3D_DEBUG__.getQuestion().timeLimitMs,
+  badge: document.querySelector('[data-testid="arena3d-dda-badge"]')?.textContent ?? "",
+  toggle: document.querySelector('[data-testid="arena3d-diff-toggle"]')?.textContent ?? "",
+  stored: localStorage.getItem("boshiamy-arena-dda-v1"),
+}));
+console.log("desktop shura check:", JSON.stringify(shuraCheck));
+assert.equal(shuraCheck.mode, "t5", "expected locked t5 mode");
+assert.equal(shuraCheck.tier, 5, "expected tier 5");
+assert.equal(shuraCheck.timeLimitMs, 2800, "expected shura desktop time limit 2800ms");
+assert.match(shuraCheck.badge, /修羅/);
+assert.match(shuraCheck.badge, /1\.6×/);
+assert.match(shuraCheck.toggle, /鎖·修羅/);
+assert.ok(shuraCheck.stored && shuraCheck.stored.includes('"t5"'), "expected DDA t5 persisted in localStorage");
+await p.screenshot({ path: path.join(SHOT_DIR, "12-shura-dda.png") });
+
+// Reload page & verify localStorage persistence restores Shura t5
+await p.reload({ waitUntil: "networkidle" });
+await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
+await waitForModels(p, "fantasy", "desktop-dda-reload", "knight");
+const reloadedDda = await p.evaluate(() => ({
+  mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
+  tier: window.__ARENA3D_DEBUG__.getState().dda.tier,
+  timeLimitMs: window.__ARENA3D_DEBUG__.getQuestion().timeLimitMs,
+}));
+assert.equal(reloadedDda.mode, "t5", "expected t5 persisted after reload");
+assert.equal(reloadedDda.tier, 5, "expected tier 5 persisted after reload");
+assert.equal(reloadedDda.timeLimitMs, 2800, "expected 2800ms after reload");
+console.log("dda persistence reload ok:", JSON.stringify(reloadedDda));
+// Cycle once more back to auto
+await p.click('[data-testid="arena3d-diff-toggle"]');
+await p.waitForTimeout(100);
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().dda.mode), "auto");
 
 const desktopCsp = await p.evaluate(() => window.__cspViolations || []);
 await ctx.close();
@@ -289,6 +343,36 @@ if (mobilePhraseDiag.backend === "webgl2") {
   assert.ok(mobilePhraseDiag.calls < 130, "mobile phrase draw calls out of budget: " + mobilePhraseDiag.calls);
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "11-mobile-phrases.png") });
+
+// 13. Mobile Shura DDA check (tap toggle to t5, zero <input>, zero horizontal overflow, screenshot)
+await mp.locator('[data-testid="arena3d-track-chars"]').tap();
+await mp.waitForTimeout(150);
+for (let i = 0; i < 6; i++) {
+  const modeNow = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState().dda.mode);
+  if (modeNow === "t5") break;
+  await mp.locator('[data-testid="arena3d-diff-toggle"]').tap();
+  await mp.waitForTimeout(100);
+}
+await mp.waitForTimeout(300);
+const mobileShuraMetrics = await mp.evaluate(() => ({
+  mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
+  tier: window.__ARENA3D_DEBUG__.getState().dda.tier,
+  timeLimitMs: window.__ARENA3D_DEBUG__.getQuestion().timeLimitMs,
+  badge: document.querySelector('[data-testid="arena3d-dda-badge"]')?.textContent ?? "",
+  inputs: document.querySelectorAll("input, textarea").length,
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+}));
+console.log("mobile shura metrics:", JSON.stringify(mobileShuraMetrics));
+assert.equal(mobileShuraMetrics.mode, "t5", "mobile expected t5 mode");
+assert.equal(mobileShuraMetrics.tier, 5, "mobile expected tier 5");
+assert.equal(mobileShuraMetrics.inputs, 0, "mobile shura arena MUST have zero <input>/<textarea>");
+assert.ok(mobileShuraMetrics.scrollW <= mobileShuraMetrics.innerW + 1, "mobile shura overflow: " + JSON.stringify(mobileShuraMetrics));
+const mobileShuraDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+if (mobileShuraDiag.backend === "webgl2") {
+  assert.ok(mobileShuraDiag.calls < 130, "mobile shura draw calls out of budget: " + mobileShuraDiag.calls);
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "13-mobile-shura.png") });
 
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
 const allCsp = [...desktopCsp, ...mobileCsp];

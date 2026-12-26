@@ -14,16 +14,22 @@ await esbuild.build({
 
 const mod = await import(outFile + "?t=" + Date.now());
 const {
+  ARENA_DDA_TIERS,
   ARENA_SKILL_TIERS,
   ARENA_TRACKS,
   ARENA_TUNING,
   buildArenaPool,
   createArenaState,
   drawNextArenaQuestion,
+  estimateInitialDdaFromHistory,
+  loadArenaDda,
   loadArenaPrefs,
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
+  saveArenaDda,
+  scoreCharDifficulty,
+  setArenaDiffMode,
 } = mod;
 
 // Extract real CHARS from App.tsx and load real liu-table.json
@@ -303,17 +309,22 @@ const bossDraw = drawNextArenaQuestion({
 assert.equal(bossDraw.question.isBossUlt, true);
 assert.equal(bossDraw.question.timeLimitMs, ARENA_TUNING.BOSS_TIME_DESKTOP_MS);
 
-const ultCrit = resolveArenaAnswer(s, bossDraw.question, bossDraw.question.codes[0], 1500);
-assert.equal(ultCrit.ok, true);
-assert.equal(ultCrit.isUlt, true);
-assert.equal(ultCrit.killsGained, 75);
-assert.equal(ultCrit.state.bossActive, false);
-assert.equal(ultCrit.state.ultCharge, 0);
-assert.equal(ultCrit.state.flags, 1);
+const ultCritPromoted = resolveArenaAnswer(s, bossDraw.question, bossDraw.question.codes[0], 1500);
+assert.equal(ultCritPromoted.ok, true);
+assert.equal(ultCritPromoted.isUlt, true);
+assert.ok(s.dda.tier >= 4, `expected 10 fast hits in test #8 to promote DDA tier, got ${s.dda.tier}`);
+assert.equal(ultCritPromoted.killsGained, Math.round(75 * ARENA_DDA_TIERS[s.dda.tier].killMult));
+assert.equal(ultCritPromoted.state.bossActive, false);
+assert.equal(ultCritPromoted.state.ultCharge, 0);
+assert.equal(ultCritPromoted.state.flags, 1);
 
-const ultNorm = resolveArenaAnswer(s, bossDraw.question, bossDraw.question.codes[0], 4500);
+const sBase = { ...s, dda: setArenaDiffMode(s.dda, "t2") };
+const ultCrit = resolveArenaAnswer(sBase, bossDraw.question, bossDraw.question.codes[0], 1500);
+assert.equal(ultCrit.killsGained, 75);
+
+const ultNorm = resolveArenaAnswer(sBase, bossDraw.question, bossDraw.question.codes[0], 4500);
 assert.equal(ultNorm.killsGained, 50);
-console.log("9. boss ult clear ok");
+console.log("9. boss ult clear ok (baseline 75/50, promoted Lv." + s.dda.tier + ":", ultCritPromoted.killsGained, ")");
 
 // 10. Boss Ultimate miss / timeout / skip = ZERO heart loss & keep half gauge
 const missBoss = resolveArenaAnswer(s, bossDraw.question, "zzzz", 2000);
@@ -373,5 +384,169 @@ assert.equal(mod.FANTASY_HEROES.length, 4);
 assert.equal(mod.isFantasyHeroClass("rogue"), true);
 assert.equal(mod.isFantasyHeroClass("unknown"), false);
 console.log("12. prefs & fantasy hero classes ok");
+
+// 13. scoreCharDifficulty objective ordering
+const hardFourOrStrict = chars.find((c) => c.k.length === 1 && c.k[0].length === 4 && c.r > 300);
+assert.ok(hardFourOrStrict, "expected a strict 4-key char");
+assert.ok(
+  scoreCharDifficulty(hardFourOrStrict) > scoreCharDifficulty(charDe),
+  `expected ${hardFourOrStrict.c} (${scoreCharDifficulty(hardFourOrStrict)}) > 的 (${scoreCharDifficulty(charDe)})`,
+);
+assert.ok(scoreCharDifficulty(charDe) < 4, "short common char 的 should have low difficulty score");
+console.log("13. scoreCharDifficulty ok:", hardFourOrStrict.c, scoreCharDifficulty(hardFourOrStrict), "> 的", scoreCharDifficulty(charDe));
+
+// 14. 5-tier pools: Lv.1 r<=150, Lv.4/5 dailyAdvancedChars, ZERO BOSS_CHARS in normal waves, NO 麤/龘 in bossHardChars
+const dailyOut = "/tmp/test-daily-for-arena.mjs";
+await esbuild.build({
+  entryPoints: ["src/dailyChallengeLogic.ts"],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  outfile: dailyOut,
+});
+const { BOSS_CHARS } = await import(dailyOut + "?t=" + Date.now());
+const bossCharSet = new Set(BOSS_CHARS);
+const topSet = new Set(chars.map((c) => c.c));
+
+const lv1Pool = buildArenaPool({ roots, chars, reps, phraseTable: liuTable, ddaTier: 1, track: "chars" });
+assert.ok(lv1Pool.chars.every((c) => c.r <= 150), "Lv.1 chars must all be r <= 150");
+assert.equal(ARENA_DDA_TIERS[1].dailyAdvancedRate, 0);
+assert.equal(ARENA_DDA_TIERS[1].bossHardRate, 0);
+
+const lv5Pool = buildArenaPool({ roots, chars, reps, phraseTable: liuTable, ddaTier: 5, track: "chars" });
+assert.ok(lv5Pool.dailyAdvancedChars.length >= 50, `expected >=50 dailyAdvancedChars, got ${lv5Pool.dailyAdvancedChars.length}`);
+assert.ok(lv5Pool.bossHardChars.length >= 50, `expected >=50 bossHardChars, got ${lv5Pool.bossHardChars.length}`);
+assert.ok(
+  lv5Pool.dailyAdvancedChars.every((c) => !bossCharSet.has(c.c) && !topSet.has(c.c)),
+  "dailyAdvancedChars must exclude Top-1000 and BOSS_CHARS",
+);
+assert.ok(
+  lv5Pool.bossHardChars.every((c) => c.c !== "麤" && c.c !== "龘"),
+  "bossHardChars must exclude archaic 麤 and 龘",
+);
+// Normal waves at tier 5 MUST never draw BOSS_CHARS (unless already in Top-1000 chars)
+let dailyAdvHits = 0;
+for (let i = 0; i < 120; i++) {
+  const rngVal = (i * 0.137) % 1;
+  const dq = drawNextArenaQuestion({
+    id: 500 + i,
+    data: { roots, chars, reps, phraseTable: liuTable, ddaTier: 5, track: "chars" },
+    isMobile: false,
+    isBossUlt: false,
+    rng: () => rngVal,
+  }).question;
+  if (dq.isDailyAdvanced) {
+    dailyAdvHits += 1;
+    assert.ok(!bossCharSet.has(dq.prompt), `normal dailyAdvanced wave must never emit BOSS_CHAR: ${dq.prompt}`);
+  }
+  if (!topSet.has(dq.prompt)) {
+    assert.ok(!bossCharSet.has(dq.prompt), `normal wave must never emit outside-Top1000 BOSS_CHAR: ${dq.prompt}`);
+  }
+}
+assert.ok(dailyAdvHits > 0, "expected Lv.5 normal wave to blend in dailyAdvancedChars");
+// Boss ultimate at Lv.5 draws from bossHardChars and never 麤/龘
+for (let i = 0; i < 60; i++) {
+  const bq = drawNextArenaQuestion({
+    id: 700 + i,
+    data: { roots, chars, reps, phraseTable: liuTable, ddaTier: 5, track: "chars" },
+    isMobile: false,
+    isBossUlt: true,
+    rng: () => (i * 0.016) % 1,
+  }).question;
+  assert.ok(bossCharSet.has(bq.prompt), `Lv.5 boss ult expected BOSS_CHAR, got ${bq.prompt}`);
+  assert.ok(bq.prompt !== "麤" && bq.prompt !== "龘", "boss ult must never emit archaic 麤/龘");
+}
+console.log("14. 5-tier pools & boss/daily separation ok (dailyAdv:", lv5Pool.dailyAdvancedChars.length, "bossHard:", lv5Pool.bossHardChars.length, ")");
+
+// 15. Smooth EMA tier-up, 4-fast-streak multi-tier jump, and 2-miss gentle drop + hysteresis
+let autoState = createArenaState({ track: "chars", ruleMode: "arcade" });
+assert.equal(autoState.dda.mode, "auto");
+assert.equal(autoState.dda.tier, 2);
+// 4 consecutive super-fast kills jump multi-tier (Lv.2 -> Lv.4+)
+for (let i = 0; i < 4; i++) {
+  const r = resolveArenaAnswer(autoState, charDraw.question, charDraw.question.codes[0], 700);
+  assert.equal(r.ok, true);
+  autoState = r.state;
+}
+assert.ok(autoState.dda.tier >= 4, `expected 4-fast-streak multi-tier jump to >=4, got ${autoState.dda.tier} (score ${autoState.dda.skillScore})`);
+// Now simulate 2+ misses/slow drops -> gently decreases
+const tierBeforeDrop = autoState.dda.tier;
+let dropHappened = false;
+for (let i = 0; i < 5; i++) {
+  const sCur = { ...autoState, hearts: 3, phase: "playing" };
+  const r = resolveArenaAnswer(sCur, charDraw.question, "zzzz", 4000);
+  if (r.ddaChanged && r.ddaChanged.to < r.ddaChanged.from) dropHappened = true;
+  autoState = { ...r.state, hearts: 3, phase: "playing" };
+}
+assert.equal(dropHappened, true, "expected repeated misses to gently drop DDA tier");
+assert.ok(autoState.dda.tier < tierBeforeDrop, `expected tier < ${tierBeforeDrop}, got ${autoState.dda.tier}`);
+console.log("15. EMA fast-streak jump & gentle drop ok (dropped to Lv." + autoState.dda.tier + ")");
+
+// 16. Manual t5 lock: timeLimitMs === 2800, killMult === 1.6, tier stays 5 on misses
+let shuraState = createArenaState({ track: "chars", ruleMode: "arcade" });
+shuraState = { ...shuraState, dda: setArenaDiffMode(shuraState.dda, "t5") };
+const shuraQ = drawNextArenaQuestion({
+  id: 800,
+  data: { roots, chars: [nonShortChar], reps, ddaTier: shuraState.dda.tier, track: "chars" },
+  isMobile: false,
+  isBossUlt: false,
+  rng: () => 0.0,
+}).question;
+assert.equal(shuraQ.timeLimitMs, 2800);
+const shuraCrit = resolveArenaAnswer(shuraState, shuraQ, shuraQ.codes[0], 900);
+assert.equal(shuraCrit.killsGained, Math.round(24 * 1.6));
+const shuraMiss = resolveArenaAnswer(
+  { ...shuraState, hearts: 3 },
+  shuraQ,
+  "zzzz",
+  2500,
+);
+assert.equal(shuraMiss.state.dda.tier, 5, "locked t5 must not auto-drop on miss");
+assert.equal(shuraMiss.ddaChanged, undefined);
+console.log("16. manual t5 lock & 1.6x multiplier ok");
+
+// 17. slowChars tracking + persistence + prototype pollution guard + history cold-start
+const slowHit = resolveArenaAnswer(state, charDraw.question, charDraw.question.codes[0], 3000);
+assert.ok((slowHit.state.dda.slowChars[charDraw.question.sourceChar] ?? 0) >= 1, "slow correct answer should increment slowChars");
+const fastDecay = resolveArenaAnswer(slowHit.state, charDraw.question, charDraw.question.codes[0], 900);
+assert.equal(fastDecay.state.dda.slowChars[charDraw.question.sourceChar] ?? 0, 0, "fast answer should decay slowChars back to 0");
+
+const store = new Map();
+saveArenaDda((k, v) => store.set(k, v), { ...shuraState.dda, slowChars: { [charDraw.question.sourceChar]: 3 } });
+const reloaded = loadArenaDda((k) => store.get(k) ?? null);
+assert.equal(reloaded.mode, "t5");
+assert.equal(reloaded.tier, 5);
+assert.equal(reloaded.slowChars[charDraw.question.sourceChar], 3);
+
+// Prototype-pollution safety
+const polluted = loadArenaDda(() =>
+  JSON.stringify({ mode: "auto", tier: 3, skillScore: 55, slowChars: { __proto__: 5, constructor: 4, 我: 2 } }),
+);
+assert.equal(Object.prototype.hasOwnProperty.call(polluted.slowChars, "__proto__"), false);
+assert.equal(Object.prototype.hasOwnProperty.call(polluted.slowChars, "constructor"), false);
+assert.equal(polluted.slowChars["我"], 2);
+
+// Cold-start estimation from recent HistoryStore
+const fastHistory = {
+  version: 2,
+  days: {
+    "2026-12-25": {
+      chars: { tried: 40, ok: 39, ms: 39 * 1050 },
+    },
+  },
+};
+const coldFast = estimateInitialDdaFromHistory(fastHistory);
+assert.equal(coldFast.tier, 4, "fast accurate history should cold-start at tier 4");
+const slowHistory = {
+  version: 2,
+  days: {
+    "2026-12-25": {
+      chars: { tried: 30, ok: 16, ms: 16 * 4000 },
+    },
+  },
+};
+const coldSlow = estimateInitialDdaFromHistory(slowHistory);
+assert.equal(coldSlow.tier, 1, "slow/low-acc history should cold-start at tier 1");
+console.log("17. slowChars, persistence, pollution guard & cold-start ok");
 
 console.log("ARENA LOGIC ALL OK");

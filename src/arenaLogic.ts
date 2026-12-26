@@ -2,6 +2,9 @@
 // Zero React and zero Three.js dependencies so unit tests run directly in Node via esbuild.
 
 import type { Table } from "./articleText";
+import { BOSS_CHARS } from "./dailyChallengeLogic";
+import type { HistoryStore } from "./historyLogic";
+import { OFFLINE_ARTICLES } from "./offlineArticles";
 import { PHRASE_BANK, buildPhrasePool, phraseCategoryLabel, type ResolvedPhrase } from "./phraseLogic";
 import { filterShortPool, isShortCodeChar, shortCodesOf, type ShortCharItem } from "./shortLogic";
 import { formatCodeRoots } from "./simplifiedLogic";
@@ -21,6 +24,35 @@ export type ArenaAttackKind =
   | "ult"
   | "hit"
   | "crit";
+export type ArenaDdaTier = 1 | 2 | 3 | 4 | 5;
+export type ArenaDiffMode = "auto" | "t1" | "t2" | "t3" | "t4" | "t5";
+
+export type ArenaDdaState = {
+  mode: ArenaDiffMode;
+  tier: ArenaDdaTier;
+  skillScore: number;
+  fastStreak: number;
+  missStreak: number;
+  slowChars: Record<string, number>;
+};
+
+export type ArenaDdaTierSpec = {
+  tier: ArenaDdaTier;
+  name: string;
+  icon: string;
+  badge: string;
+  timeDesktopMs: number;
+  critDesktopMs: number;
+  timeMobileMs: number;
+  critMobileMs: number;
+  phraseTimeDesktopMs: number;
+  phraseTimeMobileMs: number;
+  killMult: number;
+  enemySpeedMult: number;
+  maxCharRank: number;
+  dailyAdvancedRate: number;
+  bossHardRate: number;
+};
 
 export type ArenaRootSource = {
   key: string;
@@ -42,6 +74,8 @@ export type ArenaQuestion = {
   id: number;
   track: ArenaTrack;
   baseSkillTier: ArenaSkillTier;
+  ddaTier: ArenaDdaTier;
+  isDailyAdvanced?: boolean;
   prompt: string;
   subLabel?: string;
   codes: string[];
@@ -80,6 +114,7 @@ export type ArenaState = {
   heroClass: FantasyHeroClass;
   track: ArenaTrack;
   ruleMode: ArenaRuleMode;
+  dda: ArenaDdaState;
   hearts: number;
   maxHearts: number;
   level: number;
@@ -115,6 +150,7 @@ export type ArenaResolution = {
   phraseCompleted?: boolean;
   phraseStep?: { index: number; total: number; ch: string };
   nextQuestion?: ArenaQuestion;
+  ddaChanged?: { from: ArenaDdaTier; to: ArenaDdaTier };
   event: ArenaCombatEvent;
   levelUp: boolean;
   bossSpawned: boolean;
@@ -124,15 +160,148 @@ export const ARENA_SKIN_KEY = "boshiamy-arena-skin-v1";
 export const ARENA_HERO_KEY = "boshiamy-arena-hero-v1";
 export const ARENA_TRACK_KEY = "boshiamy-arena-track-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
+export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
+
+export const ARENA_DIFF_CYCLE: readonly ArenaDiffMode[] = ["auto", "t1", "t3", "t5"];
+
+export const ARENA_DDA_TIERS: Record<ArenaDdaTier, ArenaDdaTierSpec> = {
+  1: {
+    tier: 1,
+    name: "暖身",
+    icon: "🌱",
+    badge: "🌱 暖身",
+    timeDesktopMs: 6500,
+    critDesktopMs: 2500,
+    timeMobileMs: 8000,
+    critMobileMs: 2900,
+    phraseTimeDesktopMs: 7000,
+    phraseTimeMobileMs: 8500,
+    killMult: 1.0,
+    enemySpeedMult: 0.85,
+    maxCharRank: 150,
+    dailyAdvancedRate: 0,
+    bossHardRate: 0,
+  },
+  2: {
+    tier: 2,
+    name: "見習",
+    icon: "⚔️",
+    badge: "⚔️ 見習",
+    timeDesktopMs: 5500,
+    critDesktopMs: 2100,
+    timeMobileMs: 6800,
+    critMobileMs: 2500,
+    phraseTimeDesktopMs: 6000,
+    phraseTimeMobileMs: 7400,
+    killMult: 1.0,
+    enemySpeedMult: 1.0,
+    maxCharRank: 300,
+    dailyAdvancedRate: 0,
+    bossHardRate: 0,
+  },
+  3: {
+    tier: 3,
+    name: "精銳",
+    icon: "🔥",
+    badge: "🔥 精銳",
+    timeDesktopMs: 4500,
+    critDesktopMs: 1800,
+    timeMobileMs: 5800,
+    critMobileMs: 2200,
+    phraseTimeDesktopMs: 5200,
+    phraseTimeMobileMs: 6500,
+    killMult: 1.15,
+    enemySpeedMult: 1.15,
+    maxCharRank: 600,
+    dailyAdvancedRate: 0,
+    bossHardRate: 0,
+  },
+  4: {
+    tier: 4,
+    name: "無雙",
+    icon: "⚡",
+    badge: "⚡ 無雙",
+    timeDesktopMs: 3500,
+    critDesktopMs: 1400,
+    timeMobileMs: 4700,
+    critMobileMs: 1800,
+    phraseTimeDesktopMs: 4400,
+    phraseTimeMobileMs: 5600,
+    killMult: 1.35,
+    enemySpeedMult: 1.32,
+    maxCharRank: 1000,
+    dailyAdvancedRate: 0.15,
+    bossHardRate: 0.35,
+  },
+  5: {
+    tier: 5,
+    name: "修羅",
+    icon: "👹",
+    badge: "👹 修羅",
+    timeDesktopMs: 2800,
+    critDesktopMs: 1200,
+    timeMobileMs: 3900,
+    critMobileMs: 1550,
+    phraseTimeDesktopMs: 3800,
+    phraseTimeMobileMs: 4900,
+    killMult: 1.6,
+    enemySpeedMult: 1.52,
+    maxCharRank: 1000,
+    dailyAdvancedRate: 0.25,
+    bossHardRate: 1.0,
+  },
+};
+
+const DDA_TIER_MIDPOINTS: Record<ArenaDdaTier, number> = {
+  1: 15,
+  2: 35,
+  3: 55,
+  4: 74,
+  5: 92,
+};
+
+const DDA_UP_THRESHOLDS: Record<Exclude<ArenaDdaTier, 5>, number> = {
+  1: 28,
+  2: 48,
+  3: 68,
+  4: 86,
+};
+
+const DDA_DOWN_THRESHOLDS: Record<Exclude<ArenaDdaTier, 1>, number> = {
+  2: 20,
+  3: 40,
+  4: 60,
+  5: 78,
+};
+
+const SLOW_CHARS_LIMIT = 60;
+const ARCHAIC_BOSS_EXCLUDE = new Set(["麤", "龘"]);
+const TRICKY_KEYS = new Set(["i", "k", "p", "q", "u", "v", "x", "y", "z"]);
+const BOSS_CHAR_SET = new Set(BOSS_CHARS);
+
+const DAILY_SOURCE_CHARS: readonly string[] = (() => {
+  const out = new Set<string>();
+  for (const a of OFFLINE_ARTICLES) {
+    for (const ch of Array.from(a.text)) {
+      if (/[\u4e00-\u9fff]/.test(ch)) out.add(ch);
+    }
+  }
+  for (const p of PHRASE_BANK) {
+    for (const ch of Array.from(p.text)) {
+      if (/[\u4e00-\u9fff]/.test(ch)) out.add(ch);
+    }
+  }
+  return [...out];
+})();
 
 export const ARENA_TUNING = {
   MAX_HEARTS: 3,
   ULT_TARGET: 10,
   CRIT_WINDOW_MS: 2000,
-  BASE_TIME_DESKTOP_MS: 5000,
-  BASE_TIME_MOBILE_MS: 6500,
-  PHRASE_TIME_DESKTOP_MS: 5500,
-  PHRASE_TIME_MOBILE_MS: 7000,
+  BASE_TIME_DESKTOP_MS: 5500,
+  BASE_TIME_MOBILE_MS: 6800,
+  PHRASE_TIME_DESKTOP_MS: 6000,
+  PHRASE_TIME_MOBILE_MS: 7400,
   BOSS_TIME_DESKTOP_MS: 8500,
   BOSS_TIME_MOBILE_MS: 10000,
   MAX_FLAGS: 4,
@@ -218,6 +387,59 @@ export function isArenaRuleMode(v: string | null | undefined): v is ArenaRuleMod
   return v === "arcade" || v === "zen";
 }
 
+export function isArenaDdaTier(v: unknown): v is ArenaDdaTier {
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
+}
+
+export function isArenaDiffMode(v: unknown): v is ArenaDiffMode {
+  return v === "auto" || v === "t1" || v === "t2" || v === "t3" || v === "t4" || v === "t5";
+}
+
+function tierFromDiffMode(mode: Exclude<ArenaDiffMode, "auto">): ArenaDdaTier {
+  return Number(mode.slice(1)) as ArenaDdaTier;
+}
+
+function isSafeCharKey(k: string): boolean {
+  return (
+    k.length > 0 &&
+    k.length <= 4 &&
+    k !== "__proto__" &&
+    k !== "constructor" &&
+    k !== "prototype"
+  );
+}
+
+export function createDefaultDdaState(): ArenaDdaState {
+  return {
+    mode: "auto",
+    tier: 2,
+    skillScore: DDA_TIER_MIDPOINTS[2],
+    fastStreak: 0,
+    missStreak: 0,
+    slowChars: {},
+  };
+}
+
+export function setArenaDiffMode(prev: ArenaDdaState, mode: ArenaDiffMode): ArenaDdaState {
+  if (mode === "auto") {
+    return {
+      ...prev,
+      mode: "auto",
+      fastStreak: 0,
+      missStreak: 0,
+    };
+  }
+  const tier = tierFromDiffMode(mode);
+  return {
+    ...prev,
+    mode,
+    tier,
+    skillScore: DDA_TIER_MIDPOINTS[tier],
+    fastStreak: 0,
+    missStreak: 0,
+  };
+}
+
 export function bossNameForCycle(skin: ArenaSkin, flags: number): string {
   const list = ARENA_BOSS_NAMES[skin];
   return list[Math.abs(flags) % list.length];
@@ -233,17 +455,22 @@ export function createArenaState(opts?: {
   heroClass?: FantasyHeroClass;
   track?: ArenaTrack;
   ruleMode?: ArenaRuleMode;
+  dda?: ArenaDdaState;
 }): ArenaState {
   const skin = opts?.skin ?? "fantasy";
   const heroClass = opts?.heroClass ?? "knight";
   const track = opts?.track ?? "chars";
   const ruleMode = opts?.ruleMode ?? "arcade";
+  const dda = opts?.dda
+    ? { ...opts.dda, slowChars: { ...opts.dda.slowChars } }
+    : createDefaultDdaState();
   return {
     phase: "playing",
     skin,
     heroClass,
     track,
     ruleMode,
+    dda,
     hearts: ARENA_TUNING.MAX_HEARTS,
     maxHearts: ARENA_TUNING.MAX_HEARTS,
     level: 1,
@@ -267,6 +494,74 @@ export function createArenaState(opts?: {
 
 function up(code: string): string {
   return code.toUpperCase();
+}
+
+/** Objective Boshiamy character difficulty score (0..10). */
+export function scoreCharDifficulty(item: ShortCharItem): number {
+  const minLen = item.k.length > 0 ? Math.min(...item.k.map((x) => x.length)) : 3;
+  const hasShort = isShortCodeChar(item);
+  const strictSingle = item.k.length === 1;
+  const primary = (item.k[0] ?? "").toLowerCase();
+  let trickyHits = 0;
+  for (const ch of primary) {
+    if (TRICKY_KEYS.has(ch)) trickyHits += 1;
+  }
+
+  let score = 0;
+  if (!hasShort) score += 2.0;
+  if (minLen >= 4) score += 3.5;
+  else if (minLen === 3) score += 1.5;
+  if (strictSingle && minLen >= 3) score += 2.0;
+  score += Math.min(1.5, trickyHits * 0.5);
+  if (item.r > 600) score += 1.0;
+  else if (item.r > 300) score += 0.5;
+
+  return Math.min(10, Math.round(score * 10) / 10);
+}
+
+function parseTableItem(table: Table, ch: string, rank: number): ShortCharItem | null {
+  const raw = table[ch];
+  if (!raw || typeof raw !== "string") return null;
+  const [kPart, aPart] = raw.split("|");
+  const k = kPart ? kPart.split(" ").filter(Boolean) : [];
+  if (k.length === 0) return null;
+  const a = aPart ? aPart.split(" ").filter(Boolean) : undefined;
+  return { c: ch, r: rank, f: 0, k, a };
+}
+
+type ExtraPoolCache = {
+  topCount: number;
+  dailyAdvanced: ShortCharItem[];
+  bossHard: ShortCharItem[];
+};
+const extraPoolCache = new WeakMap<Table, ExtraPoolCache>();
+
+function getExtraTablePools(table: Table, baseChars: readonly ShortCharItem[]): ExtraPoolCache {
+  const cached = extraPoolCache.get(table);
+  if (cached && cached.topCount === baseChars.length) return cached;
+
+  const topSet = new Set(baseChars.map((c) => c.c));
+  const dailyAdvanced: ShortCharItem[] = [];
+  for (const ch of DAILY_SOURCE_CHARS) {
+    if (topSet.has(ch) || BOSS_CHAR_SET.has(ch)) continue;
+    const item = parseTableItem(table, ch, 1200);
+    if (item) dailyAdvanced.push(item);
+  }
+
+  const bossHard: ShortCharItem[] = [];
+  for (const ch of BOSS_CHARS) {
+    if (ARCHAIC_BOSS_EXCLUDE.has(ch)) continue;
+    const item = parseTableItem(table, ch, 2000);
+    if (item) bossHard.push(item);
+  }
+
+  const built: ExtraPoolCache = {
+    topCount: baseChars.length,
+    dailyAdvanced,
+    bossHard,
+  };
+  extraPoolCache.set(table, built);
+  return built;
 }
 
 function makeCharHint(
@@ -304,11 +599,14 @@ function makeCharQuestion(
   reps: Record<string, string>,
   opts: {
     track: ArenaTrack;
+    ddaTier: ArenaDdaTier;
     isMobile: boolean;
     isShort?: boolean;
     isBossUlt?: boolean;
+    isDailyAdvanced?: boolean;
   },
 ): ArenaQuestion {
+  const tierSpec = ARENA_DDA_TIERS[opts.ddaTier];
   const detectedShorts = trueShortCodes(item);
   const isShortTrack = Boolean(opts.isShort && detectedShorts.length > 0);
   const primary = ((isShortTrack ? detectedShorts[0] : item.k[0]) ?? "").toLowerCase();
@@ -318,8 +616,9 @@ function makeCharQuestion(
       ? ARENA_TUNING.BOSS_TIME_MOBILE_MS
       : ARENA_TUNING.BOSS_TIME_DESKTOP_MS
     : opts.isMobile
-      ? ARENA_TUNING.BASE_TIME_MOBILE_MS
-      : ARENA_TUNING.BASE_TIME_DESKTOP_MS;
+      ? tierSpec.timeMobileMs
+      : tierSpec.timeDesktopMs;
+  const critWindowMs = opts.isMobile ? tierSpec.critMobileMs : tierSpec.critDesktopMs;
   const hintText = makeCharHint(primary, reps, {
     isShort: isShortTrack,
     isBossUlt: opts.isBossUlt,
@@ -333,16 +632,20 @@ function makeCharQuestion(
         : "heavy";
   const subLabel = opts.isBossUlt
     ? "必殺討伐題"
-    : opts.track === "short"
-      ? "簡碼居合"
-      : opts.track === "weak"
-        ? "弱點淨化"
-        : `常用第 ${item.r} 字`;
+    : opts.isDailyAdvanced
+      ? "進階生活字"
+      : opts.track === "short"
+        ? "簡碼居合"
+        : opts.track === "weak"
+          ? "弱點淨化"
+          : `常用第 ${item.r} 字`;
 
   return {
     id,
     track: opts.track,
     baseSkillTier,
+    ddaTier: opts.ddaTier,
+    isDailyAdvanced: opts.isDailyAdvanced,
     prompt: item.c,
     subLabel,
     codes: item.k.map((c) => c.toLowerCase()),
@@ -353,7 +656,7 @@ function makeCharQuestion(
     isBossUlt: opts.isBossUlt,
     hintText,
     timeLimitMs,
-    critWindowMs: ARENA_TUNING.CRIT_WINDOW_MS,
+    critWindowMs,
     sourceChar: item.c,
   };
 }
@@ -361,13 +664,16 @@ function makeCharQuestion(
 function makeRootQuestion(
   id: number,
   root: ArenaRootSource,
+  ddaTier: ArenaDdaTier,
   isMobile: boolean,
 ): ArenaQuestion {
+  const tierSpec = ARENA_DDA_TIERS[ddaTier];
   const key = root.key.toLowerCase();
   return {
     id,
     track: "roots",
     baseSkillTier: "basic",
+    ddaTier,
     prompt: root.glyph,
     subLabel: `字根・${root.cat}`,
     codes: [key],
@@ -375,8 +681,8 @@ function makeRootQuestion(
     isShort: false,
     isBossUlt: false,
     hintText: `${root.memo}`,
-    timeLimitMs: isMobile ? ARENA_TUNING.BASE_TIME_MOBILE_MS : ARENA_TUNING.BASE_TIME_DESKTOP_MS,
-    critWindowMs: ARENA_TUNING.CRIT_WINDOW_MS,
+    timeLimitMs: isMobile ? tierSpec.timeMobileMs : tierSpec.timeDesktopMs,
+    critWindowMs: isMobile ? tierSpec.critMobileMs : tierSpec.critDesktopMs,
     sourceRootKey: `${key}:${root.glyph}`,
   };
 }
@@ -393,8 +699,10 @@ function makePhraseQuestion(
   phrase: ResolvedPhrase,
   index: number,
   reps: Record<string, string>,
+  ddaTier: ArenaDdaTier,
   isMobile: boolean,
 ): ArenaQuestion {
+  const tierSpec = ARENA_DDA_TIERS[ddaTier];
   const phraseChars: ArenaPhraseChar[] = phrase.chars.map((rc) => {
     const codes = rc.k.map((c) => c.toLowerCase());
     const selectCodes = (rc.a ?? []).map((c) => c.toLowerCase());
@@ -417,6 +725,7 @@ function makePhraseQuestion(
     id,
     track: "phrases",
     baseSkillTier: "arcane",
+    ddaTier,
     prompt: cur.ch,
     subLabel: makePhraseSubLabel(clampedIdx, phraseChars.length, catLabel),
     codes: cur.codes,
@@ -426,8 +735,8 @@ function makePhraseQuestion(
     isShort: false,
     isBossUlt: false,
     hintText: cur.hintText,
-    timeLimitMs: isMobile ? ARENA_TUNING.PHRASE_TIME_MOBILE_MS : ARENA_TUNING.PHRASE_TIME_DESKTOP_MS,
-    critWindowMs: ARENA_TUNING.CRIT_WINDOW_MS,
+    timeLimitMs: isMobile ? tierSpec.phraseTimeMobileMs : tierSpec.phraseTimeDesktopMs,
+    critWindowMs: isMobile ? tierSpec.critMobileMs : tierSpec.critDesktopMs,
     sourceChar: cur.ch,
     phraseText: phrase.text,
     phraseChars,
@@ -467,32 +776,42 @@ export type ArenaPoolData = {
   chars: readonly ShortCharItem[];
   reps: Record<string, string>;
   missChars?: Record<string, number>;
+  slowChars?: Record<string, number>;
   wordbook?: readonly string[];
   phraseTable?: Table | null;
+  ddaTier?: ArenaDdaTier;
   track: ArenaTrack;
 };
 
 export function buildArenaPool(data: ArenaPoolData): {
   track: ArenaTrack;
+  ddaTier: ArenaDdaTier;
   roots: readonly ArenaRootSource[];
   chars: readonly ShortCharItem[];
+  dailyAdvancedChars: readonly ShortCharItem[];
   phrases: readonly ResolvedPhrase[];
   bossChars: readonly ShortCharItem[];
+  bossHardChars: readonly ShortCharItem[];
 } {
+  const ddaTier: ArenaDdaTier = isArenaDdaTier(data.ddaTier) ? data.ddaTier : 2;
+  const spec = ARENA_DDA_TIERS[ddaTier];
+
+  const rankedChars = data.chars.filter((c) => c.r <= spec.maxCharRank);
+  const safeRanked = rankedChars.length > 0 ? rankedChars : data.chars;
   const top300 = data.chars.filter((c) => c.r <= 300);
   const safeTop300 = top300.length > 0 ? top300 : data.chars;
 
   const weakSet = new Set<string>();
   if (data.missChars) {
     for (const [ch, cnt] of Object.entries(data.missChars)) {
-      if (cnt > 0 && ch !== "__proto__" && ch !== "constructor" && ch !== "prototype") {
+      if (cnt > 0 && isSafeCharKey(ch)) {
         weakSet.add(ch);
       }
     }
   }
   if (data.wordbook) {
     for (const ch of data.wordbook) {
-      if (ch) weakSet.add(ch);
+      if (ch && isSafeCharKey(ch)) weakSet.add(ch);
     }
   }
   const weakChars = data.chars.filter((c) => weakSet.has(c.c));
@@ -508,35 +827,108 @@ export function buildArenaPool(data: ArenaPoolData): {
         ? dramaticChars
         : safeTop300;
 
-  const phrases = data.phraseTable
+  const extra = data.phraseTable ? getExtraTablePools(data.phraseTable, data.chars) : null;
+  const dailyAdvancedChars = extra ? extra.dailyAdvanced : [];
+  const bossHardChars = extra ? extra.bossHard : [];
+
+  const allPhrases = data.phraseTable
     ? buildPhrasePool("all", data.phraseTable)
     : buildFallbackPhrases(data.chars);
 
+  let tierPhrases: ResolvedPhrase[] = allPhrases;
+  if (ddaTier === 1) {
+    const onlyDaily = allPhrases.filter((p) => p.cat === "daily");
+    if (onlyDaily.length > 0) tierPhrases = onlyDaily;
+  } else if (ddaTier === 2) {
+    const dailyTech = allPhrases.filter((p) => p.cat === "daily" || p.cat === "tech");
+    if (dailyTech.length > 0) tierPhrases = dailyTech;
+  }
+
   if (data.track === "short") {
-    const oneAndTwo = [
-      ...filterShortPool([...data.chars], "one"),
-      ...filterShortPool([...data.chars], "two300"),
-    ];
+    const twoPool =
+      ddaTier === 1
+        ? filterShortPool([...data.chars], "two100")
+        : ddaTier <= 3
+          ? filterShortPool([...data.chars], "two300")
+          : filterShortPool([...data.chars], "all");
     const dedup = new Map<string, ShortCharItem>();
-    for (const item of oneAndTwo) dedup.set(item.c, item);
+    for (const item of [...filterShortPool([...data.chars], "one"), ...twoPool]) {
+      dedup.set(item.c, item);
+    }
     const list = dedup.size > 0 ? [...dedup.values()] : safeTop300;
-    return { track: "short", roots: data.roots, chars: list, phrases, bossChars };
+    return {
+      track: "short",
+      ddaTier,
+      roots: data.roots,
+      chars: list,
+      dailyAdvancedChars,
+      phrases: tierPhrases,
+      bossChars,
+      bossHardChars,
+    };
   }
 
   if (data.track === "phrases") {
-    return { track: "phrases", roots: data.roots, chars: safeTop300, phrases, bossChars };
+    return {
+      track: "phrases",
+      ddaTier,
+      roots: data.roots,
+      chars: safeRanked,
+      dailyAdvancedChars,
+      phrases: tierPhrases,
+      bossChars,
+      bossHardChars,
+    };
   }
 
   if (data.track === "weak") {
-    const list = weakChars.length > 0 ? weakChars : safeTop300;
-    return { track: "weak", roots: data.roots, chars: list, phrases, bossChars };
+    const list = weakChars.length > 0 ? weakChars : safeRanked;
+    return {
+      track: "weak",
+      ddaTier,
+      roots: data.roots,
+      chars: list,
+      dailyAdvancedChars,
+      phrases: tierPhrases,
+      bossChars,
+      bossHardChars,
+    };
   }
 
   if (data.track === "roots") {
-    return { track: "roots", roots: data.roots, chars: safeTop300, phrases, bossChars };
+    return {
+      track: "roots",
+      ddaTier,
+      roots: data.roots,
+      chars: safeRanked,
+      dailyAdvancedChars,
+      phrases: tierPhrases,
+      bossChars,
+      bossHardChars,
+    };
   }
 
-  return { track: "chars", roots: data.roots, chars: safeTop300, phrases, bossChars };
+  // Chars track: normal minion wave (NEVER includes BOSS_CHARS)
+  let waveChars = safeRanked;
+  if (ddaTier === 5) {
+    const hardSubset = safeRanked.filter(
+      (c) =>
+        scoreCharDifficulty(c) >= 6.5 ||
+        weakSet.has(c.c) ||
+        Boolean(data.slowChars && (data.slowChars[c.c] ?? 0) > 0),
+    );
+    if (hardSubset.length > 0) waveChars = hardSubset;
+  }
+  return {
+    track: "chars",
+    ddaTier,
+    roots: data.roots,
+    chars: waveChars,
+    dailyAdvancedChars,
+    phrases: tierPhrases,
+    bossChars,
+    bossHardChars,
+  };
 }
 
 function pickFromList<T>(
@@ -553,6 +945,31 @@ function pickFromList<T>(
   return pool[idx];
 }
 
+function pickWeighted<T>(
+  list: readonly T[],
+  keyOf: (item: T) => string,
+  weightOf: (item: T) => number,
+  recentKeys: readonly string[],
+  rng: () => number,
+): T {
+  if (list.length <= 1) return list[0];
+  const recentSet = new Set(recentKeys);
+  const candidates = list.filter((item) => !recentSet.has(keyOf(item)));
+  const pool = candidates.length > 0 ? candidates : list;
+  let total = 0;
+  const weights = pool.map((item) => {
+    const w = Math.max(0.1, weightOf(item));
+    total += w;
+    return w;
+  });
+  let target = Math.max(0, Math.min(0.999999, rng())) * total;
+  for (let i = 0; i < pool.length; i++) {
+    target -= weights[i];
+    if (target <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+
 export function drawNextArenaQuestion(opts: {
   id: number;
   data: ArenaPoolData;
@@ -564,12 +981,23 @@ export function drawNextArenaQuestion(opts: {
   const rng = opts.rng ?? Math.random;
   const recent = opts.recentKeys ?? [];
   const built = buildArenaPool(opts.data);
+  const ddaTier = built.ddaTier;
+  const spec = ARENA_DDA_TIERS[ddaTier];
+  const slowChars = opts.data.slowChars ?? {};
+  const missChars = opts.data.missChars ?? {};
 
+  // Boss Ultimate: only Lv.4 (35%) and Lv.5 (100%) pull curated BOSS_CHARS (excluding 麤/龘)
   if (opts.isBossUlt) {
-    const item = pickFromList(built.bossChars, (c) => c.c, recent, rng);
+    const useHardBoss =
+      built.bossHardChars.length > 0 &&
+      spec.bossHardRate > 0 &&
+      (spec.bossHardRate >= 1 || rng() < spec.bossHardRate);
+    const bossPool = useHardBoss ? built.bossHardChars : built.bossChars;
+    const item = pickFromList(bossPool, (c) => c.c, recent, rng);
     return {
       question: makeCharQuestion(opts.id, item, opts.data.reps, {
         track: opts.data.track,
+        ddaTier,
         isMobile: opts.isMobile,
         isShort: false,
         isBossUlt: true,
@@ -581,25 +1009,91 @@ export function drawNextArenaQuestion(opts: {
   if (opts.data.track === "roots" && built.roots.length > 0) {
     const r = pickFromList(built.roots, (x) => `${x.key}:${x.glyph}`, recent, rng);
     return {
-      question: makeRootQuestion(opts.id, r, opts.isMobile),
+      question: makeRootQuestion(opts.id, r, ddaTier, opts.isMobile),
       key: `${r.key}:${r.glyph}`,
     };
   }
 
   if (opts.data.track === "phrases" && built.phrases.length > 0) {
-    const phrase = pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng);
+    const idioms = built.phrases.filter((p) => p.cat === "idiom");
+    const phrase =
+      ddaTier === 5 && idioms.length > 0 && rng() < 0.75
+        ? pickFromList(idioms, (p) => `phrase:${p.text}`, recent, rng)
+        : ddaTier >= 4
+          ? pickWeighted(
+              built.phrases,
+              (p) => `phrase:${p.text}`,
+              (p) => (p.cat === "idiom" || p.chars.length >= 3 ? 2.6 : 1.0),
+              recent,
+              rng,
+            )
+          : pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng);
     return {
-      question: makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, opts.isMobile),
+      question: makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile),
       key: `phrase:${phrase.text}`,
     };
   }
 
-  const item = pickFromList(built.chars, (c) => c.c, recent, rng);
   const effectiveTrack: ArenaTrack = opts.data.track === "phrases" ? "chars" : opts.data.track;
+
+  // Chars track: Lv.4 (15%) and Lv.5 (25%) blend in everyday advanced chars from articles/phrases
+  if (
+    effectiveTrack === "chars" &&
+    spec.dailyAdvancedRate > 0 &&
+    built.dailyAdvancedChars.length > 0 &&
+    rng() < spec.dailyAdvancedRate
+  ) {
+    const item = pickFromList(built.dailyAdvancedChars, (c) => c.c, recent, rng);
+    return {
+      question: makeCharQuestion(opts.id, item, opts.data.reps, {
+        track: "chars",
+        ddaTier,
+        isMobile: opts.isMobile,
+        isShort: false,
+        isBossUlt: false,
+        isDailyAdvanced: true,
+      }),
+      key: item.c,
+    };
+  }
+
+  const item =
+    effectiveTrack === "short" && ddaTier === 5
+      ? pickWeighted(
+          built.chars,
+          (c) => c.c,
+          (c) => (shortCodesOf(c).some((s) => s.length === 2) ? 2.5 : 1.0),
+          recent,
+          rng,
+        )
+      : effectiveTrack === "chars" && ddaTier >= 3
+        ? pickWeighted(
+            built.chars,
+            (c) => c.c,
+            (c) => {
+              const score = scoreCharDifficulty(c);
+              let w = 1.0;
+              if (ddaTier === 3 && score >= 5.5) w = 2.2;
+              else if (ddaTier === 4) {
+                if (!isShortCodeChar(c) && c.k.length === 1) w = 3.0;
+                else if (score >= 6.0) w = 2.4;
+              } else if (ddaTier === 5) {
+                w = 1.0 + Math.max(0, score - 5.0) * 0.6;
+              }
+              if ((slowChars[c.c] ?? 0) > 0) w += 1.6;
+              if ((missChars[c.c] ?? 0) > 0) w += 1.8;
+              return w;
+            },
+            recent,
+            rng,
+          )
+        : pickFromList(built.chars, (c) => c.c, recent, rng);
+
   const isShort = effectiveTrack === "short" && trueShortCodes(item).length > 0;
   return {
     question: makeCharQuestion(opts.id, item, opts.data.reps, {
       track: effectiveTrack,
+      ddaTier,
       isMobile: opts.isMobile,
       isShort,
       isBossUlt: false,
@@ -608,14 +1102,143 @@ export function drawNextArenaQuestion(opts: {
   };
 }
 
+function perfScoreFromNormMs(normMs: number): number {
+  if (normMs <= 900) return 98;
+  if (normMs <= 1300) return 98 - ((normMs - 900) / 400) * 12;
+  if (normMs <= 1900) return 86 - ((normMs - 1300) / 600) * 18;
+  if (normMs <= 2800) return 68 - ((normMs - 1900) / 900) * 20;
+  if (normMs <= 4200) return 48 - ((normMs - 2800) / 1400) * 20;
+  if (normMs <= 6000) return 28 - ((normMs - 4200) / 1800) * 16;
+  return 12;
+}
+
+function pruneSlowChars(map: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(map).filter(([k, v]) => isSafeCharKey(k) && v > 0);
+  if (entries.length <= SLOW_CHARS_LIMIT) {
+    const out: Record<string, number> = {};
+    for (const [k, v] of entries) out[k] = Math.min(5, Math.round(v));
+    return out;
+  }
+  entries.sort((a, b) => b[1] - a[1]);
+  const out: Record<string, number> = {};
+  for (const [k, v] of entries.slice(0, SLOW_CHARS_LIMIT)) out[k] = Math.min(5, Math.round(v));
+  return out;
+}
+
+function updateSlowChars(
+  prev: Record<string, number>,
+  ch: string | undefined,
+  correct: boolean,
+  elapsedMs: number,
+  isBossUlt?: boolean,
+): Record<string, number> {
+  if (!ch || isBossUlt || !isSafeCharKey(ch)) return prev;
+  const cur = prev[ch] ?? 0;
+  let nextVal = cur;
+  if (!correct) {
+    nextVal = Math.min(5, cur + 2);
+  } else if (elapsedMs > 2500) {
+    nextVal = Math.min(5, cur + 1);
+  } else if (elapsedMs <= 1600 && cur > 0) {
+    nextVal = Math.max(0, cur - 1);
+  } else {
+    return prev;
+  }
+  if (nextVal === cur) return prev;
+  const next = { ...prev };
+  if (nextVal <= 0) delete next[ch];
+  else next[ch] = nextVal;
+  return pruneSlowChars(next);
+}
+
+function resolveTierUp(score: number, currentTier: ArenaDdaTier, allowMultiJump: boolean): ArenaDdaTier {
+  let tier: ArenaDdaTier = currentTier;
+  if (allowMultiJump) {
+    while (tier < 5 && score >= DDA_UP_THRESHOLDS[tier as Exclude<ArenaDdaTier, 5>]) {
+      tier = (tier + 1) as ArenaDdaTier;
+    }
+    return tier;
+  }
+  if (tier < 5 && score >= DDA_UP_THRESHOLDS[tier as Exclude<ArenaDdaTier, 5>]) {
+    return (tier + 1) as ArenaDdaTier;
+  }
+  return tier;
+}
+
+function updateArenaDda(
+  prev: ArenaDdaState,
+  q: ArenaQuestion,
+  ok: boolean,
+  elapsedMs: number,
+  usedShort: boolean,
+  isMobile: boolean,
+): { dda: ArenaDdaState; changed?: { from: ArenaDdaTier; to: ArenaDdaTier } } {
+  const nextSlowChars = updateSlowChars(prev.slowChars, q.sourceChar, ok, elapsedMs, q.isBossUlt);
+  if (prev.mode !== "auto" || q.isBossUlt) {
+    return { dda: { ...prev, slowChars: nextSlowChars } };
+  }
+
+  if (ok) {
+    const mobileAdj = isMobile ? elapsedMs * 0.78 : elapsedMs;
+    const normMs = mobileAdj * (q.track === "roots" ? 1.35 : 1.0);
+    const perfScore = Math.min(100, perfScoreFromNormMs(normMs) + (usedShort ? 6 : 0));
+    const fastStreak = normMs <= 1350 ? prev.fastStreak + 1 : 0;
+    const isFastJump = fastStreak >= 4 && perfScore > prev.skillScore + 18;
+    const alpha = isFastJump ? 0.55 : 0.22;
+    const nextScore = Math.max(0, Math.min(100, Math.round((prev.skillScore + alpha * (perfScore - prev.skillScore)) * 10) / 10));
+    const nextTier = resolveTierUp(nextScore, prev.tier, isFastJump);
+    const changed = nextTier !== prev.tier ? { from: prev.tier, to: nextTier } : undefined;
+    return {
+      dda: {
+        ...prev,
+        tier: nextTier,
+        skillScore: nextScore,
+        fastStreak: isFastJump ? 0 : fastStreak,
+        missStreak: 0,
+        slowChars: nextSlowChars,
+      },
+      changed,
+    };
+  }
+
+  // Miss / timeout relief
+  const missStreak = prev.missStreak + 1;
+  let nextScore = prev.skillScore + 0.24 * (8 - prev.skillScore);
+  if (missStreak >= 2) nextScore -= 8;
+  nextScore = Math.max(0, Math.min(100, Math.round(nextScore * 10) / 10));
+
+  let nextTier = prev.tier;
+  if (nextTier > 1 && nextScore < DDA_DOWN_THRESHOLDS[nextTier as Exclude<ArenaDdaTier, 1>]) {
+    nextTier = (nextTier - 1) as ArenaDdaTier;
+  }
+  const changed = nextTier !== prev.tier ? { from: prev.tier, to: nextTier } : undefined;
+  return {
+    dda: {
+      ...prev,
+      tier: nextTier,
+      skillScore: nextScore,
+      fastStreak: 0,
+      missStreak: changed ? 0 : missStreak,
+      slowChars: nextSlowChars,
+    },
+    changed,
+  };
+}
+
 let nextEventSeq = 1;
+
+function applyKillMult(rawKills: number, tier: ArenaDdaTier): number {
+  return Math.round(rawKills * ARENA_DDA_TIERS[tier].killMult);
+}
 
 export function resolveArenaAnswer(
   prev: ArenaState,
   q: ArenaQuestion,
   rawInput: string,
   elapsedMs: number,
+  opts?: { isMobile?: boolean },
 ): ArenaResolution {
+  const isMobile = Boolean(opts?.isMobile);
   const code = rawInput.trim().toLowerCase();
   const isCorrect =
     code.length > 0 && (q.codes.includes(code) || (q.selectCodes?.includes(code) ?? false));
@@ -626,6 +1249,8 @@ export function resolveArenaAnswer(
       q,
       "bad",
       code ? `未命中（正解 ${q.displayCode}）` : `請輸入字碼（正解 ${q.displayCode}）`,
+      elapsedMs,
+      isMobile,
     );
   }
 
@@ -639,7 +1264,8 @@ export function resolveArenaAnswer(
   // 1. Boss Ultimate Question
   if (q.isBossUlt) {
     const tierSpec = ARENA_SKILL_TIERS.ult;
-    const killsGained = isCrit ? tierSpec.critKills : tierSpec.baseKills;
+    const rawKills = isCrit ? tierSpec.critKills : tierSpec.baseKills;
+    const killsGained = applyKillMult(rawKills, prev.dda.tier);
     const nextKills = prev.totalKills + killsGained;
     const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
     const levelUp = nextLevel > prev.level;
@@ -697,14 +1323,16 @@ export function resolveArenaAnswer(
     const idx = q.phraseIndex ?? 0;
     const total = q.phraseChars.length;
     const usedShort = Boolean(q.shortCodes && q.shortCodes.includes(code));
+    const ddaRes = updateArenaDda(prev.dda, q, true, elapsedMs, usedShort, isMobile);
 
     if (idx < total - 1) {
       const nextIdx = idx + 1;
       const nextChar = q.phraseChars[nextIdx];
       const chargeRatio = nextIdx / total;
-      const killsGained =
+      const rawKills =
         (isCrit ? ARENA_TUNING.PHRASE_STEP_CRIT_KILLS : ARENA_TUNING.PHRASE_STEP_KILLS) +
         (usedShort ? ARENA_TUNING.PHRASE_SHORT_BONUS_KILLS : 0);
+      const killsGained = applyKillMult(rawKills, prev.dda.tier);
       const nextKills = prev.totalKills + killsGained;
       const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
       const levelUp = nextLevel > prev.level;
@@ -715,8 +1343,12 @@ export function resolveArenaAnswer(
       if (levelUp) parts.push(`升級 Lv.${nextLevel}！`);
       const label = parts.join(" · ");
 
+      const nextTierSpec = ARENA_DDA_TIERS[ddaRes.dda.tier];
       const nextQuestion: ArenaQuestion = {
         ...q,
+        ddaTier: ddaRes.dda.tier,
+        timeLimitMs: isMobile ? nextTierSpec.phraseTimeMobileMs : nextTierSpec.phraseTimeDesktopMs,
+        critWindowMs: isMobile ? nextTierSpec.critMobileMs : nextTierSpec.critDesktopMs,
         prompt: nextChar.ch,
         subLabel: makePhraseSubLabel(nextIdx, total, q.phraseCatLabel ?? "詞彙"),
         codes: nextChar.codes,
@@ -730,6 +1362,7 @@ export function resolveArenaAnswer(
 
       const nextState: ArenaState = {
         ...prev,
+        dda: ddaRes.dda,
         totalKills: nextKills,
         level: nextLevel,
         combo: nextCombo,
@@ -756,6 +1389,7 @@ export function resolveArenaAnswer(
         phraseCompleted: false,
         phraseStep: { index: nextIdx, total, ch: nextChar.ch },
         nextQuestion,
+        ddaChanged: ddaRes.changed,
         event: {
           id: nextEventSeq++,
           type: isCrit ? "crit" : "hit",
@@ -784,7 +1418,7 @@ export function resolveArenaAnswer(
         ? ARENA_SKILL_TIERS.arcane.critKills
         : ARENA_SKILL_TIERS.arcane.baseKills;
     const shortBonus = usedShort ? (isLongPhrase ? 6 : 4) : 0;
-    const killsGained = baseArcane + shortBonus;
+    const killsGained = applyKillMult(baseArcane + shortBonus, prev.dda.tier);
     const ultGain = isLongPhrase
       ? ARENA_TUNING.PHRASE_LONG_ULT_GAIN
       : ARENA_SKILL_TIERS.arcane.ultGain;
@@ -804,6 +1438,7 @@ export function resolveArenaAnswer(
 
     const nextState: ArenaState = {
       ...prev,
+      dda: ddaRes.dda,
       totalKills: nextKills,
       level: nextLevel,
       combo: nextCombo,
@@ -831,6 +1466,7 @@ export function resolveArenaAnswer(
       killsGained,
       phraseCompleted: true,
       phraseStep: { index: total, total, ch: q.prompt },
+      ddaChanged: ddaRes.changed,
       event: {
         id: nextEventSeq++,
         type: "crit",
@@ -848,7 +1484,7 @@ export function resolveArenaAnswer(
     };
   }
 
-  // 3. Single-key / Single-char skill tiers (roots -> basic, chars -> heavy, weak -> purify, short/auto-short -> iaido)
+  // 3. Single-key / Single-char skill tiers
   const hasShortCodes = Boolean(q.shortCodes && q.shortCodes.length > 0);
   const hitShortCode = Boolean(hasShortCodes && q.shortCodes!.includes(code));
   const usedShort = hitShortCode;
@@ -869,8 +1505,10 @@ export function resolveArenaAnswer(
     skillTier = "heavy";
   }
 
+  const ddaRes = updateArenaDda(prev.dda, q, true, elapsedMs, usedShort, isMobile);
   const spec = ARENA_SKILL_TIERS[skillTier];
-  const killsGained = isCrit ? spec.critKills : spec.baseKills;
+  const rawKills = isCrit ? spec.critKills : spec.baseKills;
+  const killsGained = applyKillMult(rawKills, prev.dda.tier);
   const ultGain = spec.ultGain;
   const nextCharge = Math.min(prev.ultTarget, prev.ultCharge + ultGain);
   const bossSpawned = !prev.bossActive && nextCharge >= prev.ultTarget;
@@ -895,6 +1533,7 @@ export function resolveArenaAnswer(
   const label = feedbackParts.join(" · ");
   const nextState: ArenaState = {
     ...prev,
+    dda: ddaRes.dda,
     totalKills: nextKills,
     level: nextLevel,
     combo: nextCombo,
@@ -920,6 +1559,7 @@ export function resolveArenaAnswer(
     attackKind: skillTier,
     skillName: spec.name,
     killsGained,
+    ddaChanged: ddaRes.changed,
     event: {
       id: nextEventSeq++,
       type: isCrit ? "crit" : "hit",
@@ -941,6 +1581,8 @@ function applyArenaFailure(
   q: ArenaQuestion,
   verdict: "bad" | "timeout",
   reason: string,
+  elapsedMs: number,
+  isMobile: boolean,
 ): ArenaResolution {
   const nextAnswered = prev.answered + 1;
   if (q.isBossUlt) {
@@ -978,6 +1620,7 @@ function applyArenaFailure(
     };
   }
 
+  const ddaRes = updateArenaDda(prev.dda, q, false, elapsedMs, false, isMobile);
   const loseHeart = prev.ruleMode === "arcade";
   const nextHearts = loseHeart ? Math.max(0, prev.hearts - 1) : prev.hearts;
   const isOver = loseHeart && nextHearts === 0;
@@ -990,6 +1633,7 @@ function applyArenaFailure(
   return {
     state: {
       ...prev,
+      dda: ddaRes.dda,
       phase: isOver ? "gameover" : prev.phase,
       hearts: nextHearts,
       combo: 0,
@@ -1007,6 +1651,7 @@ function applyArenaFailure(
     attackKind: q.baseSkillTier,
     skillName: ARENA_SKILL_TIERS[q.baseSkillTier].name,
     killsGained: 0,
+    ddaChanged: ddaRes.changed,
     event: {
       id: nextEventSeq++,
       type: "miss",
@@ -1019,8 +1664,19 @@ function applyArenaFailure(
   };
 }
 
-export function resolveArenaTimeout(prev: ArenaState, q: ArenaQuestion): ArenaResolution {
-  return applyArenaFailure(prev, q, "timeout", `時間到（正解 ${q.displayCode}）`);
+export function resolveArenaTimeout(
+  prev: ArenaState,
+  q: ArenaQuestion,
+  opts?: { isMobile?: boolean },
+): ArenaResolution {
+  return applyArenaFailure(
+    prev,
+    q,
+    "timeout",
+    `時間到（正解 ${q.displayCode}）`,
+    q.timeLimitMs,
+    Boolean(opts?.isMobile),
+  );
 }
 
 export function resolveArenaSkip(prev: ArenaState, q: ArenaQuestion): ArenaResolution {
@@ -1085,6 +1741,95 @@ export function resolveArenaSkip(prev: ArenaState, q: ArenaQuestion): ArenaResol
     levelUp: false,
     bossSpawned: false,
   };
+}
+
+export function estimateInitialDdaFromHistory(history?: HistoryStore | null): ArenaDdaState {
+  const base = createDefaultDdaState();
+  if (!history || !history.days) return base;
+
+  const recentKeys = Object.keys(history.days).sort().reverse().slice(0, 7);
+  let tried = 0;
+  let ok = 0;
+  let ms = 0;
+  const modes = ["roots", "chars", "short", "phrases"] as const;
+  for (const dayKey of recentKeys) {
+    const rec = history.days[dayKey];
+    if (!rec) continue;
+    for (const m of modes) {
+      const s = rec[m];
+      if (!s) continue;
+      tried += s.tried;
+      ok += s.ok;
+      ms += s.ms;
+    }
+  }
+  if (tried < 15 || ok <= 0) return base;
+
+  const avgMs = ms / ok;
+  const acc = ok / tried;
+  let tier: ArenaDdaTier = 2;
+  if (avgMs < 1300 && acc >= 0.9) tier = 4;
+  else if (avgMs < 1900 && acc >= 0.85) tier = 3;
+  else if (avgMs > 3600 || acc < 0.65) tier = 1;
+
+  return {
+    ...base,
+    mode: "auto",
+    tier,
+    skillScore: DDA_TIER_MIDPOINTS[tier],
+  };
+}
+
+export function loadArenaDda(
+  getItem: (k: string) => string | null,
+  history?: HistoryStore | null,
+): ArenaDdaState {
+  try {
+    const raw = getItem(ARENA_DDA_KEY);
+    if (!raw) return estimateInitialDdaFromHistory(history);
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return estimateInitialDdaFromHistory(history);
+    const mode: ArenaDiffMode = isArenaDiffMode(parsed.mode) ? parsed.mode : "auto";
+    const tier: ArenaDdaTier =
+      mode !== "auto"
+        ? tierFromDiffMode(mode)
+        : isArenaDdaTier(parsed.tier)
+          ? parsed.tier
+          : 2;
+    const rawScore = typeof parsed.skillScore === "number" && Number.isFinite(parsed.skillScore)
+      ? parsed.skillScore
+      : DDA_TIER_MIDPOINTS[tier];
+    const skillScore = Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10));
+    const slowRaw = parsed.slowChars;
+    const slowChars: Record<string, number> = {};
+    if (slowRaw && typeof slowRaw === "object" && !Array.isArray(slowRaw)) {
+      for (const [k, v] of Object.entries(slowRaw as Record<string, unknown>)) {
+        if (isSafeCharKey(k) && typeof v === "number" && Number.isFinite(v) && v > 0) {
+          slowChars[k] = Math.min(5, Math.round(v));
+        }
+      }
+    }
+    return {
+      mode,
+      tier,
+      skillScore,
+      fastStreak: 0,
+      missStreak: 0,
+      slowChars: pruneSlowChars(slowChars),
+    };
+  } catch {
+    return estimateInitialDdaFromHistory(history);
+  }
+}
+
+export function saveArenaDda(setItem: (k: string, v: string) => void, dda: ArenaDdaState): void {
+  const payload = {
+    mode: dda.mode,
+    tier: dda.tier,
+    skillScore: dda.skillScore,
+    slowChars: pruneSlowChars(dda.slowChars),
+  };
+  setItem(ARENA_DDA_KEY, JSON.stringify(payload));
 }
 
 export function loadArenaPrefs(getItem: (k: string) => string | null): {

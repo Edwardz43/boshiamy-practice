@@ -2943,6 +2943,7 @@ export default function App(): JSX.Element {
             reps={KEY_REPS}
             missChars={missChars}
             wordbook={wordbook}
+            history={history}
             soundOn={soundOn}
             sheetOpen={showSettings || showKb || showShortTable || showRpg}
             onToggleSound={toggleSound}
@@ -3302,6 +3303,7 @@ export default function App(): JSX.Element {
           reps={KEY_REPS}
           missChars={missChars}
           wordbook={wordbook}
+          history={history}
           soundOn={soundOn}
           sheetOpen={showRpg || themeOpen || shortcutsOpen}
           onToggleSound={toggleSound}

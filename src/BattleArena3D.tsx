@@ -5,10 +5,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import type { GrokTheme } from "./theme";
 import type { Table } from "./articleText";
-import type { DrillMode } from "./historyLogic";
+import type { DrillMode, HistoryStore } from "./historyLogic";
 import type { ShortCharItem } from "./shortLogic";
 import { loadTable } from "./tableLoader";
 import {
+  ARENA_DDA_TIERS,
+  ARENA_DIFF_CYCLE,
   ARENA_FLAGS,
   ARENA_HERO_KEY,
   ARENA_RULE_KEY,
@@ -20,12 +22,17 @@ import {
   bossNameForCycle,
   createArenaState,
   drawNextArenaQuestion,
+  loadArenaDda,
   loadArenaPrefs,
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
+  saveArenaDda,
   saveArenaPref,
+  setArenaDiffMode,
   type ArenaAttackKind,
+  type ArenaDdaTier,
+  type ArenaDiffMode,
   type ArenaQuestion,
   type ArenaRootSource,
   type ArenaRuleMode,
@@ -93,6 +100,7 @@ export interface ArenaDebugApi {
   getQuestion: () => ArenaQuestion;
   setSkin: (skin: ArenaSkin) => void;
   setHeroClass: (heroClass: FantasyHeroClass) => void;
+  setDiffMode: (mode: ArenaDiffMode) => void;
   setBossActive: (active: boolean) => void;
   triggerAttackDemo: (kind: ArenaAttackKind) => void;
   triggerSkillDemo: (kind: ArenaAttackKind) => void;
@@ -115,6 +123,7 @@ export default function BattleArena3D(props: {
   reps: Record<string, string>;
   missChars: Record<string, number>;
   wordbook: string[];
+  history?: HistoryStore;
   soundOn: boolean;
   sheetOpen?: boolean;
   onToggleSound: () => void;
@@ -132,9 +141,10 @@ export default function BattleArena3D(props: {
   mobileRpgCapsule?: ReactNode;
   mobileSheets?: ReactNode;
 }): JSX.Element {
-  const { theme, isMobile, roots, chars, reps, missChars, wordbook, soundOn } = props;
+  const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn } = props;
 
   const initialPrefs = useMemo(() => loadArenaPrefs(safeGetItem), []);
+  const initialDda = useMemo(() => loadArenaDda(safeGetItem, history), []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ArenaEngineHandle | null>(null);
   const questionIdRef = useRef(1);
@@ -147,31 +157,49 @@ export default function BattleArena3D(props: {
   const impactTimerRef = useRef<number | null>(null);
   const lastKeyFlashRef = useRef<number | null>(null);
 
-  const [state, setState] = useState<ArenaState>(() => createArenaState(initialPrefs));
+  const [state, setState] = useState<ArenaState>(() =>
+    createArenaState({ ...initialPrefs, dda: initialDda }),
+  );
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const [phraseTable, setPhraseTable] = useState<Table | null>(null);
 
-  // Lazy-load liu-table.json only when the user visits the phrases track
+  // Lazy-load liu-table.json for phrases track OR Lv.4/5 advanced/boss character pools
   useEffect(() => {
-    if (state.track !== "phrases" || phraseTable) return;
+    if ((state.track !== "phrases" && state.dda.tier < 4) || phraseTable) return;
     let alive = true;
     loadTable()
       .then((tbl) => {
         if (alive) setPhraseTable(tbl);
       })
       .catch(() => {
-        /* fallback CHARS phrase pool remains active */
+        /* fallback CHARS pools remain active */
       });
     return () => {
       alive = false;
     };
-  }, [state.track, phraseTable]);
+  }, [state.track, state.dda.tier, phraseTable]);
+
+  // Persist DDA state & sync 3D enemy speed multiplier
+  useEffect(() => {
+    saveArenaDda(safeSetItem, state.dda);
+    engineRef.current?.setDifficultyScale(ARENA_DDA_TIERS[state.dda.tier].enemySpeedMult);
+  }, [state.dda]);
 
   const poolData = useMemo(
-    () => ({ roots, chars, reps, missChars, wordbook, phraseTable, track: state.track }),
-    [roots, chars, reps, missChars, wordbook, phraseTable, state.track],
+    () => ({
+      roots,
+      chars,
+      reps,
+      missChars,
+      slowChars: state.dda.slowChars,
+      wordbook,
+      phraseTable,
+      ddaTier: state.dda.tier,
+      track: state.track,
+    }),
+    [roots, chars, reps, missChars, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track],
   );
   const poolDataRef = useRef(poolData);
   poolDataRef.current = poolData;
@@ -179,7 +207,17 @@ export default function BattleArena3D(props: {
   const [question, setQuestion] = useState<ArenaQuestion>(() => {
     const draw = drawNextArenaQuestion({
       id: questionIdRef.current++,
-      data: { roots, chars, reps, missChars, wordbook, phraseTable: null, track: initialPrefs.track },
+      data: {
+        roots,
+        chars,
+        reps,
+        missChars,
+        slowChars: initialDda.slowChars,
+        wordbook,
+        phraseTable: null,
+        ddaTier: initialDda.tier,
+        track: initialPrefs.track,
+      },
       isMobile,
       isBossUlt: false,
       recentKeys: [],
@@ -243,11 +281,23 @@ export default function BattleArena3D(props: {
   }, []);
 
   const drawNext = useCallback(
-    (opts?: { track?: ArenaTrack; isBossUlt?: boolean }) => {
+    (opts?: {
+      track?: ArenaTrack;
+      isBossUlt?: boolean;
+      ddaTier?: ArenaDdaTier;
+      slowChars?: Record<string, number>;
+    }) => {
       const nextTrack = opts?.track ?? stateRef.current.track;
+      const nextTier = opts?.ddaTier ?? stateRef.current.dda.tier;
+      const nextSlowChars = opts?.slowChars ?? stateRef.current.dda.slowChars;
       const draw = drawNextArenaQuestion({
         id: questionIdRef.current++,
-        data: { ...poolDataRef.current, track: nextTrack },
+        data: {
+          ...poolDataRef.current,
+          track: nextTrack,
+          ddaTier: nextTier,
+          slowChars: nextSlowChars,
+        },
         isMobile,
         isBossUlt: Boolean(opts?.isBossUlt),
         recentKeys: recentKeysRef.current,
@@ -281,6 +331,7 @@ export default function BattleArena3D(props: {
         }
       },
     });
+    engine.setDifficultyScale(ARENA_DDA_TIERS[stateRef.current.dda.tier].enemySpeedMult);
     engineRef.current = engine;
     const raf = window.requestAnimationFrame(() => {
       questionStartRef.current = Date.now();
@@ -322,7 +373,7 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     const q = questionRef.current;
     if (cur.phase !== "playing" || cur.ruleMode !== "arcade") return;
-    const res = resolveArenaTimeout(cur, q);
+    const res = resolveArenaTimeout(cur, q, { isMobile });
     setState(res.state);
     engineRef.current?.triggerMiss();
     if (soundOn) playArenaMissSound();
@@ -339,11 +390,14 @@ export default function BattleArena3D(props: {
     } else if (res.state.phase === "gameover") {
       showBanner("防線失守！按 Enter 再戰", "bad", 2000);
       return;
+    } else if (res.ddaChanged) {
+      const nextSpec = ARENA_DDA_TIERS[res.ddaChanged.to];
+      showBanner(`🛡️ 節奏調整：${nextSpec.badge}`, "ok", 1450);
     } else {
       showBanner(`時間到（正解 ${q.displayCode}）`, "bad", 1200);
     }
-    drawNext({ isBossUlt: false });
-  }, [drawNext, props, showBanner, soundOn]);
+    drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+  }, [drawNext, isMobile, props, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen)
   useEffect(() => {
@@ -373,7 +427,7 @@ export default function BattleArena3D(props: {
       if (!raw) return;
 
       const ms = Math.max(10, Date.now() - questionStartRef.current);
-      const res = resolveArenaAnswer(cur, q, raw, ms);
+      const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile });
       setState(res.state);
 
       if (res.ok) {
@@ -384,13 +438,14 @@ export default function BattleArena3D(props: {
           correct: true,
           ms,
         });
+        const nextDdaOpts = { ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars };
         if (res.isUlt) {
           engineRef.current?.triggerAttack("ult", res.state.combo, { isCrit: res.isCrit });
           if (soundOn) playArenaUltimateSound(cur.skin);
           flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體`);
           showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
           showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
-          drawNext({ isBossUlt: false });
+          drawNext({ isBossUlt: false, ...nextDdaOpts });
         } else if (res.phraseCompleted === false && res.nextQuestion && res.phraseStep) {
           const chargeRatio = res.event.chargeRatio ?? 0.5;
           engineRef.current?.triggerAttack("phrase-step", res.state.combo, {
@@ -400,7 +455,17 @@ export default function BattleArena3D(props: {
           if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio);
           showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total} +${res.killsGained}`, "step");
           flashKillText(res.event.label);
-          if (res.levelUp) {
+          if (res.ddaChanged) {
+            const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
+            const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+            showBanner(
+              res.ddaChanged.to > res.ddaChanged.from
+                ? `⬆️ 段位提升：${spec.badge}（限時 ${(tMs / 1000).toFixed(1)}s · 擊破 ${spec.killMult}×）`
+                : `🛡️ 節奏調整：${spec.badge}`,
+              res.ddaChanged.to > res.ddaChanged.from ? "level" : "ok",
+              1800,
+            );
+          } else if (res.levelUp) {
             showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
           }
           questionStartRef.current = Date.now();
@@ -426,11 +491,21 @@ export default function BattleArena3D(props: {
             if (soundOn) playArenaBossSpawnSound();
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
             showBanner(`👑 ${cur.bossName} 現身！下一題免扣心必殺戰`, "boss", 2100);
-            drawNext({ isBossUlt: true });
+            drawNext({ isBossUlt: true, ...nextDdaOpts });
           } else {
             if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit);
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
-            if (res.levelUp) {
+            if (res.ddaChanged) {
+              const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
+              const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+              showBanner(
+                res.ddaChanged.to > res.ddaChanged.from
+                  ? `⬆️ 段位提升：${spec.badge}（限時 ${(tMs / 1000).toFixed(1)}s · 擊破 ${spec.killMult}×）`
+                  : `🛡️ 節奏調整：${spec.badge}`,
+                res.ddaChanged.to > res.ddaChanged.from ? "level" : "ok",
+                1800,
+              );
+            } else if (res.levelUp) {
               showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
             } else if (res.attackKind === "arcane") {
               showBanner(`🌟 ${res.skillName}「${q.phraseText ?? q.prompt}」！全場奧義爆破！`, "crit", 1500);
@@ -439,9 +514,9 @@ export default function BattleArena3D(props: {
             } else if (res.isCrit && res.usedShort && cur.track === "short") {
               showBanner("⚡ 居合瞬斬！雙倍集氣！", "crit", 1100);
             } else if (res.isCrit) {
-              showBanner(`⚡ 2 秒內爆擊・${res.skillName}！`, "crit", 1050);
+              showBanner(`⚡ ${(q.critWindowMs / 1000).toFixed(1)} 秒內爆擊・${res.skillName}！`, "crit", 1050);
             }
-            drawNext({ isBossUlt: false });
+            drawNext({ isBossUlt: false, ...nextDdaOpts });
           }
         }
       } else {
@@ -457,17 +532,26 @@ export default function BattleArena3D(props: {
         props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
         if (q.isBossUlt) {
           showBanner(`必殺題未中（正解 ${q.displayCode}）· 免扣心！`, "bad", 1600);
-          drawNext({ isBossUlt: false });
+          drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
         } else if (res.state.phase === "gameover") {
           showBanner("防線失守！按 Enter 再戰", "bad", 2000);
+        } else if (res.ddaChanged) {
+          const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
+          showBanner(`🛡️ 節奏調整：${spec.badge}`, "ok", 1450);
+          setTyped("");
+          if (cur.ruleMode === "arcade") {
+            drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+          }
         } else {
           showBanner(`未命中 · 正解 ${q.displayCode}`, "bad", 1200);
           setTyped("");
-          if (cur.ruleMode === "arcade") drawNext({ isBossUlt: false });
+          if (cur.ruleMode === "arcade") {
+            drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+          }
         }
       }
     },
-    [drawNext, flashKillText, props, showBanner, showImpactCallout, soundOn],
+    [drawNext, flashKillText, isMobile, props, showBanner, showImpactCallout, soundOn],
   );
 
   const handleSkip = useCallback(() => {
@@ -487,12 +571,38 @@ export default function BattleArena3D(props: {
       heroClass: cur.heroClass,
       track: cur.track,
       ruleMode: cur.ruleMode,
+      dda: cur.dda,
     });
     setState(next);
     engineRef.current?.setBossActive(false);
-    drawNext({ track: cur.track, isBossUlt: false });
+    drawNext({ track: cur.track, isBossUlt: false, ddaTier: cur.dda.tier, slowChars: cur.dda.slowChars });
     showBanner("🔥 戰場重啟！全速開轟！", "ok", 1100);
   }, [drawNext, showBanner]);
+
+  const applyDiffMode = useCallback(
+    (nextMode: ArenaDiffMode) => {
+      const cur = stateRef.current;
+      const nextDda = setArenaDiffMode(cur.dda, nextMode);
+      setState((s) => ({ ...s, dda: nextDda }));
+      const spec = ARENA_DDA_TIERS[nextDda.tier];
+      const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+      showBanner(
+        nextMode === "auto"
+          ? `🔄 已切換自動調階（目前 ${spec.badge}）`
+          : `🎯 鎖定難度：${spec.badge}（限時 ${(tMs / 1000).toFixed(1)}s · 擊破 ${spec.killMult}×）`,
+        nextMode === "t5" ? "boss" : "ok",
+        1450,
+      );
+      drawNext({ isBossUlt: false, ddaTier: nextDda.tier, slowChars: nextDda.slowChars });
+    },
+    [drawNext, isMobile, showBanner],
+  );
+
+  const handleCycleDiffMode = useCallback(() => {
+    const idx = ARENA_DIFF_CYCLE.indexOf(stateRef.current.dda.mode);
+    const nextMode = ARENA_DIFF_CYCLE[(idx + 1) % ARENA_DIFF_CYCLE.length];
+    applyDiffMode(nextMode);
+  }, [applyDiffMode]);
 
   const handleSwitchSkin = useCallback((nextSkin: ArenaSkin) => {
     saveArenaPref(safeSetItem, ARENA_SKIN_KEY, nextSkin);
@@ -633,6 +743,7 @@ export default function BattleArena3D(props: {
       getQuestion: () => questionRef.current,
       setSkin: (s) => handleSwitchSkin(s),
       setHeroClass: (c) => handleSwitchHeroClass(c),
+      setDiffMode: (m) => applyDiffMode(m),
       setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
       triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10, { isCrit: kind === "crit" }),
       triggerSkillDemo: (kind) => {
@@ -660,7 +771,7 @@ export default function BattleArena3D(props: {
         engineRef.current?.triggerAttack("crit", 5, { isCrit: true });
         flashKillText("⚡ 爆擊！擊破 24 體");
         showImpactCallout("⚡ 暴擊斬 +24", "crit");
-        showBanner("⚡ 2 秒內爆擊橫掃！", "crit", 1800);
+        showBanner("⚡ 爆擊橫掃！", "crit", 1800);
       },
       triggerUltimateDemo: () => {
         setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 75, flags: Math.max(1, prev.flags) }));
@@ -673,16 +784,16 @@ export default function BattleArena3D(props: {
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [drawNext, flashKillText, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
+  }, [applyDiffMode, drawNext, flashKillText, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
 
+  const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const timeLimit = question.timeLimitMs;
   const remainingMs = Math.max(0, timeLimit - elapsedMs);
   const remainingPct =
     state.ruleMode === "arcade"
       ? Math.max(0, Math.min(100, (remainingMs / Math.max(1, timeLimit)) * 100))
       : 100;
-  // Position of the 2-second crit marker on the remaining bar (from the right edge toward zero,
-  // or measured cleanly as "left elapsed": elapsed 0→timeLimit, crit zone is first 2s!).
+  // Position of the dynamic fast-crit marker on the remaining bar
   const critPct = Math.min(100, (question.critWindowMs / Math.max(1, timeLimit)) * 100);
   const inCritWindow = elapsedMs <= question.critWindowMs;
   const elapsedPct = Math.max(0, Math.min(100, (elapsedMs / Math.max(1, timeLimit)) * 100));
@@ -759,6 +870,14 @@ export default function BattleArena3D(props: {
                   ))
                 )}
                 <span className="arena3d-lv-pill">Lv.{state.level}</span>
+                <span
+                  className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
+                  data-testid="arena3d-dda-badge"
+                  title={`動態難度：${ddaSpec.name}（限時 ${((isMobile ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1)}s · 擊破 ${ddaSpec.killMult}×）`}
+                >
+                  {ddaSpec.icon} {ddaSpec.name}
+                  {ddaSpec.killMult > 1 ? ` ${ddaSpec.killMult}×` : ""}
+                </span>
               </div>
               <div className="arena3d-kills" data-testid="arena3d-kills">
                 擊破 <strong>{state.totalKills}</strong> 體
@@ -795,6 +914,16 @@ export default function BattleArena3D(props: {
                 title="切換奇幻地城 / 科幻機甲"
               >
                 {state.skin === "mecha" ? "🦾 機甲" : "⚔️ 奇幻"}
+              </button>
+              <button
+                type="button"
+                className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
+                data-testid="arena3d-diff-toggle"
+                onClick={handleCycleDiffMode}
+                aria-label="切換動態難度模式"
+                title="點擊循環：自動調階 → 暖身 → 精銳 → 修羅"
+              >
+                {state.dda.mode === "auto" ? "自動" : "鎖"}·{ddaSpec.name}
               </button>
               <button
                 type="button"
@@ -944,8 +1073,16 @@ export default function BattleArena3D(props: {
                   className="arena3d-ghost-btn"
                   onClick={() => {
                     saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
-                    setState((s) => ({ ...createArenaState({ skin: s.skin, track: s.track, ruleMode: "zen" }) }));
-                    drawNext({ isBossUlt: false });
+                    setState((s) => ({
+                      ...createArenaState({
+                        skin: s.skin,
+                        heroClass: s.heroClass,
+                        track: s.track,
+                        ruleMode: "zen",
+                        dda: s.dda,
+                      }),
+                    }));
+                    drawNext({ isBossUlt: false, ddaTier: stateRef.current.dda.tier, slowChars: stateRef.current.dda.slowChars });
                   }}
                 >
                   切護心模式續戰
@@ -1063,7 +1200,7 @@ export default function BattleArena3D(props: {
                       : hasShortUpgrade
                         ? "⚡ 此字有簡碼・打出簡碼升級居合瞬斬！"
                         : inCritWindow
-                          ? "⚡ 2 秒內送出＝爆擊橫掃！"
+                          ? `⚡ ${(question.critWindowMs / 1000).toFixed(1)} 秒內送出＝爆擊橫掃！`
                           : question.isBossUlt
                             ? "答錯不扣心，大膽出手！"
                             : "按 / 顯示提示 · Space / Enter 發射"}
@@ -1071,7 +1208,7 @@ export default function BattleArena3D(props: {
                 </div>
               </div>
 
-              {/* Progress bar showing 2s Fast-Crit Marker */}
+              {/* Progress bar showing dynamic Fast-Crit Marker */}
               <div className="arena3d-timer-track" aria-hidden="true">
                 {state.ruleMode === "arcade" ? (
                   <div
@@ -1087,7 +1224,7 @@ export default function BattleArena3D(props: {
                 <span
                   className="arena3d-crit-marker"
                   style={{ left: `${state.ruleMode === "arcade" ? 100 - critPct : 0}%` }}
-                  title="2 秒內爆擊門檻"
+                  title={`${(question.critWindowMs / 1000).toFixed(1)} 秒內爆擊門檻`}
                 />
               </div>
               {state.lastFeedback ? (

@@ -112,9 +112,9 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
-│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、物件池、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、5 軌題庫與招式威力階層：字根疾風普攻 1.0×／常用字重擊劍氣 1.5×／弱點破邪淨化 1.8×／簡碼居合瞬斬 2.0×／詞彙奧義連攜 3.0×–3.5×、常用字打簡碼自動升級、詞彙逐字蓄力與 Boss 必殺）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與自動／暖身／精銳／修羅循環鈕、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
+│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、5 軌題庫與招式威力階層、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
 │   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
@@ -168,7 +168,7 @@ boshiamy-practice/
 
 ### 3.1 字碼表與對照表格式
 
-1. **完整字碼表 `public/liu-table.json`**（18,435 字，約 284 KB；僅在開啟文章／詞彙／查碼模式時透過 `tableLoader.ts` 延遲載入並快取）
+1. **完整字碼表 `public/liu-table.json`**（18,435 字，約 284 KB；僅在開啟文章／詞彙／查碼模式，或 3D 無雙進入詞彙軌／DDA Lv.4–5 時透過 `tableLoader.ts` 延遲載入並快取）
    - 型別：`Record<string, string>`（key 為單一中文字）
    - Value 格式：`"直接出字碼1 直接出字碼2|需選字碼1 需選字碼2"`
      - `|` 左側（以空白分隔）：空白鍵直接出字碼（`k`）。
@@ -211,6 +211,11 @@ boshiamy-practice/
 | `boshiamy-combo-fx-v1` | `"1"` \| `"0"` | 連擊狂熱特效與五聲音階音效開關（預設 `"1"` 開啟） |
 | `boshiamy-rpg-v1` | `RpgState` JSON | 冒險者遠征完整狀態（`version: 2`，含等級、經驗、金幣、粉塵、即時 `heroHp`、弱點充能 `weakCharge`、鍛造爐等級、4 項訓練所等級、關卡與當前怪物血量、寶箱、4 格裝備、背包上限 24、技能等級與配置、日誌、本次戰報） |
 | `boshiamy-rpg-capsule-v1` | `"1"` \| `"0"` | 常駐冒險者小膠囊顯示開關（預設 `"1"` 顯示；桌機專注模式自動隱藏） |
+| `boshiamy-arena-skin-v1` | `"fantasy"` \| `"mecha"` | 3D 無雙戰場世界主題（預設 `"fantasy"` 奇幻地城） |
+| `boshiamy-arena-hero-v1` | `"knight"` \| `"mage"` \| `"barbarian"` \| `"rogue"` | 奇幻無雙預設職業（預設 `"knight"` 聖騎士） |
+| `boshiamy-arena-track-v1` | `"roots"` \| `"chars"` \| `"short"` \| `"phrases"` \| `"weak"` | 3D 無雙目前練習軌道（預設 `"chars"`） |
+| `boshiamy-arena-rule-v1` | `"arcade"` \| `"zen"` | 3D 無雙規則模式（街機 3 心限時／護心不扣血） |
+| `boshiamy-arena-dda-v1` | `ArenaDdaState` JSON（`{ mode, tier, skillScore, slowChars }`） | 5 階動態難度（`auto`／`t1`–`t5`）、平滑能力分與慢字加權表（上限 60 鍵，具防原型污染驗證；首次缺值由近 7 日 `history` 冷啟動估算） |
 
 - **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook?, bestCombo?, rpg? }`（`settings` 另含可選 `rpgCapsule?`）。
 - **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染；`rpg` 同步採進度優先冪等策略（`mergeRpgStates`）防資源灌水。
