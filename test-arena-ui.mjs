@@ -81,6 +81,34 @@ if (diagKnight.backend === "webgl2") {
   assert.ok(diagKnight.triangles > 5000, "expected sculpted triangles > 5000, got: " + diagKnight.triangles);
 }
 
+// 0. Default Desktop Ready / Standby screen (must NOT auto-start or spoil question)
+const readyDesktop = await p.evaluate(() => ({
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
+  hearts: window.__ARENA3D_DEBUG__.getState().hearts,
+  hasDock: Boolean(document.querySelector('[data-testid="arena3d-ready-dock"]')),
+  hasStartBtn: Boolean(document.querySelector('[data-testid="arena3d-start-btn"]')),
+  hasPrompt: Boolean(document.querySelector('[data-testid="arena3d-prompt"]')),
+}));
+console.log("desktop ready check:", JSON.stringify(readyDesktop));
+assert.equal(readyDesktop.phase, "ready", "expected initial phase to be ready");
+assert.equal(readyDesktop.hasDock, true, "expected ready dock visible");
+assert.equal(readyDesktop.hasStartBtn, true, "expected start button visible");
+assert.equal(readyDesktop.hasPrompt, false, "question prompt must NOT show before starting");
+await p.waitForTimeout(900);
+const readyAfterWait = await p.evaluate(() => ({
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
+  hearts: window.__ARENA3D_DEBUG__.getState().hearts,
+}));
+assert.equal(readyAfterWait.phase, "ready", "arena must stay in ready phase without auto-starting");
+assert.equal(readyAfterWait.hearts, 3, "hearts must stay full while waiting in ready phase");
+await p.screenshot({ path: path.join(SHOT_DIR, "00-fantasy-ready.png") });
+
+// Click Start button to begin battle
+await p.click('[data-testid="arena3d-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+await p.waitForTimeout(220);
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "playing");
+
 // 1. Default Desktop Fantasy Knight + varied Skeleton horde + medieval courtyard
 await p.screenshot({ path: path.join(SHOT_DIR, "01-fantasy-knight.png") });
 const shot1Buf = await p.locator('[data-testid="arena3d-canvas"]').screenshot();
@@ -208,6 +236,9 @@ await p.keyboard.press("Alt+Digit0");
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 15000 });
 const diagRemount = await waitForModels(p, "mecha", "desktop-remount");
 console.log("after remount diagnostics:", JSON.stringify(diagRemount));
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "ready", "remount should re-enter ready standby");
+await p.click('[data-testid="arena3d-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
 
 // 12. Desktop DDA toggle cycle (auto -> t1 -> t3 -> t5 修羅) + persistence across reload
 await p.click('[data-testid="arena3d-skin-toggle"]');
@@ -241,18 +272,28 @@ assert.match(shuraCheck.toggle, /鎖·修羅/);
 assert.ok(shuraCheck.stored && shuraCheck.stored.includes('"t5"'), "expected DDA t5 persisted in localStorage");
 await p.screenshot({ path: path.join(SHOT_DIR, "12-shura-dda.png") });
 
-// Reload page & verify localStorage persistence restores Shura t5
+// Reload page & verify localStorage persistence restores Shura t5 in ready standby phase
 await p.reload({ waitUntil: "networkidle" });
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
 await waitForModels(p, "fantasy", "desktop-dda-reload", "knight");
+const reloadedReady = await p.evaluate(() => ({
+  mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
+  tier: window.__ARENA3D_DEBUG__.getState().dda.tier,
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
+}));
+assert.equal(reloadedReady.mode, "t5", "expected t5 persisted after reload");
+assert.equal(reloadedReady.tier, 5, "expected tier 5 persisted after reload");
+assert.equal(reloadedReady.phase, "ready", "expected reload to enter ready standby phase");
+await p.click('[data-testid="arena3d-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
 const reloadedDda = await p.evaluate(() => ({
   mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
   tier: window.__ARENA3D_DEBUG__.getState().dda.tier,
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
   timeLimitMs: window.__ARENA3D_DEBUG__.getQuestion().timeLimitMs,
 }));
-assert.equal(reloadedDda.mode, "t5", "expected t5 persisted after reload");
-assert.equal(reloadedDda.tier, 5, "expected tier 5 persisted after reload");
-assert.equal(reloadedDda.timeLimitMs, 2800, "expected 2800ms after reload");
+assert.equal(reloadedDda.phase, "playing");
+assert.equal(reloadedDda.timeLimitMs, 2800, "expected 2800ms after reload & start");
 console.log("dda persistence reload ok:", JSON.stringify(reloadedDda));
 // Cycle once more back to auto
 await p.click('[data-testid="arena3d-diff-toggle"]');
@@ -286,6 +327,28 @@ await mp.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 25000 });
 await mp.waitForSelector('[data-testid="os-kb"]', { timeout: 10000 });
 await waitForModels(mp, "fantasy", "mobile-fantasy-knight", "knight");
 await mp.waitForTimeout(900);
+
+const mobileReadyMetrics = await mp.evaluate(() => ({
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
+  hasDock: Boolean(document.querySelector('[data-testid="arena3d-ready-dock"]')),
+  hasPrompt: Boolean(document.querySelector('[data-testid="arena3d-prompt"]')),
+  inputs: document.querySelectorAll("input, textarea").length,
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+}));
+console.log("mobile ready metrics:", JSON.stringify(mobileReadyMetrics));
+assert.equal(mobileReadyMetrics.phase, "ready", "mobile should enter ready standby phase");
+assert.equal(mobileReadyMetrics.hasDock, true, "mobile ready dock should be visible");
+assert.equal(mobileReadyMetrics.hasPrompt, false, "mobile prompt must NOT show before starting");
+assert.equal(mobileReadyMetrics.inputs, 0, "mobile ready arena MUST have zero <input>/<textarea>");
+assert.ok(mobileReadyMetrics.scrollW <= mobileReadyMetrics.innerW + 1, "mobile ready horizontal overflow: " + JSON.stringify(mobileReadyMetrics));
+await mp.screenshot({ path: path.join(SHOT_DIR, "00-mobile-ready.png") });
+
+// Tap Start button on mobile
+await mp.locator('[data-testid="arena3d-start-btn"]').tap();
+await mp.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+await mp.waitForTimeout(220);
+assert.equal(await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "playing");
 
 const mobileMetrics = await mp.evaluate(() => ({
   inputs: document.querySelectorAll("input, textarea").length,

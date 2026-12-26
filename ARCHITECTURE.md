@@ -112,9 +112,9 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與自動／暖身／精銳／修羅循環鈕、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
-│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、5 軌題庫與招式威力階層、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
+│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setStandby 備戰低速巡邏待機、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
 │   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器

@@ -108,8 +108,10 @@ export type ArenaCombatEvent = {
   label: string;
 };
 
+export type ArenaPhase = "ready" | "playing" | "paused" | "gameover";
+
 export type ArenaState = {
-  phase: "playing" | "paused" | "gameover";
+  phase: ArenaPhase;
   skin: ArenaSkin;
   heroClass: FantasyHeroClass;
   track: ArenaTrack;
@@ -451,12 +453,14 @@ export function flagNameForIndex(skin: ArenaSkin, index: number): string {
 }
 
 export function createArenaState(opts?: {
+  phase?: ArenaPhase;
   skin?: ArenaSkin;
   heroClass?: FantasyHeroClass;
   track?: ArenaTrack;
   ruleMode?: ArenaRuleMode;
   dda?: ArenaDdaState;
 }): ArenaState {
+  const phase = opts?.phase ?? "playing";
   const skin = opts?.skin ?? "fantasy";
   const heroClass = opts?.heroClass ?? "knight";
   const track = opts?.track ?? "chars";
@@ -465,7 +469,7 @@ export function createArenaState(opts?: {
     ? { ...opts.dda, slowChars: { ...opts.dda.slowChars } }
     : createDefaultDdaState();
   return {
-    phase: "playing",
+    phase,
     skin,
     heroClass,
     track,
@@ -487,6 +491,16 @@ export function createArenaState(opts?: {
     correct: 0,
     critCount: 0,
     ultCount: 0,
+    lastFeedback: "",
+    lastVerdict: null,
+  };
+}
+
+export function startArenaBattle(prev: ArenaState): ArenaState {
+  return {
+    ...prev,
+    phase: "playing",
+    hearts: prev.maxHearts,
     lastFeedback: "",
     lastVerdict: null,
   };

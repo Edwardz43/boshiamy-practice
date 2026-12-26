@@ -30,6 +30,7 @@ import {
   saveArenaDda,
   saveArenaPref,
   setArenaDiffMode,
+  startArenaBattle,
   type ArenaAttackKind,
   type ArenaDdaTier,
   type ArenaDiffMode,
@@ -102,6 +103,7 @@ export interface ArenaDebugApi {
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setDiffMode: (mode: ArenaDiffMode) => void;
   setBossActive: (active: boolean) => void;
+  startBattle: () => void;
   triggerAttackDemo: (kind: ArenaAttackKind) => void;
   triggerSkillDemo: (kind: ArenaAttackKind) => void;
   forceBossUltDemo: () => void;
@@ -158,7 +160,7 @@ export default function BattleArena3D(props: {
   const lastKeyFlashRef = useRef<number | null>(null);
 
   const [state, setState] = useState<ArenaState>(() =>
-    createArenaState({ ...initialPrefs, dda: initialDda }),
+    createArenaState({ ...initialPrefs, dda: initialDda, phase: "ready" }),
   );
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -332,6 +334,7 @@ export default function BattleArena3D(props: {
       },
     });
     engine.setDifficultyScale(ARENA_DDA_TIERS[stateRef.current.dda.tier].enemySpeedMult);
+    engine.setStandby(stateRef.current.phase === "ready");
     engineRef.current = engine;
     const raf = window.requestAnimationFrame(() => {
       questionStartRef.current = Date.now();
@@ -362,12 +365,35 @@ export default function BattleArena3D(props: {
   }, [state.bossActive]);
 
   useEffect(() => {
-    engineRef.current?.setPaused(state.phase !== "playing" || Boolean(props.sheetOpen));
+    engineRef.current?.setPaused(
+      state.phase === "paused" || state.phase === "gameover" || Boolean(props.sheetOpen),
+    );
   }, [state.phase, props.sheetOpen]);
+
+  useEffect(() => {
+    engineRef.current?.setStandby(state.phase === "ready");
+  }, [state.phase]);
 
   useEffect(() => {
     engineRef.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
+
+  const handleStartBattle = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur.phase !== "ready") return;
+    if (soundOn) unlockAudio();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setState((s) => startArenaBattle(s));
+    drawNext({
+      track: cur.track,
+      isBossUlt: false,
+      ddaTier: cur.dda.tier,
+      slowChars: cur.dda.slowChars,
+    });
+    showBanner("⚔️ 戰鬥開始！全速迎擊！", "ok", 1100);
+  }, [drawNext, showBanner, soundOn]);
 
   const handleTimeout = useCallback(() => {
     const cur = stateRef.current;
@@ -652,7 +678,7 @@ export default function BattleArena3D(props: {
 
   const handleTogglePause = useCallback(() => {
     setState((s) => {
-      if (s.phase === "gameover") return s;
+      if (s.phase === "gameover" || s.phase === "ready") return s;
       return { ...s, phase: s.phase === "paused" ? "playing" : "paused" };
     });
   }, []);
@@ -691,6 +717,13 @@ export default function BattleArena3D(props: {
       if (props.sheetOpen || isEditableTarget(ev.target)) return;
 
       const cur = stateRef.current;
+      if (cur.phase === "ready") {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          handleStartBattle();
+        }
+        return;
+      }
       if (cur.phase === "gameover") {
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
@@ -733,7 +766,7 @@ export default function BattleArena3D(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleRestart, handleSkip, handleTogglePause, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
 
   // Register safe QA debug hooks for Playwright visual inspection
   useEffect(() => {
@@ -745,6 +778,7 @@ export default function BattleArena3D(props: {
       setHeroClass: (c) => handleSwitchHeroClass(c),
       setDiffMode: (m) => applyDiffMode(m),
       setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
+      startBattle: () => handleStartBattle(),
       triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10, { isCrit: kind === "crit" }),
       triggerSkillDemo: (kind) => {
         engineRef.current?.triggerAttack(kind, 10, { isCrit: true, chargeRatio: 0.75 });
@@ -784,7 +818,7 @@ export default function BattleArena3D(props: {
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, drawNext, flashKillText, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
+  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const timeLimit = question.timeLimitMs;
@@ -815,11 +849,20 @@ export default function BattleArena3D(props: {
       ? "🌟 絕世奧義 3.5×"
       : `${activeSkillSpec.icon} ${activeSkillSpec.name} ${activeSkillSpec.multLabel}`;
 
+  const isReady = state.phase === "ready";
+  const readyHeroLabel =
+    state.skin === "fantasy"
+      ? (FANTASY_HEROES.find((h) => h.id === state.heroClass)?.label ?? "⚔️ 聖騎士")
+      : "🦾 機甲戰士";
+  const readyTrackLabel = ARENA_TRACKS.find((t) => t.id === state.track)?.label ?? "常用字";
+  const readySec = ((isMobile ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
+
   return (
     <div
       className={"arena3d-root" + (isMobile ? " is-mobile" : "") + (state.skin === "fantasy" ? " is-fantasy" : " is-mecha")}
       data-testid="arena3d-root"
       data-skin={state.skin}
+      data-phase={state.phase}
       data-boss={state.bossActive ? "true" : "false"}
     >
       {/* Mobile mode switcher bar so users can jump between 3D Arena & classic drills effortlessly */}
@@ -944,15 +987,17 @@ export default function BattleArena3D(props: {
               >
                 {soundOn ? "🔊" : "🔇"}
               </button>
-              <button
-                type="button"
-                className="arena3d-chip-btn is-icon"
-                data-testid="arena3d-pause-btn"
-                aria-label={state.phase === "paused" ? "繼續" : "暫停"}
-                onClick={handleTogglePause}
-              >
-                {state.phase === "paused" ? "▶" : "⏸"}
-              </button>
+              {!isReady ? (
+                <button
+                  type="button"
+                  className="arena3d-chip-btn is-icon"
+                  data-testid="arena3d-pause-btn"
+                  aria-label={state.phase === "paused" ? "繼續" : "暫停"}
+                  onClick={handleTogglePause}
+                >
+                  {state.phase === "paused" ? "▶" : "⏸"}
+                </button>
+              ) : null}
               {!isMobile ? (
                 <button
                   type="button"
@@ -1008,20 +1053,22 @@ export default function BattleArena3D(props: {
             </div>
           ) : null}
 
-          {/* Bottom-Left Flag Badges */}
-          <div className="arena3d-flags-bar" aria-label="已奪旗幟">
-            {flagNames.map((fn, idx) => {
-              const earned = idx < collectedSlotCount;
-              return (
-                <span key={fn} className={"arena3d-flag" + (earned ? " is-earned" : "")}>
-                  {fn}
-                </span>
-              );
-            })}
-            <span className="arena3d-flag-count">
-              {state.flags}/{state.maxFlags}
-            </span>
-          </div>
+          {/* Bottom-Left Flag Badges (hidden on ready screen so standby dock stays clean) */}
+          {!isReady ? (
+            <div className="arena3d-flags-bar" aria-label="已奪旗幟">
+              {flagNames.map((fn, idx) => {
+                const earned = idx < collectedSlotCount;
+                return (
+                  <span key={fn} className={"arena3d-flag" + (earned ? " is-earned" : "")}>
+                    {fn}
+                  </span>
+                );
+              })}
+              <span className="arena3d-flag-count">
+                {state.flags}/{state.maxFlags}
+              </span>
+            </div>
+          ) : null}
 
           {/* Boss Nameplate when active */}
           {state.bossActive ? (
@@ -1030,6 +1077,27 @@ export default function BattleArena3D(props: {
             </div>
           ) : null}
         </div>
+
+        {/* Ready / Standby Launch Dock */}
+        {isReady ? (
+          <div className="arena3d-ready-dock" data-testid="arena3d-ready-dock">
+            <div className="arena3d-ready-card">
+              <div className="arena3d-ready-title">⚔️ 蝦米無雙 3D · 備戰中</div>
+              <div className="arena3d-ready-meta">
+                {readyHeroLabel} · {readyTrackLabel} · {ddaSpec.badge} ·{" "}
+                {state.ruleMode === "arcade" ? `街機 ${readySec}s` : "護心不扣血"}
+              </div>
+              <button
+                type="button"
+                className="arena3d-start-btn"
+                data-testid="arena3d-start-btn"
+                onClick={handleStartBattle}
+              >
+                ⚔️ 開始戰鬥{!isMobile ? "（Enter / Space）" : ""}
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Pause / Game Over Overlay */}
         {state.phase === "paused" ? (
@@ -1116,7 +1184,9 @@ export default function BattleArena3D(props: {
             );
           })}
           {!isMobile && props.mobileRpgCapsule ? null : null}
-          {state.combo > 0 ? (
+          {isReady ? (
+            <span className="arena3d-combo-hint">選好軌道與難度即可開戰</span>
+          ) : state.combo > 0 ? (
             <span className={"arena3d-combo-pill" + (state.combo >= 7 ? " is-hot" : "")} data-testid="arena3d-combo">
               🔥 {state.combo} 連斬
             </span>
@@ -1130,109 +1200,132 @@ export default function BattleArena3D(props: {
         {/* Desktop horizontal 2-column command deck */}
         {!isMobile ? (
           <div className="arena3d-desktop-grid">
-            <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "")}>
-              <div className="arena3d-prompt-meta">
-                <div className="arena3d-meta-left">
-                  <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
-                    {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+            {isReady ? (
+              <div className="arena3d-prompt-panel is-ready" data-testid="arena3d-ready-panel">
+                <div className="arena3d-prompt-meta">
+                  <div className="arena3d-meta-left">
+                    <span className="arena3d-sub-badge">🛡️ 備戰就緒</span>
+                    <span className={`arena3d-skill-pill is-tier-${activeSkillTier}`} data-testid="arena3d-skill-pill">
+                      {skillPillLabel}
+                    </span>
+                  </div>
+                  <span className="arena3d-timer-text">尚未開始計時</span>
+                </div>
+                <div className="arena3d-ready-deck-body">
+                  <div className="arena3d-ready-emblem" aria-hidden="true">
+                    {state.skin === "fantasy" ? "⚔️" : "🦾"}
+                  </div>
+                  <div className="arena3d-ready-copy">
+                    <strong>準備好了再出擊</strong>
+                    <span>先在上方挑好職業／難度與下方練習軌道，按「開始戰鬥」或 Enter／Space 正式出擊！</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "")}>
+                <div className="arena3d-prompt-meta">
+                  <div className="arena3d-meta-left">
+                    <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
+                      {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+                    </span>
+                    <span
+                      className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
+                      data-testid="arena3d-skill-pill"
+                    >
+                      {skillPillLabel}
+                    </span>
+                  </div>
+                  <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
+                    {state.ruleMode === "arcade"
+                      ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
+                      : inCritWindow
+                        ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
+                        : "護心計時"}
                   </span>
+                </div>
+
+                <div className="arena3d-prompt-body">
+                  {question.phraseChars && question.phraseChars.length > 0 ? (
+                    <div
+                      className="arena3d-phrase-strip"
+                      data-testid="arena3d-phrase-strip"
+                      aria-label={`詞彙 ${question.phraseText ?? ""}`}
+                    >
+                      {question.phraseChars.map((pc, idx) => {
+                        const activeIdx = question.phraseIndex ?? 0;
+                        const cls =
+                          idx < activeIdx
+                            ? "is-done"
+                            : idx === activeIdx
+                              ? "is-active"
+                              : "is-wait";
+                        return (
+                          <span
+                            key={`${question.id}-${idx}-${pc.ch}`}
+                            className={`arena3d-phrase-char ${cls}`}
+                            data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
+                          >
+                            {pc.ch}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="arena3d-glyph" data-testid="arena3d-prompt">
+                      {question.prompt}
+                    </div>
+                  )}
+                  <div className="arena3d-code-area">
+                    <div className="arena3d-code-slots" aria-label={`已輸入 ${typed.toUpperCase() || "空白"}`}>
+                      {Array.from({ length: codeSlotCount }, (_, idx) => {
+                        const ch = typed[idx];
+                        return (
+                          <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
+                            {ch ? ch.toUpperCase() : "·"}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="arena3d-hint-line" data-testid="arena3d-hint">
+                      {showHint
+                        ? `提示：${question.hintText}（答案 ${question.displayCode}）`
+                        : hasShortUpgrade
+                          ? "⚡ 此字有簡碼・打出簡碼升級居合瞬斬！"
+                          : inCritWindow
+                            ? `⚡ ${(question.critWindowMs / 1000).toFixed(1)} 秒內送出＝爆擊橫掃！`
+                            : question.isBossUlt
+                              ? "答錯不扣心，大膽出手！"
+                              : "按 / 顯示提示 · Space / Enter 發射"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Progress bar showing dynamic Fast-Crit Marker */}
+                <div className="arena3d-timer-track" aria-hidden="true">
+                  {state.ruleMode === "arcade" ? (
+                    <div
+                      className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
+                      style={{ width: `${Math.max(0, 100 - elapsedPct)}%` }}
+                    />
+                  ) : (
+                    <div
+                      className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : " is-zen")}
+                      style={{ width: `${inCritWindow ? Math.max(0, 100 - (elapsedMs / question.critWindowMs) * 100) : 100}%` }}
+                    />
+                  )}
                   <span
-                    className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
-                    data-testid="arena3d-skill-pill"
-                  >
-                    {skillPillLabel}
-                  </span>
-                </div>
-                <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                  {state.ruleMode === "arcade"
-                    ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
-                    : inCritWindow
-                      ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
-                      : "護心計時"}
-                </span>
-              </div>
-
-              <div className="arena3d-prompt-body">
-                {question.phraseChars && question.phraseChars.length > 0 ? (
-                  <div
-                    className="arena3d-phrase-strip"
-                    data-testid="arena3d-phrase-strip"
-                    aria-label={`詞彙 ${question.phraseText ?? ""}`}
-                  >
-                    {question.phraseChars.map((pc, idx) => {
-                      const activeIdx = question.phraseIndex ?? 0;
-                      const cls =
-                        idx < activeIdx
-                          ? "is-done"
-                          : idx === activeIdx
-                            ? "is-active"
-                            : "is-wait";
-                      return (
-                        <span
-                          key={`${question.id}-${idx}-${pc.ch}`}
-                          className={`arena3d-phrase-char ${cls}`}
-                          data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
-                        >
-                          {pc.ch}
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="arena3d-glyph" data-testid="arena3d-prompt">
-                    {question.prompt}
-                  </div>
-                )}
-                <div className="arena3d-code-area">
-                  <div className="arena3d-code-slots" aria-label={`已輸入 ${typed.toUpperCase() || "空白"}`}>
-                    {Array.from({ length: codeSlotCount }, (_, idx) => {
-                      const ch = typed[idx];
-                      return (
-                        <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
-                          {ch ? ch.toUpperCase() : "·"}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <div className="arena3d-hint-line" data-testid="arena3d-hint">
-                    {showHint
-                      ? `提示：${question.hintText}（答案 ${question.displayCode}）`
-                      : hasShortUpgrade
-                        ? "⚡ 此字有簡碼・打出簡碼升級居合瞬斬！"
-                        : inCritWindow
-                          ? `⚡ ${(question.critWindowMs / 1000).toFixed(1)} 秒內送出＝爆擊橫掃！`
-                          : question.isBossUlt
-                            ? "答錯不扣心，大膽出手！"
-                            : "按 / 顯示提示 · Space / Enter 發射"}
-                  </div>
-                </div>
-              </div>
-
-              {/* Progress bar showing dynamic Fast-Crit Marker */}
-              <div className="arena3d-timer-track" aria-hidden="true">
-                {state.ruleMode === "arcade" ? (
-                  <div
-                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
-                    style={{ width: `${Math.max(0, 100 - elapsedPct)}%` }}
+                    className="arena3d-crit-marker"
+                    style={{ left: `${state.ruleMode === "arcade" ? 100 - critPct : 0}%` }}
+                    title={`${(question.critWindowMs / 1000).toFixed(1)} 秒內爆擊門檻`}
                   />
-                ) : (
-                  <div
-                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : " is-zen")}
-                    style={{ width: `${inCritWindow ? Math.max(0, 100 - (elapsedMs / question.critWindowMs) * 100) : 100}%` }}
-                  />
-                )}
-                <span
-                  className="arena3d-crit-marker"
-                  style={{ left: `${state.ruleMode === "arcade" ? 100 - critPct : 0}%` }}
-                  title={`${(question.critWindowMs / 1000).toFixed(1)} 秒內爆擊門檻`}
-                />
-              </div>
-              {state.lastFeedback ? (
-                <div className={`arena3d-feedback is-${state.lastVerdict ?? "ok"}`} data-testid="arena3d-feedback">
-                  {state.lastFeedback}
                 </div>
-              ) : null}
-            </div>
+                {state.lastFeedback ? (
+                  <div className={`arena3d-feedback is-${state.lastVerdict ?? "ok"}`} data-testid="arena3d-feedback">
+                    {state.lastFeedback}
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             <div className="arena3d-control-panel">
               <div className="arena3d-mini-kb" aria-hidden="true">
@@ -1257,22 +1350,22 @@ export default function BattleArena3D(props: {
                 ))}
               </div>
               <div className="arena3d-action-row">
-                <button type="button" className="arena3d-ctrl-btn" onClick={() => setShowHint(true)}>
+                <button type="button" className="arena3d-ctrl-btn" disabled={isReady} onClick={() => setShowHint(true)}>
                   提示 /
                 </button>
-                <button type="button" className="arena3d-ctrl-btn" onClick={handleSkip}>
+                <button type="button" className="arena3d-ctrl-btn" disabled={isReady} onClick={handleSkip}>
                   跳過 Esc
                 </button>
-                <button type="button" className="arena3d-ctrl-btn" onClick={pressDelete}>
+                <button type="button" className="arena3d-ctrl-btn" disabled={isReady} onClick={pressDelete}>
                   刪除 ⌫
                 </button>
                 <button
                   type="button"
                   className="arena3d-ctrl-btn is-fire"
                   data-testid="arena3d-submit-btn"
-                  onClick={() => submitAnswer()}
+                  onClick={() => (isReady ? handleStartBattle() : submitAnswer())}
                 >
-                  {state.bossActive ? "必殺發射" : "開火 Space"}
+                  {isReady ? "開始戰鬥 Space" : state.bossActive ? "必殺發射" : "開火 Space"}
                 </button>
               </div>
               <div className="arena3d-shortcut-note">
@@ -1283,97 +1376,103 @@ export default function BattleArena3D(props: {
         ) : (
           /* Mobile layout: compact problem strip + OnScreenKeyboard (ZERO <input>!) */
           <div className="arena3d-mobile-deck">
-            <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "")}>
-              {question.phraseChars && question.phraseChars.length > 0 ? (
-                <div
-                  className="arena3d-mobile-phrase-strip"
-                  data-testid="arena3d-phrase-strip"
-                  aria-label={`詞彙 ${question.phraseText ?? ""}`}
-                >
-                  {question.phraseChars.map((pc, idx) => {
-                    const activeIdx = question.phraseIndex ?? 0;
-                    const cls =
-                      idx < activeIdx
-                        ? "is-done"
-                        : idx === activeIdx
-                          ? "is-active"
-                          : "is-wait";
-                    return (
-                      <span
-                        key={`${question.id}-m-${idx}-${pc.ch}`}
-                        className={`arena3d-mobile-phrase-char ${cls}`}
-                        data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
-                      >
-                        {pc.ch}
-                      </span>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="arena3d-mobile-glyph" data-testid="arena3d-prompt">
-                  {question.prompt}
-                </div>
-              )}
-              <div className="arena3d-mobile-info">
-                <div className="arena3d-mobile-toprow">
-                  <span
-                    className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
-                    data-testid="arena3d-skill-pill"
-                  >
-                    {skillPillLabel}
-                  </span>
-                  <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                    {state.ruleMode === "arcade"
-                      ? `${(remainingMs / 1000).toFixed(1)}s`
-                      : inCritWindow
-                        ? "⚡爆擊窗"
-                        : "護心"}
-                  </span>
-                </div>
-                <div className="arena3d-code-slots is-mobile">
-                  {Array.from({ length: codeSlotCount }, (_, idx) => {
-                    const ch = typed[idx];
-                    return (
-                      <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
-                        {ch ? ch.toUpperCase() : "·"}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div className="arena3d-timer-track is-mobile" aria-hidden="true">
+            {isReady ? (
+              <div className="arena3d-mobile-prompt is-ready" data-testid="arena3d-ready-panel">
+                🛡️ 備戰就緒 · 選好職業／難度／軌道後點「開始戰鬥」
+              </div>
+            ) : (
+              <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "")}>
+                {question.phraseChars && question.phraseChars.length > 0 ? (
                   <div
-                    className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
-                    style={{ width: `${state.ruleMode === "arcade" ? Math.max(0, 100 - elapsedPct) : 100}%` }}
-                  />
-                  {state.ruleMode === "arcade" ? (
-                    <span className="arena3d-crit-marker" style={{ left: `${100 - critPct}%` }} />
+                    className="arena3d-mobile-phrase-strip"
+                    data-testid="arena3d-phrase-strip"
+                    aria-label={`詞彙 ${question.phraseText ?? ""}`}
+                  >
+                    {question.phraseChars.map((pc, idx) => {
+                      const activeIdx = question.phraseIndex ?? 0;
+                      const cls =
+                        idx < activeIdx
+                          ? "is-done"
+                          : idx === activeIdx
+                            ? "is-active"
+                            : "is-wait";
+                      return (
+                        <span
+                          key={`${question.id}-m-${idx}-${pc.ch}`}
+                          className={`arena3d-mobile-phrase-char ${cls}`}
+                          data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
+                        >
+                          {pc.ch}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="arena3d-mobile-glyph" data-testid="arena3d-prompt">
+                    {question.prompt}
+                  </div>
+                )}
+                <div className="arena3d-mobile-info">
+                  <div className="arena3d-mobile-toprow">
+                    <span
+                      className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
+                      data-testid="arena3d-skill-pill"
+                    >
+                      {skillPillLabel}
+                    </span>
+                    <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
+                      {state.ruleMode === "arcade"
+                        ? `${(remainingMs / 1000).toFixed(1)}s`
+                        : inCritWindow
+                          ? "⚡爆擊窗"
+                          : "護心"}
+                    </span>
+                  </div>
+                  <div className="arena3d-code-slots is-mobile">
+                    {Array.from({ length: codeSlotCount }, (_, idx) => {
+                      const ch = typed[idx];
+                      return (
+                        <span key={idx} className={"arena3d-keyslot" + (ch ? " is-filled" : "")}>
+                          {ch ? ch.toUpperCase() : "·"}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="arena3d-timer-track is-mobile" aria-hidden="true">
+                    <div
+                      className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
+                      style={{ width: `${state.ruleMode === "arcade" ? Math.max(0, 100 - elapsedPct) : 100}%` }}
+                    />
+                    {state.ruleMode === "arcade" ? (
+                      <span className="arena3d-crit-marker" style={{ left: `${100 - critPct}%` }} />
+                    ) : null}
+                  </div>
+                  {showHint ? (
+                    <div className="arena3d-hint-line is-mobile">
+                      {question.hintText}（{question.displayCode}）
+                    </div>
+                  ) : hasShortUpgrade ? (
+                    <div className="arena3d-hint-line is-mobile">
+                      ⚡ 簡碼升級居合瞬斬
+                    </div>
                   ) : null}
                 </div>
-                {showHint ? (
-                  <div className="arena3d-hint-line is-mobile">
-                    {question.hintText}（{question.displayCode}）
-                  </div>
-                ) : hasShortUpgrade ? (
-                  <div className="arena3d-hint-line is-mobile">
-                    ⚡ 簡碼升級居合瞬斬
-                  </div>
-                ) : null}
               </div>
-            </div>
+            )}
             <div className="arena3d-mobile-kb-wrap">
               <OnScreenKeyboard
                 theme={theme}
                 reps={reps}
                 showRoots={state.track === "roots" || showHint}
-                submitLabel={state.bossActive ? "必殺!" : "開火"}
+                submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
                 skipLabel="跳過"
-                submitDisabled={typed.length === 0 && state.track !== "roots"}
-                hintDisabled={showHint}
+                submitDisabled={isReady ? false : typed.length === 0 && state.track !== "roots"}
+                hintDisabled={isReady || showHint}
                 onLetter={pressLetter}
                 onDelete={pressDelete}
                 onHint={() => setShowHint(true)}
                 onSkip={handleSkip}
-                onSubmit={() => submitAnswer()}
+                onSubmit={() => (isReady ? handleStartBattle() : submitAnswer())}
               />
             </div>
           </div>

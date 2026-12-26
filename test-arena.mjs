@@ -30,6 +30,7 @@ const {
   saveArenaDda,
   scoreCharDifficulty,
   setArenaDiffMode,
+  startArenaBattle,
 } = mod;
 
 // Extract real CHARS from App.tsx and load real liu-table.json
@@ -548,5 +549,29 @@ const slowHistory = {
 const coldSlow = estimateInitialDdaFromHistory(slowHistory);
 assert.equal(coldSlow.tier, 1, "slow/low-acc history should cold-start at tier 1");
 console.log("17. slowChars, persistence, pollution guard & cold-start ok");
+
+// 18. Ready standby phase -> startArenaBattle transition
+const readyState = createArenaState({
+  phase: "ready",
+  skin: "fantasy",
+  heroClass: "mage",
+  track: "short",
+  ruleMode: "arcade",
+  dda: setArenaDiffMode(createArenaState().dda, "t4"),
+});
+assert.equal(readyState.phase, "ready");
+const injuredReady = { ...readyState, hearts: 1, lastFeedback: "prev", lastVerdict: "bad" };
+const started = startArenaBattle(injuredReady);
+assert.equal(started.phase, "playing");
+assert.equal(started.hearts, started.maxHearts);
+assert.equal(started.skin, "fantasy");
+assert.equal(started.heroClass, "mage");
+assert.equal(started.track, "short");
+assert.equal(started.ruleMode, "arcade");
+assert.equal(started.dda.mode, "t4");
+assert.equal(started.dda.tier, 4);
+assert.equal(started.lastFeedback, "");
+assert.equal(started.lastVerdict, null);
+console.log("18. ready standby -> startArenaBattle ok");
 
 console.log("ARENA LOGIC ALL OK");
