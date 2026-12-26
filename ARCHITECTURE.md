@@ -112,10 +112,10 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切列，手機零 <input>）
-│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、VFX、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、四軌題庫、暴擊窗口、Boss 必殺與偏好鍵）
-│   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場斬擊／暴擊／必殺音效
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
+│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、物件池、Bloom 與 Canvas 2D 回退）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（4 職業、5 軌題庫與招式威力階層：字根疾風普攻 1.0×／常用字重擊劍氣 1.5×／弱點破邪淨化 1.8×／簡碼居合瞬斬 2.0×／詞彙奧義連攜 3.0×–3.5×、常用字打簡碼自動升級、詞彙逐字蓄力與 Boss 必殺）
+│   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
 │   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）均勻／加權抽題、跨輪冷卻與持久化工具

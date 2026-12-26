@@ -4,12 +4,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import type { GrokTheme } from "./theme";
+import type { Table } from "./articleText";
 import type { DrillMode } from "./historyLogic";
 import type { ShortCharItem } from "./shortLogic";
+import { loadTable } from "./tableLoader";
 import {
   ARENA_FLAGS,
   ARENA_HERO_KEY,
   ARENA_RULE_KEY,
+  ARENA_SKILL_TIERS,
   ARENA_SKIN_KEY,
   ARENA_TRACKS,
   ARENA_TRACK_KEY,
@@ -22,6 +25,7 @@ import {
   resolveArenaSkip,
   resolveArenaTimeout,
   saveArenaPref,
+  type ArenaAttackKind,
   type ArenaQuestion,
   type ArenaRootSource,
   type ArenaRuleMode,
@@ -31,8 +35,8 @@ import {
   type FantasyHeroClass,
 } from "./arenaLogic";
 import {
+  playArenaAttackSound,
   playArenaBossSpawnSound,
-  playArenaHitSound,
   playArenaMissSound,
   playArenaUltimateSound,
 } from "./arenaAudio";
@@ -65,6 +69,7 @@ function safeSetItem(k: string, v: string): void {
 function trackToDrillMode(track: ArenaTrack): DrillMode {
   if (track === "roots") return "roots";
   if (track === "short") return "short";
+  if (track === "phrases") return "phrases";
   return "chars";
 }
 
@@ -80,6 +85,8 @@ type BannerState = {
   tone: "crit" | "ult" | "boss" | "level" | "ok" | "bad";
 };
 
+type ImpactTone = "hit" | "crit" | "ult" | "iaido" | "arcane" | "purify" | "step";
+
 export interface ArenaDebugApi {
   getDiagnostics: () => ArenaDiagnostics | null;
   getState: () => ArenaState;
@@ -87,7 +94,8 @@ export interface ArenaDebugApi {
   setSkin: (skin: ArenaSkin) => void;
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setBossActive: (active: boolean) => void;
-  triggerAttackDemo: (kind: "hit" | "crit" | "ult") => void;
+  triggerAttackDemo: (kind: ArenaAttackKind) => void;
+  triggerSkillDemo: (kind: ArenaAttackKind) => void;
   forceBossUltDemo: () => void;
   forceCritDemo: () => void;
   triggerUltimateDemo: () => void;
@@ -143,9 +151,27 @@ export default function BattleArena3D(props: {
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  const [phraseTable, setPhraseTable] = useState<Table | null>(null);
+
+  // Lazy-load liu-table.json only when the user visits the phrases track
+  useEffect(() => {
+    if (state.track !== "phrases" || phraseTable) return;
+    let alive = true;
+    loadTable()
+      .then((tbl) => {
+        if (alive) setPhraseTable(tbl);
+      })
+      .catch(() => {
+        /* fallback CHARS phrase pool remains active */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [state.track, phraseTable]);
+
   const poolData = useMemo(
-    () => ({ roots, chars, reps, missChars, wordbook, track: state.track }),
-    [roots, chars, reps, missChars, wordbook, state.track],
+    () => ({ roots, chars, reps, missChars, wordbook, phraseTable, track: state.track }),
+    [roots, chars, reps, missChars, wordbook, phraseTable, state.track],
   );
   const poolDataRef = useRef(poolData);
   poolDataRef.current = poolData;
@@ -153,7 +179,7 @@ export default function BattleArena3D(props: {
   const [question, setQuestion] = useState<ArenaQuestion>(() => {
     const draw = drawNextArenaQuestion({
       id: questionIdRef.current++,
-      data: { roots, chars, reps, missChars, wordbook, track: initialPrefs.track },
+      data: { roots, chars, reps, missChars, wordbook, phraseTable: null, track: initialPrefs.track },
       isMobile,
       isBossUlt: false,
       recentKeys: [],
@@ -175,7 +201,7 @@ export default function BattleArena3D(props: {
   const [impactCallout, setImpactCallout] = useState<{
     id: number;
     text: string;
-    tone: "hit" | "crit" | "ult";
+    tone: ImpactTone;
   } | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [modelsReady, setModelsReady] = useState(false);
@@ -203,13 +229,13 @@ export default function BattleArena3D(props: {
     }, 1300);
   }, []);
 
-  const showImpactCallout = useCallback((text: string, tone: "hit" | "crit" | "ult") => {
+  const showImpactCallout = useCallback((text: string, tone: ImpactTone) => {
     if (impactTimerRef.current != null) window.clearTimeout(impactTimerRef.current);
     setImpactCallout({ id: impactSeqRef.current++, text, tone });
     impactTimerRef.current = window.setTimeout(() => {
       setImpactCallout(null);
       impactTimerRef.current = null;
-    }, tone === "ult" ? 1300 : 950);
+    }, tone === "ult" || tone === "arcane" ? 1350 : 950);
   }, []);
 
   const pushRecent = useCallback((key: string) => {
@@ -334,9 +360,9 @@ export default function BattleArena3D(props: {
       }
     }, 50);
     return () => window.clearInterval(id);
-    // Intentionally re-arm when phase, question, ruleMode, or sheet changes
+    // Intentionally re-arm when phase, question, phraseIndex, ruleMode, or sheet changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.ruleMode, question.id, props.sheetOpen, handleTimeout]);
+  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, handleTimeout]);
 
   const submitAnswer = useCallback(
     (rawOverride?: string) => {
@@ -359,34 +385,61 @@ export default function BattleArena3D(props: {
           ms,
         });
         if (res.isUlt) {
-          engineRef.current?.triggerAttack("ult", res.state.combo);
+          engineRef.current?.triggerAttack("ult", res.state.combo, { isCrit: res.isCrit });
           if (soundOn) playArenaUltimateSound(cur.skin);
           flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體`);
           showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
           showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
           drawNext({ isBossUlt: false });
+        } else if (res.phraseCompleted === false && res.nextQuestion && res.phraseStep) {
+          const chargeRatio = res.event.chargeRatio ?? 0.5;
+          engineRef.current?.triggerAttack("phrase-step", res.state.combo, {
+            isCrit: res.isCrit,
+            chargeRatio,
+          });
+          if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio);
+          showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total} +${res.killsGained}`, "step");
+          flashKillText(res.event.label);
+          if (res.levelUp) {
+            showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
+          }
+          questionStartRef.current = Date.now();
+          setQuestion(res.nextQuestion);
+          setTyped("");
+          setShowHint(false);
+          setElapsedMs(0);
         } else {
-          engineRef.current?.triggerAttack(res.isCrit ? "crit" : "hit", res.state.combo);
-          showImpactCallout(
-            res.isCrit ? `⚡ 暴擊斬 +${res.killsGained}` : `+${res.killsGained} 斬`,
-            res.isCrit ? "crit" : "hit",
-          );
+          const tierSpec = ARENA_SKILL_TIERS[res.skillTier];
+          const tone: ImpactTone =
+            res.attackKind === "arcane"
+              ? "arcane"
+              : res.attackKind === "iaido"
+                ? "iaido"
+                : res.attackKind === "purify"
+                  ? "purify"
+                  : res.isCrit
+                    ? "crit"
+                    : "hit";
+          engineRef.current?.triggerAttack(res.attackKind, res.state.combo, { isCrit: res.isCrit });
+          showImpactCallout(`${tierSpec.icon} ${res.skillName} +${res.killsGained}`, tone);
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
-            flashKillText(`${res.isCrit ? "⚡ 爆擊！" : ""}擊破 ${res.killsGained} 體`);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
             showBanner(`👑 ${cur.bossName} 現身！下一題免扣心必殺戰`, "boss", 2100);
             drawNext({ isBossUlt: true });
           } else {
-            if (soundOn) playArenaHitSound(cur.skin, res.isCrit);
-            flashKillText(
-              res.isCrit
-                ? `⚡ 爆擊！擊破 ${res.killsGained} 體`
-                : `擊破 ${res.killsGained} 體`,
-            );
+            if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
             if (res.levelUp) {
               showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
+            } else if (res.attackKind === "arcane") {
+              showBanner(`🌟 ${res.skillName}「${q.phraseText ?? q.prompt}」！全場奧義爆破！`, "crit", 1500);
+            } else if (res.shortUpgraded) {
+              showBanner("⚡ 簡碼觸發居合瞬斬！雙倍集氣！", "crit", 1300);
+            } else if (res.isCrit && res.usedShort && cur.track === "short") {
+              showBanner("⚡ 居合瞬斬！雙倍集氣！", "crit", 1100);
             } else if (res.isCrit) {
-              showBanner(res.usedShort ? "⚡ 簡碼瞬殺！雙倍集氣！" : "⚡ 2 秒內爆擊橫掃！", "crit", 1100);
+              showBanner(`⚡ 2 秒內爆擊・${res.skillName}！`, "crit", 1050);
             }
             drawNext({ isBossUlt: false });
           }
@@ -581,23 +634,39 @@ export default function BattleArena3D(props: {
       setSkin: (s) => handleSwitchSkin(s),
       setHeroClass: (c) => handleSwitchHeroClass(c),
       setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
-      triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10),
+      triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10, { isCrit: kind === "crit" }),
+      triggerSkillDemo: (kind) => {
+        engineRef.current?.triggerAttack(kind, 10, { isCrit: true, chargeRatio: 0.75 });
+        const labelMap: Partial<Record<ArenaAttackKind, { text: string; tone: ImpactTone }>> = {
+          basic: { text: "⚔️ 疾風普攻 +14", tone: "hit" },
+          heavy: { text: "🔥 重擊劍氣 +24", tone: "crit" },
+          purify: { text: "✨ 破邪淨化 +30", tone: "purify" },
+          iaido: { text: "⚡ 居合瞬斬 +36", tone: "iaido" },
+          "phrase-step": { text: "✦ 奧義蓄力 +10", tone: "step" },
+          arcane: { text: "🌟 絕世奧義 +72", tone: "arcane" },
+          ult: { text: "💥 奧義討伐 +75", tone: "ult" },
+        };
+        const chosen = labelMap[kind] ?? { text: "⚡ 暴擊斬 +24", tone: "crit" };
+        flashKillText(chosen.text);
+        showImpactCallout(chosen.text, chosen.tone);
+        showBanner(chosen.text, kind === "ult" ? "ult" : "crit", 1800);
+      },
       forceBossUltDemo: () => {
         setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true }));
         drawNext({ isBossUlt: true });
         showBanner(`👑 ${stateRef.current.bossName} 降臨！免扣心必殺題`, "boss", 2400);
       },
       forceCritDemo: () => {
-        engineRef.current?.triggerAttack("crit", 5);
+        engineRef.current?.triggerAttack("crit", 5, { isCrit: true });
         flashKillText("⚡ 爆擊！擊破 24 體");
         showImpactCallout("⚡ 暴擊斬 +24", "crit");
         showBanner("⚡ 2 秒內爆擊橫掃！", "crit", 1800);
       },
       triggerUltimateDemo: () => {
-        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 60, flags: Math.max(1, prev.flags) }));
-        engineRef.current?.triggerAttack("ult", 10);
-        flashKillText("💥 必殺爆發！擊破 60 體");
-        showImpactCallout("💥 奧義討伐 +60", "ult");
+        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 75, flags: Math.max(1, prev.flags) }));
+        engineRef.current?.triggerAttack("ult", 10, { isCrit: true });
+        flashKillText("💥 必殺爆發！擊破 75 體");
+        showImpactCallout("💥 奧義討伐 +75", "ult");
         showBanner(`💥 必殺技・討伐 ${stateRef.current.bossName}！`, "ult", 2600);
       },
     };
@@ -622,6 +691,18 @@ export default function BattleArena3D(props: {
   const flagNames = ARENA_FLAGS[state.skin];
   const collectedSlotCount = state.flags % state.maxFlags === 0 && state.flags > 0 ? state.maxFlags : state.flags % state.maxFlags;
   const codeSlotCount = Math.max(1, typed.length, Math.min(4, question.displayCode.length || 1));
+  const activeSkillTier = question.isBossUlt ? "ult" : question.baseSkillTier;
+  const activeSkillSpec = ARENA_SKILL_TIERS[activeSkillTier];
+  const hasShortUpgrade =
+    (state.track === "chars" || state.track === "weak") &&
+    !question.isBossUlt &&
+    Boolean(question.shortCodes && question.shortCodes.length > 0);
+  const isLongPhrase = Boolean(question.phraseChars && question.phraseChars.length >= 3);
+  const skillPillLabel = question.isBossUlt
+    ? `${activeSkillSpec.icon} ${activeSkillSpec.name}`
+    : isLongPhrase
+      ? "🌟 絕世奧義 3.5×"
+      : `${activeSkillSpec.icon} ${activeSkillSpec.name} ${activeSkillSpec.multLabel}`;
 
   return (
     <div
@@ -892,7 +973,8 @@ export default function BattleArena3D(props: {
                 onClick={() => handleSwitchTrack(t.id)}
                 title={t.desc}
               >
-                {t.label}
+                <span>{t.label}</span>
+                <span className="arena3d-track-mult" aria-hidden="true">{t.powerLabel}</span>
               </button>
             );
           })}
@@ -913,9 +995,17 @@ export default function BattleArena3D(props: {
           <div className="arena3d-desktop-grid">
             <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "")}>
               <div className="arena3d-prompt-meta">
-                <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
-                  {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
-                </span>
+                <div className="arena3d-meta-left">
+                  <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
+                    {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+                  </span>
+                  <span
+                    className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
+                    data-testid="arena3d-skill-pill"
+                  >
+                    {skillPillLabel}
+                  </span>
+                </div>
                 <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
                   {state.ruleMode === "arcade"
                     ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
@@ -926,9 +1016,36 @@ export default function BattleArena3D(props: {
               </div>
 
               <div className="arena3d-prompt-body">
-                <div className="arena3d-glyph" data-testid="arena3d-prompt">
-                  {question.prompt}
-                </div>
+                {question.phraseChars && question.phraseChars.length > 0 ? (
+                  <div
+                    className="arena3d-phrase-strip"
+                    data-testid="arena3d-phrase-strip"
+                    aria-label={`詞彙 ${question.phraseText ?? ""}`}
+                  >
+                    {question.phraseChars.map((pc, idx) => {
+                      const activeIdx = question.phraseIndex ?? 0;
+                      const cls =
+                        idx < activeIdx
+                          ? "is-done"
+                          : idx === activeIdx
+                            ? "is-active"
+                            : "is-wait";
+                      return (
+                        <span
+                          key={`${question.id}-${idx}-${pc.ch}`}
+                          className={`arena3d-phrase-char ${cls}`}
+                          data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
+                        >
+                          {pc.ch}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="arena3d-glyph" data-testid="arena3d-prompt">
+                    {question.prompt}
+                  </div>
+                )}
                 <div className="arena3d-code-area">
                   <div className="arena3d-code-slots" aria-label={`已輸入 ${typed.toUpperCase() || "空白"}`}>
                     {Array.from({ length: codeSlotCount }, (_, idx) => {
@@ -943,11 +1060,13 @@ export default function BattleArena3D(props: {
                   <div className="arena3d-hint-line" data-testid="arena3d-hint">
                     {showHint
                       ? `提示：${question.hintText}（答案 ${question.displayCode}）`
-                      : inCritWindow
-                        ? "⚡ 2 秒內送出＝爆擊橫掃！"
-                        : question.isBossUlt
-                          ? "答錯不扣心，大膽出手！"
-                          : "按 / 顯示提示 · Space / Enter 發射"}
+                      : hasShortUpgrade
+                        ? "⚡ 此字有簡碼・打出簡碼升級居合瞬斬！"
+                        : inCritWindow
+                          ? "⚡ 2 秒內送出＝爆擊橫掃！"
+                          : question.isBossUlt
+                            ? "答錯不扣心，大膽出手！"
+                            : "按 / 顯示提示 · Space / Enter 發射"}
                   </div>
                 </div>
               </div>
@@ -1028,13 +1147,43 @@ export default function BattleArena3D(props: {
           /* Mobile layout: compact problem strip + OnScreenKeyboard (ZERO <input>!) */
           <div className="arena3d-mobile-deck">
             <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "")}>
-              <div className="arena3d-mobile-glyph" data-testid="arena3d-prompt">
-                {question.prompt}
-              </div>
+              {question.phraseChars && question.phraseChars.length > 0 ? (
+                <div
+                  className="arena3d-mobile-phrase-strip"
+                  data-testid="arena3d-phrase-strip"
+                  aria-label={`詞彙 ${question.phraseText ?? ""}`}
+                >
+                  {question.phraseChars.map((pc, idx) => {
+                    const activeIdx = question.phraseIndex ?? 0;
+                    const cls =
+                      idx < activeIdx
+                        ? "is-done"
+                        : idx === activeIdx
+                          ? "is-active"
+                          : "is-wait";
+                    return (
+                      <span
+                        key={`${question.id}-m-${idx}-${pc.ch}`}
+                        className={`arena3d-mobile-phrase-char ${cls}`}
+                        data-testid={idx === activeIdx ? "arena3d-prompt" : undefined}
+                      >
+                        {pc.ch}
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="arena3d-mobile-glyph" data-testid="arena3d-prompt">
+                  {question.prompt}
+                </div>
+              )}
               <div className="arena3d-mobile-info">
                 <div className="arena3d-mobile-toprow">
-                  <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
-                    {question.isBossUlt ? "必殺·免扣心" : question.subLabel}
+                  <span
+                    className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
+                    data-testid="arena3d-skill-pill"
+                  >
+                    {skillPillLabel}
                   </span>
                   <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
                     {state.ruleMode === "arcade"
@@ -1066,6 +1215,10 @@ export default function BattleArena3D(props: {
                 {showHint ? (
                   <div className="arena3d-hint-line is-mobile">
                     {question.hintText}（{question.displayCode}）
+                  </div>
+                ) : hasShortUpgrade ? (
+                  <div className="arena3d-hint-line is-mobile">
+                    ⚡ 簡碼升級居合瞬斬
                   </div>
                 ) : null}
               </div>

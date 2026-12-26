@@ -12,7 +12,9 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import type { ArenaSkin, FantasyHeroClass } from "./arenaLogic";
+import type { ArenaAttackKind, ArenaSkin, FantasyHeroClass } from "./arenaLogic";
+
+export type { ArenaAttackKind } from "./arenaLogic";
 
 export const ARENA_3D_TUNING = {
   ENEMY_COUNT: 9,
@@ -21,7 +23,7 @@ export const ARENA_3D_TUNING = {
   MOTE_COUNT: 42,
   BEAM_POOL: 10,
   SLASH_POOL: 6,
-  RING_POOL: 4,
+  RING_POOL: 6,
   MISSILE_POOL: 8,
   HITSTOP_HIT_MS: 0,
   HITSTOP_CRIT_MS: 45,
@@ -34,8 +36,6 @@ export const ARENA_3D_TUNING = {
   BLOOM_STRENGTH_MOBILE: 0.2,
   BLOOM_RADIUS: 0.28,
 } as const;
-
-export type ArenaAttackKind = "hit" | "crit" | "ult";
 
 export type ArenaDiagnostics = {
   backend: "webgl2" | "canvas2d";
@@ -58,7 +58,11 @@ export interface ArenaEngineHandle {
   setBossActive: (active: boolean) => void;
   setPaused: (paused: boolean) => void;
   setReducedMotion: (reduced: boolean) => void;
-  triggerAttack: (kind: ArenaAttackKind, combo?: number) => void;
+  triggerAttack: (
+    kind: ArenaAttackKind,
+    combo?: number,
+    opts?: { isCrit?: boolean; chargeRatio?: number },
+  ) => void;
   triggerMiss: () => void;
   getDiagnostics: () => ArenaDiagnostics;
   dispose: () => void;
@@ -803,6 +807,7 @@ function createCanvas2DFallback(
   let paused = false;
   let disposed = false;
   let flash = 0;
+  let flashColor = "251,191,36";
   let ultFlash = 0;
   let raf = 0;
   let t = 0;
@@ -873,8 +878,8 @@ function createCanvas2DFallback(
     if (flash > 0 || ultFlash > 0) {
       ctx.fillStyle =
         ultFlash > 0
-          ? `rgba(124,238,255,${ultFlash * 0.5})`
-          : `rgba(251,191,36,${flash * 0.35})`;
+          ? `rgba(${flashColor},${ultFlash * 0.5})`
+          : `rgba(${flashColor},${flash * 0.35})`;
       ctx.fillRect(0, 0, w, h);
     }
   }
@@ -892,11 +897,33 @@ function createCanvas2DFallback(
       paused = p;
     },
     setReducedMotion: () => undefined,
-    triggerAttack: (kind) => {
-      if (kind === "ult") ultFlash = 1;
-      else flash = 1;
+    triggerAttack: (kind, _combo, opts) => {
+      const charge = opts?.chargeRatio ?? 0.5;
+      if (kind === "ult") {
+        flashColor = "124,238,255";
+        ultFlash = 1;
+      } else if (kind === "arcane") {
+        flashColor = "192,132,252";
+        ultFlash = 0.88;
+      } else if (kind === "iaido") {
+        flashColor = "56,232,255";
+        flash = 1;
+      } else if (kind === "purify") {
+        flashColor = "254,240,138";
+        flash = 0.85;
+      } else if (kind === "phrase-step") {
+        flashColor = charge >= 0.7 ? "251,191,36" : charge >= 0.45 ? "168,85,247" : "56,189,248";
+        flash = 0.4 + charge * 0.35;
+      } else if (kind === "basic") {
+        flashColor = "226,232,240";
+        flash = opts?.isCrit ? 0.55 : 0.35;
+      } else {
+        flashColor = "251,191,36";
+        flash = kind === "crit" || opts?.isCrit ? 0.9 : 0.6;
+      }
     },
     triggerMiss: () => {
+      flashColor = "244,63,94";
       flash = 0.5;
     },
     getDiagnostics: () => ({
@@ -2043,9 +2070,30 @@ export function createArena3DEngine(
     return targets;
   }
 
-  function triggerAttack(kind: ArenaAttackKind): void {
+  function triggerAttack(
+    kind: ArenaAttackKind,
+    opts?: { isCrit?: boolean; chargeRatio?: number },
+  ): void {
     const p = SKIN_PALETTES[skin];
-    heroAtkTimer = kind === "ult" ? 0.85 : kind === "crit" ? 0.42 : 0.26;
+    const isCrit = Boolean(opts?.isCrit || kind === "crit");
+    const charge = Math.max(0.15, Math.min(1, opts?.chargeRatio ?? 0.5));
+    const resolvedKind = kind === "crit" || kind === "hit" ? "heavy" : kind;
+    heroAtkTimer =
+      resolvedKind === "ult"
+        ? 0.85
+        : resolvedKind === "arcane"
+          ? 0.72
+          : resolvedKind === "iaido"
+            ? 0.46
+            : resolvedKind === "purify"
+              ? 0.4
+              : resolvedKind === "basic"
+                ? 0.19
+                : resolvedKind === "phrase-step"
+                  ? 0.24
+                  : isCrit
+                    ? 0.42
+                    : 0.26;
 
     const hx = HERO_BASE_X;
     const hz = HERO_BASE_Z;
@@ -2067,7 +2115,7 @@ export function createArena3DEngine(
             ? 0xa7f3d0
             : 0xfef08a;
 
-    if (kind === "ult") {
+    if (resolvedKind === "ult") {
       hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_ULT_MS / 1000;
       trauma = reducedMotion ? 0.1 : 1.0;
       fovPunch = reducedMotion ? 0 : 7.0;
@@ -2118,41 +2166,166 @@ export function createArena3DEngine(
       return;
     }
 
-    if (kind === "crit") {
-      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_CRIT_MS / 1000;
-      trauma = reducedMotion ? 0.06 : 0.58;
-      fovPunch = reducedMotion ? 0 : 3.8;
-      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.heroGlow);
-      flashLight.intensity = 10.5;
-      flashLight.position.set(hx, 2.2, hz - 2.0);
-      heroRig?.playOnce("crit", "idle", 1.35);
+    if (resolvedKind === "arcane") {
+      hitstopRemaining = reducedMotion ? 0 : 0.058;
+      trauma = reducedMotion ? 0.08 : isCrit ? 0.95 : 0.85;
+      fovPunch = reducedMotion ? 0 : isCrit ? 6.6 : 5.8;
+      flashLight.color.setHex(0xc084fc);
+      flashLight.intensity = 15.5;
+      flashLight.position.set(hx, 2.8, -1.6);
+      heroRig?.playOnce("ult", "idle", 1.3);
+
+      const blasted = knockbackEnemies(
+        Math.max(6, Math.ceil(enemies.length * 0.85)),
+        15.5,
+        0xc084fc,
+      );
+      const t0 = blasted[0] ?? { px: -1.1, py: 0.9, pz: -3.2 };
+      const t1 = blasted[1] ?? { px: 1.2, py: 0.9, pz: -3.6 };
+      heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      // Dual elemental star pillars + gold core
+      spawnBeam(t0.px, 11.2, t0.pz, t0.px, 0.0, t0.pz, 0.68, 0xc084fc, 0.62);
+      spawnBeam(t1.px, 11.2, t1.pz, t1.px, 0.0, t1.pz, 0.68, 0x38bdf8, 0.62);
+      spawnBeam(t0.px, 11.2, t0.pz, t0.px, 0.0, t0.pz, 0.28, 0xfde047, 0.56);
+      // Wide dual sweeping crescents + homing star missiles + dual shockwaves
+      spawnSlash(hx, 1.45, hz - 2.15, 0xc084fc, 0.92, 3.9, Math.PI * 0.46, 0.48, 10.5);
+      spawnSlash(hx, 1.65, hz - 2.15, 0x38bdf8, 0.82, 3.5, -Math.PI * 0.44, 0.45, -10.0);
+      missileMat.color.setHex(0xfde047);
+      const missileCount = Math.min(5, Math.max(4, blasted.length));
+      for (let i = 0; i < missileCount; i++) {
+        const tgt = blasted[i % Math.max(1, blasted.length)] ?? t0;
+        spawnMissile(tgt.px, tgt.py + 0.9, tgt.pz, i % 2 === 0 ? -1 : 1);
+      }
+      spawnRing(hx, hz, 0xc084fc, 9.5, 0.54);
+      spawnRing((t0.px + t1.px) * 0.5, (t0.pz + t1.pz) * 0.5, 0x38bdf8, 7.2, 0.58);
+      spawnShards(t0.px, t0.py + 1.1, t0.pz, 26, 0xfde047);
+      return;
+    }
+
+    if (resolvedKind === "iaido") {
+      hitstopRemaining = reducedMotion ? 0 : 0.048;
+      trauma = reducedMotion ? 0.06 : isCrit ? 0.78 : 0.62;
+      fovPunch = reducedMotion ? 0 : isCrit ? 5.4 : 4.4;
+      flashLight.color.setHex(0x38e8ff);
+      flashLight.intensity = 13.5;
+      flashLight.position.set(hx, 2.1, hz - 2.4);
+      heroRig?.playOnce("crit", "idle", 1.55);
 
       const blasted = knockbackEnemies(
         Math.max(4, Math.floor(enemies.length * 0.65)),
-        12.5,
-        skin === "fantasy" ? fantasyAccent : p.heroGlow,
+        14.2,
+        0x38e8ff,
       );
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
-      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.heroGlow, 7.2, 0.42);
+      // High-speed crossed X lightning slashes + horizontal blink-cut beam
+      spawnSlash(hx, 1.35, hz - 2.2, 0x38e8ff, 0.8, 2.95, Math.PI * 0.34, 0.3, 15.5);
+      spawnSlash(hx, 1.5, hz - 2.2, 0xfde047, 0.8, 2.8, -Math.PI * 0.34, 0.3, -15.5);
+      spawnBeam(t0.px - 4.2, 1.3, t0.pz, t0.px + 4.2, 1.45, t0.pz, 0.24, 0x38e8ff, 0.32);
+      spawnBeam(t0.px - 4.2, 1.3, t0.pz, t0.px + 4.2, 1.45, t0.pz, 0.1, 0xffffff, 0.26);
+      spawnRing(hx, hz, 0x38e8ff, 6.8, 0.38);
+      spawnRing(t0.px, t0.pz, 0xfde047, 4.6, 0.34);
+      spawnShards(t0.px, t0.py + 0.95, t0.pz, 18, 0x38e8ff);
+      return;
+    }
+
+    if (resolvedKind === "purify") {
+      hitstopRemaining = reducedMotion ? 0 : 0.035;
+      trauma = reducedMotion ? 0.05 : isCrit ? 0.58 : 0.42;
+      fovPunch = reducedMotion ? 0 : isCrit ? 3.8 : 2.6;
+      flashLight.color.setHex(0xfef08a);
+      flashLight.intensity = 11.5;
+      flashLight.position.set(hx, 2.6, hz - 2.2);
+      heroRig?.playOnce("crit", "idle", 1.28);
+
+      const blasted = knockbackEnemies(
+        Math.min(5, Math.max(4, Math.floor(enemies.length * 0.55))),
+        11.5,
+        0xfef08a,
+      );
+      const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
+      heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      // Golden purifying pillar + expanding holy seal ring
+      spawnBeam(t0.px, 10.2, t0.pz, t0.px, 0.0, t0.pz, 0.52, 0xfef08a, 0.44);
+      spawnBeam(t0.px, 10.2, t0.pz, t0.px, 0.0, t0.pz, 0.2, 0xffffff, 0.4);
+      spawnRing(t0.px, t0.pz, 0xfde047, 5.6, 0.42);
+      spawnSlash(hx, 1.4, hz - 2.1, 0xfef08a, 0.65, 2.2, Math.PI * 0.48, 0.32, 7.0);
+      spawnShards(t0.px, t0.py + 1.0, t0.pz, 16, 0xfef08a);
+      return;
+    }
+
+    if (resolvedKind === "phrase-step") {
+      const stepColor = charge >= 0.7 ? 0xfbbf24 : charge >= 0.45 ? 0xa855f7 : 0x38bdf8;
+      trauma = reducedMotion ? 0 : 0.16 + charge * 0.16;
+      fovPunch = reducedMotion ? 0 : 0.9 + charge * 1.1;
+      flashLight.color.setHex(stepColor);
+      flashLight.intensity = 6.5 + charge * 3.5;
+      flashLight.position.set(hx, 1.9, hz - 1.2);
+      heroRig?.playOnce("attack", "idle", 1.38);
+
+      const blasted = knockbackEnemies(isCrit ? 2 : 1, 7.8, stepColor);
+      const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
+      heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      spawnRing(hx, hz, stepColor, 2.2 + charge * 2.4, 0.34);
+      spawnBeam(hx + 0.18, 1.45, hz - 0.35, t0.px, t0.py + 0.9, t0.pz, 0.09 + charge * 0.06, stepColor, 0.22);
+      spawnShards(t0.px, t0.py + 0.95, t0.pz, 8 + Math.round(charge * 6), stepColor);
+      return;
+    }
+
+    if (resolvedKind === "basic") {
+      trauma = reducedMotion ? 0 : isCrit ? 0.24 : 0.16;
+      fovPunch = reducedMotion ? 0 : isCrit ? 1.4 : 0.8;
+      const basicColor = skin === "fantasy" ? fantasySecondary : 0x7dd3fc;
+      flashLight.color.setHex(basicColor);
+      flashLight.intensity = isCrit ? 5.6 : 4.2;
+      flashLight.position.set(hx, 1.8, hz - 1.4);
+      heroRig?.playOnce("attack", "idle", 1.5);
+
+      const blasted = knockbackEnemies(isCrit ? 2 : 1, 7.5, basicColor);
+      const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
+      heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      if (skin === "mecha" || heroClass === "mage") {
+        spawnBeam(hx + 0.25, 1.4, hz - 0.35, t0.px, t0.py + 0.9, t0.pz, 0.08, basicColor, 0.17);
+      } else {
+        spawnSlash(hx, 1.32, hz - 1.9, basicColor, 0.48, 1.55, Math.PI * 0.4, 0.18, 9.5);
+      }
+      spawnRing(t0.px, t0.pz, basicColor, 1.9, 0.22);
+      if (isCrit) spawnShards(t0.px, t0.py + 0.85, t0.pz, 6, basicColor);
+      return;
+    }
+
+    // Heavy (chars track / full-code short fallback / legacy hit & crit)
+    if (isCrit) {
+      hitstopRemaining = reducedMotion ? 0 : 0.038;
+      trauma = reducedMotion ? 0.05 : 0.52;
+      fovPunch = reducedMotion ? 0 : 3.2;
+      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.heroGlow);
+      flashLight.intensity = 10.0;
+      flashLight.position.set(hx, 2.2, hz - 2.0);
+      heroRig?.playOnce("crit", "idle", 1.35);
+
+      const blasted = knockbackEnemies(5, 12.0, skin === "fantasy" ? fantasyAccent : p.heroGlow);
+      const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
+      heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.heroGlow, 5.2, 0.38);
       if (skin === "mecha") {
         missileMat.color.setHex(0xfde047);
         spawnBeam(hx - 0.35, 1.45, hz - 0.3, t0.px, t0.py + 0.9, t0.pz, 0.18, 0x38e8ff, 0.32);
         spawnBeam(hx + 0.35, 1.45, hz - 0.3, t0.px + 0.6, t0.py + 1.0, t0.pz, 0.18, 0x38e8ff, 0.32);
-        for (let i = 0; i < Math.min(4, blasted.length); i++) {
+        for (let i = 0; i < Math.min(3, blasted.length); i++) {
           spawnMissile(blasted[i].px, blasted[i].py + 0.9, blasted[i].pz, i % 2 === 0 ? -1 : 1);
         }
       } else if (heroClass === "mage") {
         missileMat.color.setHex(0xc084fc);
         spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px, t0.py + 0.9, t0.pz, 0.18, 0xa855f7, 0.34);
         spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px + 0.5, t0.py + 1.1, t0.pz, 0.1, 0x38bdf8, 0.3);
-        for (let i = 0; i < Math.min(4, blasted.length); i++) {
+        for (let i = 0; i < Math.min(3, blasted.length); i++) {
           spawnMissile(blasted[i].px, blasted[i].py + 0.9, blasted[i].pz, i % 2 === 0 ? -1 : 1);
         }
       } else if (heroClass === "barbarian") {
         spawnSlash(hx, 1.25, hz - 2.15, 0xf97316, 0.82, 2.75, Math.PI * 0.49, 0.36, 9.5);
         spawnSlash(hx, 1.45, hz - 2.15, 0xef4444, 0.68, 2.45, -Math.PI * 0.46, 0.34, -9.0);
-        spawnRing(t0.px, t0.pz, 0xf97316, 4.4, 0.36);
+        spawnRing(t0.px, t0.pz, 0xf97316, 4.2, 0.34);
       } else if (heroClass === "rogue") {
         spawnSlash(hx, 1.35, hz - 2.15, 0x34d399, 0.72, 2.35, Math.PI * 0.3, 0.28, 12.0);
         spawnSlash(hx, 1.5, hz - 2.15, 0xa7f3d0, 0.72, 2.35, -Math.PI * 0.3, 0.28, -12.0);
@@ -2164,29 +2337,29 @@ export function createArena3DEngine(
       return;
     }
 
-    // Standard hit
-    trauma = reducedMotion ? 0 : 0.24;
-    fovPunch = reducedMotion ? 0 : 1.4;
+    hitstopRemaining = reducedMotion ? 0 : 0.016;
+    trauma = reducedMotion ? 0 : 0.3;
+    fovPunch = reducedMotion ? 0 : 1.8;
     const hitColor = skin === "fantasy" ? fantasyAccent : p.accentColor;
     flashLight.color.setHex(hitColor);
-    flashLight.intensity = 6.0;
+    flashLight.intensity = 6.8;
     flashLight.position.set(hx, 2.0, hz - 1.5);
     heroRig?.playOnce("attack", "idle", 1.35);
-    const blasted = knockbackEnemies(2, 9.0, hitColor);
+    const blasted = knockbackEnemies(3, 9.5, hitColor);
     const tgt = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
     heroFacingTarget = Math.atan2(tgt.px - hx, tgt.pz - hz);
     if (skin === "mecha") {
-      spawnBeam(hx + 0.32, 1.35, hz - 0.35, tgt.px, tgt.py + 0.9, tgt.pz, 0.12, 0x38e8ff, 0.22);
+      spawnBeam(hx + 0.32, 1.35, hz - 0.35, tgt.px, tgt.py + 0.9, tgt.pz, 0.12, 0x38e8ff, 0.24);
     } else if (heroClass === "mage") {
-      spawnBeam(hx + 0.25, 1.55, hz - 0.4, tgt.px, tgt.py + 0.9, tgt.pz, 0.13, 0xa855f7, 0.24);
+      spawnBeam(hx + 0.25, 1.55, hz - 0.4, tgt.px, tgt.py + 0.9, tgt.pz, 0.14, 0xa855f7, 0.24);
     } else if (heroClass === "barbarian") {
-      spawnSlash(hx, 1.3, hz - 2.0, 0xf97316, 0.74, 2.25, Math.PI * 0.46, 0.28, 7.5);
+      spawnSlash(hx, 1.3, hz - 2.0, 0xf97316, 0.74, 2.35, Math.PI * 0.46, 0.3, 7.5);
     } else if (heroClass === "rogue") {
-      spawnSlash(hx, 1.35, hz - 2.0, 0x34d399, 0.62, 1.95, Math.PI * 0.32, 0.22, 10.5);
+      spawnSlash(hx, 1.35, hz - 2.0, 0x34d399, 0.62, 2.0, Math.PI * 0.32, 0.24, 10.5);
     } else {
-      spawnSlash(hx, 1.35, hz - 2.1, 0xfef08a, 0.68, 2.0, Math.PI * 0.44, 0.26, 6.0);
+      spawnSlash(hx, 1.35, hz - 2.1, 0xfef08a, 0.68, 2.1, Math.PI * 0.44, 0.28, 6.0);
     }
-    spawnRing(tgt.px, tgt.pz, hitColor, 2.6, 0.28);
+    spawnRing(tgt.px, tgt.pz, hitColor, 3.2, 0.3);
   }
 
   function triggerMiss(): void {
@@ -2519,9 +2692,9 @@ export function createArena3DEngine(
     setReducedMotion: (rm) => {
       reducedMotion = rm;
     },
-    triggerAttack: (kind) => {
+    triggerAttack: (kind, _combo, opts) => {
       if (disposed) return;
-      triggerAttack(kind);
+      triggerAttack(kind, opts);
     },
     triggerMiss: () => {
       if (disposed) return;

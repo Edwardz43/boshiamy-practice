@@ -146,6 +146,49 @@ await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
 await p.waitForTimeout(140);
 await p.screenshot({ path: path.join(SHOT_DIR, "06-fantasy-rogue.png") });
 
+// 9. Desktop Short-code track (Iaido瞬斬) real answer + VFX screenshot
+await p.click('[data-testid="arena3d-hero-knight"]');
+await waitForModels(p, "fantasy", "desktop-knight-iaido", "knight");
+await p.click('[data-testid="arena3d-track-short"]');
+await p.waitForTimeout(200);
+const sq = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+assert.equal(sq.track, "short");
+assert.ok(sq.shortCodes?.length > 0, "expected shortCodes on short track");
+const killsBeforeShort = (await p.evaluate(() => window.__ARENA3D_DEBUG__.getState())).totalKills;
+for (const ch of sq.shortCodes[0]) await p.keyboard.press(ch);
+await p.keyboard.press("Space");
+await p.waitForTimeout(180);
+const afterShortState = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState());
+assert.ok(afterShortState.totalKills > killsBeforeShort, "short answer did not score kills");
+assert.match(afterShortState.lastFeedback, /居合瞬斬/, "expected 居合瞬斬 feedback: " + afterShortState.lastFeedback);
+console.log("short iaido answered:", sq.prompt, sq.shortCodes[0], "feedback:", afterShortState.lastFeedback);
+await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerSkillDemo("iaido"));
+await p.waitForTimeout(140);
+await p.screenshot({ path: path.join(SHOT_DIR, "09-iaido-short.png") });
+
+// 10. Desktop Phrases track (奧義連攜) full multi-char chain + arcane finisher screenshot
+await p.click('[data-testid="arena3d-track-phrases"]');
+await p.waitForSelector('[data-testid="arena3d-phrase-strip"]', { timeout: 10000 });
+await p.waitForTimeout(350);
+const pq0 = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+assert.equal(pq0.track, "phrases");
+assert.ok(pq0.phraseChars?.length >= 2, "expected multi-char phrase");
+const killsBeforePhrase = (await p.evaluate(() => window.__ARENA3D_DEBUG__.getState())).totalKills;
+for (let i = 0; i < pq0.phraseChars.length; i++) {
+  const curQ = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+  const code = curQ.codes[0];
+  for (const ch of code) await p.keyboard.press(ch);
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(120);
+}
+const afterPhraseState = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState());
+assert.ok(afterPhraseState.totalKills >= killsBeforePhrase + 30, "phrase chain should deal large finisher kills");
+assert.match(afterPhraseState.lastFeedback, /奧義/, "expected 奧義 feedback: " + afterPhraseState.lastFeedback);
+console.log("phrase arcane completed:", pq0.phraseText, "feedback:", afterPhraseState.lastFeedback);
+await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerSkillDemo("arcane"));
+await p.waitForTimeout(160);
+await p.screenshot({ path: path.join(SHOT_DIR, "10-phrase-arcane.png") });
+
 // Verify switching to Mecha still works cleanly
 await p.click('[data-testid="arena3d-skin-toggle"]');
 const mechaDiag = await waitForModels(p, "mecha", "desktop-mecha");
@@ -226,6 +269,26 @@ if (mobileMageDiag.backend === "webgl2") {
   assert.ok(mobileMageDiag.calls < 130, "mobile mage draw calls out of budget: " + mobileMageDiag.calls);
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "08-mobile-fantasy-mage.png") });
+
+// 11. Mobile Phrases track (5-track fit + phrase strip + zero <input> + zero horizontal overflow)
+await mp.locator('[data-testid="arena3d-track-phrases"]').tap();
+await mp.waitForSelector('[data-testid="arena3d-phrase-strip"]', { timeout: 10000 });
+await mp.waitForTimeout(400);
+const mobilePhraseMetrics = await mp.evaluate(() => ({
+  inputs: document.querySelectorAll("input, textarea").length,
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+  tracks: document.querySelectorAll('[data-testid^="arena3d-track-"]').length,
+}));
+assert.equal(mobilePhraseMetrics.inputs, 0, "mobile phrases arena MUST have zero <input>/<textarea>");
+assert.equal(mobilePhraseMetrics.tracks, 5, "expected 5 arena tracks on mobile");
+assert.ok(mobilePhraseMetrics.scrollW <= mobilePhraseMetrics.innerW + 1, "mobile phrases overflow: " + JSON.stringify(mobilePhraseMetrics));
+const mobilePhraseDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+console.log("mobile phrase metrics:", JSON.stringify(mobilePhraseMetrics), "diag:", JSON.stringify(mobilePhraseDiag));
+if (mobilePhraseDiag.backend === "webgl2") {
+  assert.ok(mobilePhraseDiag.calls < 130, "mobile phrase draw calls out of budget: " + mobilePhraseDiag.calls);
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "11-mobile-phrases.png") });
 
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
 const allCsp = [...desktopCsp, ...mobileCsp];

@@ -16,17 +16,18 @@
 - **授權與資料檔**：`public/liu-table.json`、`public/opencc-chars.json` 與 `public/opencc-LICENSE.txt`（Apache-2.0）不可刪除；重建繁簡表請用 `node scripts/build-opencc.mjs`。
 - **發佈前驗證**：
   1. 建置：`npm run build`（含 `tsc --noEmit` 與 `vite build`）。
-  2. 邏輯測試：`node test-lookup.mjs`、`node test-short.mjs`、`node test-history.mjs`、`node test-simplified.mjs`。
-  3. UI／CSP 測試：先啟動 `npx vite preview --host 127.0.0.1 --port 4180 --strictPort`，再執行 `node test-csp.mjs`、`node test-lookup-ui.mjs`、`node test-history-ui.mjs`、`node test-article.mjs`、`node test-short-ui.mjs`、`node test-theme-ui.mjs`、`node test-simplified-ui.mjs`。
+  2. 邏輯測試：`node test-arena.mjs`、`node test-lookup.mjs`、`node test-short.mjs`、`node test-history.mjs`、`node test-simplified.mjs`、`node test-wordbook-phrases.mjs`。
+  3. UI／CSP 測試：先啟動 `npx vite preview --host 127.0.0.1 --port 4180 --strictPort`，再執行 `node test-csp.mjs`、`node test-arena-ui.mjs`（以及依改動範圍加跑對應的經典 UI 測試，例如 `test-article.mjs`、`test-short-ui.mjs`、`test-simplified-ui.mjs` 等）。
 
 ## 分支與部署規則
 
+- **雙線分流**：`main` 已凍結為經典版 `v1.0.0`（保留 tag `v1.0.0` 與 `legacy-v1` 分支）；未獲 Ed 明確要求合併發佈前，**切勿推送或改動 `main`**。
 - `main` 受 `protect-main` 保護：禁止強制推送（force-push）與刪除分支，一律正常 fast-forward commit 推送。
-- **開發完即部署**：每次開發完成並通過上述發佈前驗證後，直接建立 commit 並推送至 `main` 觸發自動部署（無需額外等待確認），方便立刻在手機等裝置上試用。
-- 推送至 `main` 後由 `.github/workflows/pages.yml` 自動 `npm ci`、`npm run build` 並部署至 GitHub Pages；切勿再手動把 `dist/` 覆蓋進 `main` 根目錄。
+- **v2.0 開發完即部署至 `/dev/`**：v2.0「蝦米無雙 3D — 奇幻無雙版」一律於 `dev` 分支施工，通過上述發佈前驗證後直接建立 commit 並推送至 `origin dev`，由 `.github/workflows/pages.yml` 自動 `npm ci`、`npm run build` 並部署至 `https://edwardz43.github.io/boshiamy-practice/dev/` 供實機試用；切勿手動把 `dist/` 覆蓋進倉庫。
 - 舊版純 `dist/` 最後狀態已保留於 git tag `legacy-dist-69777e3`。
 
 ## 協作交接與收尾規範
 
 - **施工原則**：當 Ed 提供 `HANDOFF.md` 或 Google Docs 規格連結時，嚴格依據規格施工，減少不必要的全局探索，完成後執行既有測試並推送部署。
-- **收尾同步**：每次完成一個 Feature 並 `git push` 後，若目錄結構或資料格式有變動，順手更新 `ARCHITECTURE.md`，並執行 `npm run sync-context` 更新程式碼快照。
+- **強制收尾同步**：每次完成一個 Feature 並 `git push` 後，務必同步更新 `ARCHITECTURE.md`、執行 `npm run sync-context` 更新程式碼快照，並同步更新 Google Drive 開發文件《嘸蝦米練功房 ROADMAP.md》（更新日期、最新進度／commit SHA 與提案狀態）。
+

@@ -8668,7 +8668,6 @@ html.mobile-practice #root {
   text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(245, 158, 11, 0.7);
   z-index: 5;
   white-space: nowrap;
-  animation: arenaImpactPop 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .arena3d-impact-pop.is-crit {
   color: #fde047;
@@ -8679,6 +8678,198 @@ html.mobile-practice #root {
   color: #fff7ed;
   font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.4rem);
   text-shadow: 0 4px 18px rgba(0, 0, 0, 0.92), 0 0 30px rgba(249, 115, 22, 0.95);
+}
+.arena3d-impact-pop.is-iaido {
+  color: #67e8f9;
+  font-size: clamp(1.38rem, 1.08rem + 1.25vw, 2.2rem);
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.92), 0 0 24px rgba(56, 232, 255, 0.95);
+}
+.arena3d-impact-pop.is-arcane {
+  color: #f5d0fe;
+  font-size: clamp(1.5rem, 1.18rem + 1.4vw, 2.45rem);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.94), 0 0 28px rgba(192, 132, 252, 0.95);
+}
+.arena3d-impact-pop.is-purify {
+  color: #fef9c3;
+  font-size: clamp(1.3rem, 1.05rem + 1.05vw, 2.0rem);
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(254, 240, 138, 0.92);
+}
+.arena3d-impact-pop.is-step {
+  color: #bae6fd;
+  font-size: clamp(1.1rem, 0.95rem + 0.75vw, 1.65rem);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(56, 189, 248, 0.85);
+}
+
+/* ── 5-Track Power Multiplier Badges & Skill Tier Pills ── */
+.arena3d-track-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.arena3d-track-mult {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  color: #fde68a;
+  border: 1px solid rgba(253, 224, 71, 0.25);
+  line-height: 1.25;
+}
+.arena3d-track-pill.is-on .arena3d-track-mult {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fffbeb;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.arena3d-root.is-mobile .arena3d-track-row {
+  gap: 4px;
+}
+.arena3d-root.is-mobile .arena3d-track-pill {
+  padding: 4px 8px;
+  font-size: 11px;
+  gap: 3px;
+  min-block-size: 32px;
+}
+.arena3d-root.is-mobile .arena3d-track-mult {
+  font-size: 9px;
+  padding: 0 4px;
+}
+.arena3d-root.is-mobile .arena3d-combo-hint {
+  display: none;
+}
+
+.arena3d-meta-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.arena3d-skill-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+.arena3d-skill-pill.is-tier-basic {
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.45);
+  background: rgba(51, 65, 85, 0.55);
+}
+.arena3d-skill-pill.is-tier-heavy {
+  color: #fed7aa;
+  border-color: rgba(249, 115, 22, 0.55);
+  background: rgba(154, 52, 18, 0.38);
+}
+.arena3d-skill-pill.is-tier-purify {
+  color: #fef08a;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(133, 77, 14, 0.4);
+}
+.arena3d-skill-pill.is-tier-iaido {
+  color: #67e8f9;
+  border-color: rgba(56, 232, 255, 0.72);
+  background: rgba(14, 116, 144, 0.48);
+  box-shadow: 0 0 10px rgba(56, 232, 255, 0.28);
+}
+.arena3d-skill-pill.is-tier-arcane {
+  color: #f5d0fe;
+  border-color: rgba(192, 132, 252, 0.75);
+  background: rgba(107, 33, 168, 0.5);
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.32);
+}
+.arena3d-skill-pill.is-tier-ult {
+  color: #fff7ed;
+  border-color: #facc15;
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.8), rgba(217, 119, 6, 0.8));
+}
+
+/* ── Phrase Chain Multi-Character Strip (Desktop & Mobile) ── */
+.arena3d-phrase-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.arena3d-phrase-char {
+  width: clamp(56px, 5.4vw, 72px);
+  height: clamp(64px, 6.2vw, 82px);
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: clamp(2rem, 1.4rem + 1.5vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1;
+  transition: transform 0.16s ease, opacity 0.16s ease, border-color 0.16s ease;
+}
+.arena3d-phrase-char.is-done {
+  background: rgba(16, 185, 129, 0.2);
+  border: 2px solid rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+  opacity: 0.78;
+}
+.arena3d-phrase-char.is-active {
+  background: linear-gradient(180deg, rgba(88, 28, 135, 0.78), rgba(30, 27, 75, 0.92));
+  border: 2.5px solid #e879f9;
+  color: #fdf4ff;
+  transform: scale(1.08);
+  box-shadow: 0 0 18px rgba(192, 132, 252, 0.5);
+}
+.arena3d-phrase-char.is-wait {
+  background: rgba(30, 41, 59, 0.65);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  color: rgba(226, 232, 240, 0.55);
+}
+
+.arena3d-mobile-phrase-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.arena3d-mobile-phrase-char {
+  width: 34px;
+  height: 44px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+}
+.arena3d-mobile-phrase-char.is-done {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1.5px solid rgba(52, 211, 153, 0.6);
+  color: #6ee7b7;
+  opacity: 0.75;
+}
+.arena3d-mobile-phrase-char.is-active {
+  background: linear-gradient(180deg, rgba(88, 28, 135, 0.85), rgba(30, 27, 75, 0.95));
+  border: 2px solid #e879f9;
+  color: #fdf4ff;
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.48);
+}
+.arena3d-mobile-phrase-char.is-wait {
+  background: rgba(30, 41, 59, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: rgba(226, 232, 240, 0.52);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .arena3d-impact-pop {
+    animation: arenaImpactPop 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .arena3d-impact-pop.is-ult,
+  .arena3d-impact-pop.is-arcane {
+    animation-duration: 1.25s;
+  }
 }
 
 @keyframes arenaPulseGlow {
@@ -8695,8 +8886,8 @@ html.mobile-practice #root {
 @media (prefers-reduced-motion: reduce) {
   .arena3d-kill-feed,
   .arena3d-banner,
-  .arena3d-ult-card.is-max,
-  .arena3d-impact-pop {
+  .arena3d-ult-card.is-max {
     animation: none;
   }
 }
+
