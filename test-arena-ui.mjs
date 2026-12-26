@@ -300,6 +300,169 @@ await p.click('[data-testid="arena3d-diff-toggle"]');
 await p.waitForTimeout(100);
 assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().dda.mode), "auto");
 
+// 14. Desktop Mistake Scroll (silent record on wrong & skip, native <dialog>, KeycapBreakdown, wordbook toggle)
+await p.evaluate(() => localStorage.removeItem("boshiamy-arena-mistakes-v1"));
+await p.click('[data-testid="arena3d-track-chars"]');
+await p.waitForTimeout(150);
+// Ensure zen so slow screenshot captures never trigger unexpected gameover
+if ((await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().ruleMode)) !== "zen") {
+  await p.click('[data-testid="arena3d-rule-toggle"]');
+  await p.waitForTimeout(100);
+}
+const wrongQ = await p.evaluate(() => {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+  return window.__ARENA3D_DEBUG__.getQuestion();
+});
+const badCode = wrongQ.codes[0] === "zz" ? "qq" : "zz";
+for (const ch of badCode) {
+  await p.keyboard.press(`Key${ch.toUpperCase()}`);
+}
+await p.keyboard.press("Space");
+await p.waitForTimeout(180);
+// Skip a second question (switch back to chars first or press Esc)
+await p.click('[data-testid="arena3d-track-short"]');
+await p.waitForTimeout(150);
+await p.evaluate(() => {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+});
+await p.keyboard.press("Escape");
+await p.waitForTimeout(200);
+const mistakeState = await p.evaluate(() => ({
+  pillText: document.querySelector('[data-testid="arena3d-mistakes-btn"]')?.textContent ?? "",
+  mistakes: window.__ARENA3D_DEBUG__.getMistakes(),
+}));
+console.log("desktop mistakes captured:", JSON.stringify({
+  pillText: mistakeState.pillText,
+  sessionLen: mistakeState.mistakes.session.length,
+  recentLen: mistakeState.mistakes.recent.length,
+}));
+assert.ok(mistakeState.mistakes.session.length >= 2, "expected at least 2 session mistakes (wrong + skip)");
+assert.match(mistakeState.pillText, /錯題\s*2/);
+assert.equal(
+  await p.evaluate(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open)),
+  false,
+  "mistake dialog must NOT interrupt battle automatically",
+);
+
+await p.click('[data-testid="arena3d-mistakes-btn"]');
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open), { timeout: 5000 });
+await p.waitForTimeout(250);
+const scrollCheck = await p.evaluate(() => {
+  const dlg = document.querySelector('[data-testid="arena3d-mistake-dialog"]');
+  return {
+    tag: dlg?.tagName,
+    open: dlg?.open,
+    items: document.querySelectorAll('[data-testid="arena3d-mistake-item"]').length,
+    hasKeycap: Boolean(dlg?.querySelector('[data-testid="keycap-breakdown"]')),
+    hasTypedRow: Boolean(dlg?.querySelector('[data-testid="keycap-typed-row"]')),
+  };
+});
+console.log("desktop mistake scroll check:", JSON.stringify(scrollCheck));
+assert.equal(scrollCheck.tag, "DIALOG", "mistake scroll should be native <dialog>");
+assert.equal(scrollCheck.open, true);
+assert.ok(scrollCheck.items >= 2);
+assert.equal(scrollCheck.hasKeycap, true);
+assert.equal(scrollCheck.hasTypedRow, true, "wrong answer should show 你打的 vs 正解 comparison row");
+
+// Toggle wordbook star inside scroll
+const wbBtn = p.locator('[data-testid="arena3d-mistake-wb-btn"]').first();
+const wbBefore = await wbBtn.getAttribute("aria-pressed");
+await wbBtn.click();
+await p.waitForTimeout(80);
+assert.notEqual(await wbBtn.getAttribute("aria-pressed"), wbBefore, "wordbook toggle should flip aria-pressed");
+await p.screenshot({ path: path.join(SHOT_DIR, "14-desktop-mistake-scroll.png") });
+
+// 15. Desktop Revenge Drill (zero heart loss, queue rotate on miss, purify all)
+await p.click('[data-testid="arena3d-revenge-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-revenge-banner"]', { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena3d-revenge-strip"]', { timeout: 5000 });
+const revStart = await p.evaluate(() => ({
+  revenge: window.__ARENA3D_DEBUG__.getRevenge(),
+  hearts: window.__ARENA3D_DEBUG__.getState().hearts,
+  q: window.__ARENA3D_DEBUG__.getQuestion(),
+}));
+assert.ok(revStart.revenge && revStart.revenge.total >= 2);
+// Miss once in revenge -> zero heart loss & queue rotates
+const revBad = revStart.q.codes[0] === "xx" ? "vv" : "xx";
+for (const ch of revBad) await p.keyboard.press(`Key${ch.toUpperCase()}`);
+await p.keyboard.press("Space");
+await p.waitForTimeout(180);
+const revAfterMiss = await p.evaluate(() => ({
+  hearts: window.__ARENA3D_DEBUG__.getState().hearts,
+  revenge: window.__ARENA3D_DEBUG__.getRevenge(),
+}));
+assert.equal(revAfterMiss.hearts, revStart.hearts, "revenge miss must not deduct hearts");
+assert.equal(revAfterMiss.revenge.cleared, 0);
+await p.screenshot({ path: path.join(SHOT_DIR, "15-desktop-revenge-drill.png") });
+
+// Clear all revenge items
+for (let step = 0; step < 6; step++) {
+  const curRev = await p.evaluate(() => window.__ARENA3D_DEBUG__.getRevenge());
+  if (!curRev) break;
+  const rq = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+  for (const ch of rq.codes[0]) await p.keyboard.press(`Key${ch.toUpperCase()}`);
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(180);
+}
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getRevenge()), null, "revenge session should finish after clearing all");
+await p.click('[data-testid="arena3d-mistakes-btn"]');
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open), { timeout: 5000 });
+const allResolved = await p.evaluate(() =>
+  [...document.querySelectorAll('[data-testid="arena3d-mistake-item"]')].every(
+    (el) => el.getAttribute("data-resolved") === "true",
+  ),
+);
+assert.equal(allResolved, true, "all session mistakes should be marked resolved after revenge clear");
+await p.click('[data-testid="arena3d-mistake-close-btn"]');
+await p.waitForTimeout(120);
+
+// 16. Game Over mistake preview + reload persistence in ready phase
+if ((await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().ruleMode)) !== "arcade") {
+  await p.click('[data-testid="arena3d-rule-toggle"]');
+  await p.waitForTimeout(100);
+}
+await p.click('[data-testid="arena3d-track-chars"]');
+await p.waitForTimeout(150);
+await p.evaluate(() => {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+});
+for (let miss = 0; miss < 6; miss++) {
+  const st = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState());
+  if (st.phase === "gameover") break;
+  const gq = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+  const gBad = gq.codes[0] === "zz" ? "qq" : "zz";
+  for (const ch of gBad) await p.keyboard.press(`Key${ch.toUpperCase()}`);
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(180);
+}
+await p.waitForSelector('[data-testid="arena3d-gameover-overlay"]', { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena3d-gameover-mistakes"]', { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena3d-gameover-review-btn"]', { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena3d-gameover-revenge-btn"]', { timeout: 5000 });
+await p.screenshot({ path: path.join(SHOT_DIR, "16-desktop-gameover-mistakes.png") });
+
+// Reload -> ready phase retains recent mistakes in localStorage
+await p.reload({ waitUntil: "networkidle" });
+await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
+await waitForModels(p, "fantasy", "desktop-mistakes-reload", "knight");
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "ready");
+await p.click('[data-testid="arena3d-mistakes-btn"]');
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open), { timeout: 5000 });
+const reloadScroll = await p.evaluate(() => ({
+  recentSelected: document.querySelector('[data-testid="arena3d-mistake-tab-recent"]')?.getAttribute("aria-selected"),
+  items: document.querySelectorAll('[data-testid="arena3d-mistake-item"]').length,
+}));
+console.log("desktop reload mistake scroll:", JSON.stringify(reloadScroll));
+assert.equal(reloadScroll.recentSelected, "true", "ready screen with no session mistakes should default to recent tab");
+assert.ok(reloadScroll.items >= 1, "recent mistakes should persist across reload");
+await p.click('[data-testid="arena3d-mistake-close-btn"]');
+
 const desktopCsp = await p.evaluate(() => window.__cspViolations || []);
 await ctx.close();
 
@@ -436,6 +599,47 @@ if (mobileShuraDiag.backend === "webgl2") {
   assert.ok(mobileShuraDiag.calls < 130, "mobile shura draw calls out of budget: " + mobileShuraDiag.calls);
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "13-mobile-shura.png") });
+
+// 17. Mobile Mistake Scroll (zero <input>, zero horizontal overflow, draw calls < 130)
+if ((await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState().ruleMode)) !== "zen") {
+  await mp.locator('[data-testid="arena3d-rule-toggle"]').tap();
+  await mp.waitForTimeout(100);
+}
+const mMissQ = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+const mBadCode = mMissQ.codes[0] === "zz" ? "qq" : "zz";
+for (const ch of mBadCode) {
+  await mp.locator(`[data-testid="os-kb"] button[aria-label="${ch}"]`).tap();
+}
+await mp.locator('[data-testid="os-kb"] .os-action.is-primary').tap();
+await mp.waitForTimeout(200);
+await mp.locator('[data-testid="arena3d-mistakes-btn"]').tap();
+await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open), { timeout: 5000 });
+await mp.waitForTimeout(250);
+const mobileMistakeMetrics = await mp.evaluate(() => {
+  const dlg = document.querySelector('[data-testid="arena3d-mistake-dialog"]');
+  return {
+    open: Boolean(dlg?.open),
+    items: document.querySelectorAll('[data-testid="arena3d-mistake-item"]').length,
+    inputs: document.querySelectorAll("input, textarea").length,
+    scrollW: document.documentElement.scrollWidth,
+    innerW: window.innerWidth,
+    dlgScrollW: dlg ? dlg.scrollWidth : 0,
+    dlgClientW: dlg ? dlg.clientWidth : 0,
+  };
+});
+console.log("mobile mistake scroll metrics:", JSON.stringify(mobileMistakeMetrics));
+assert.equal(mobileMistakeMetrics.open, true);
+assert.ok(mobileMistakeMetrics.items >= 1);
+assert.equal(mobileMistakeMetrics.inputs, 0, "mobile mistake scroll MUST have zero <input>/<textarea>");
+assert.ok(mobileMistakeMetrics.scrollW <= mobileMistakeMetrics.innerW + 1, "mobile mistake scroll page overflow: " + JSON.stringify(mobileMistakeMetrics));
+assert.ok(mobileMistakeMetrics.dlgScrollW <= mobileMistakeMetrics.dlgClientW + 1, "mobile mistake dialog horizontal overflow: " + JSON.stringify(mobileMistakeMetrics));
+const mobileMistakeDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+if (mobileMistakeDiag.backend === "webgl2") {
+  assert.ok(mobileMistakeDiag.calls < 130, "mobile mistake scroll draw calls out of budget: " + mobileMistakeDiag.calls);
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "17-mobile-mistake-scroll.png") });
+await mp.locator('[data-testid="arena3d-mistake-close-btn"]').tap();
+await mp.waitForTimeout(120);
 
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
 const allCsp = [...desktopCsp, ...mobileCsp];

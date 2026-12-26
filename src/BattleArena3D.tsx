@@ -51,6 +51,23 @@ import {
 import { playKeySound, unlockAudio } from "./sound";
 import { createArena3DEngine, type ArenaDiagnostics, type ArenaEngineHandle } from "./arena3dEngine";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
+import { ArenaMistakeScroll, type MistakeScrollTab } from "./ArenaMistakeScroll";
+import {
+  advanceRevengeOnCorrect,
+  clearResolvedArenaMistakes,
+  countUnresolvedMistakes,
+  createRevengeSession,
+  loadArenaMistakes,
+  markArenaMistakeResolved,
+  mistakeToRevengeQuestion,
+  recordArenaMistake,
+  removeArenaMistake,
+  rotateRevengeOnMissOrSkip,
+  saveArenaMistakes,
+  type ArenaMistakeItem,
+  type ArenaMistakeReason,
+  type ArenaRevengeSession,
+} from "./arenaMistakeLogic";
 
 const MINI_KB_ROWS: string[][] = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
@@ -109,6 +126,9 @@ export interface ArenaDebugApi {
   forceBossUltDemo: () => void;
   forceCritDemo: () => void;
   triggerUltimateDemo: () => void;
+  getMistakes: () => { session: ArenaMistakeItem[]; recent: ArenaMistakeItem[] };
+  getRevenge: () => ArenaRevengeSession | null;
+  openMistakeScroll: (tab?: MistakeScrollTab) => void;
 }
 
 declare global {
@@ -131,6 +151,9 @@ export default function BattleArena3D(props: {
   onToggleSound: () => void;
   onOpenSettings?: () => void;
   onExitToClassic: (mode?: "roots" | "chars" | "short") => void;
+  onToggleWordbook?: (ch: string) => void;
+  onAddWordbookMany?: (chars: string[]) => void;
+  onLookupChar?: (ch: string) => void;
   onAttempt?: (info: {
     mode: DrillMode;
     ch?: string;
@@ -245,6 +268,91 @@ export default function BattleArena3D(props: {
   } | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [modelsReady, setModelsReady] = useState(false);
+
+  const [sessionMistakes, setSessionMistakes] = useState<ArenaMistakeItem[]>([]);
+  const sessionMistakesRef = useRef(sessionMistakes);
+  sessionMistakesRef.current = sessionMistakes;
+
+  const [recentMistakes, setRecentMistakes] = useState<ArenaMistakeItem[]>(() =>
+    loadArenaMistakes(safeGetItem),
+  );
+  const recentMistakesRef = useRef(recentMistakes);
+  recentMistakesRef.current = recentMistakes;
+
+  const [mistakeScrollOpen, setMistakeScrollOpen] = useState(false);
+  const [mistakeScrollTab, setMistakeScrollTab] = useState<MistakeScrollTab>("session");
+
+  const [revenge, setRevenge] = useState<ArenaRevengeSession | null>(null);
+  const revengeRef = useRef(revenge);
+  revengeRef.current = revenge;
+
+  useEffect(() => {
+    saveArenaMistakes(safeSetItem, recentMistakes);
+  }, [recentMistakes]);
+
+  const recordMistakeFor = useCallback(
+    (q: ArenaQuestion, reason: ArenaMistakeReason, typedRaw?: string) => {
+      const now = Date.now();
+      setSessionMistakes((prev) => recordArenaMistake(prev, q, { reason, typed: typedRaw, now }));
+      setRecentMistakes((prev) => recordArenaMistake(prev, q, { reason, typed: typedRaw, now }));
+    },
+    [],
+  );
+
+  const updateMistakeTyped = useCallback((id: string, typedRaw: string) => {
+    const clean = typedRaw.trim().toLowerCase().replace(/[^a-z]/g, "").slice(0, 8);
+    const updater = (prev: ArenaMistakeItem[]) =>
+      prev.map((it) =>
+        it.id === id ? { ...it, lastReason: "wrong" as const, lastTyped: clean || undefined } : it,
+      );
+    setSessionMistakes(updater);
+    setRecentMistakes(updater);
+  }, []);
+
+  const resolveMistakeId = useCallback((id: string) => {
+    const now = Date.now();
+    setSessionMistakes((prev) => markArenaMistakeResolved(prev, id, now));
+    setRecentMistakes((prev) => markArenaMistakeResolved(prev, id, now));
+  }, []);
+
+  const openMistakeScroll = useCallback((preferredTab?: MistakeScrollTab) => {
+    const nextTab: MistakeScrollTab =
+      preferredTab ??
+      (sessionMistakesRef.current.length > 0
+        ? "session"
+        : recentMistakesRef.current.length > 0
+          ? "recent"
+          : "session");
+    setMistakeScrollTab(nextTab);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setMistakeScrollOpen(true);
+  }, []);
+
+  const handleCloseMistakeScroll = useCallback(() => {
+    setMistakeScrollOpen(false);
+  }, []);
+
+  const handleRemoveMistake = useCallback((id: string, source: MistakeScrollTab) => {
+    if (source === "session") {
+      setSessionMistakes((prev) => removeArenaMistake(prev, id));
+    } else {
+      setRecentMistakes((prev) => removeArenaMistake(prev, id));
+    }
+  }, []);
+
+  const handleClearResolvedMistakes = useCallback((source: MistakeScrollTab) => {
+    if (source === "session") {
+      setSessionMistakes((prev) => clearResolvedArenaMistakes(prev));
+    } else {
+      setRecentMistakes((prev) => clearResolvedArenaMistakes(prev));
+    }
+  }, []);
+
+  const handleClearRecentAll = useCallback(() => {
+    setRecentMistakes([]);
+  }, []);
 
   const reducedMotion = useMemo(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -366,9 +474,9 @@ export default function BattleArena3D(props: {
 
   useEffect(() => {
     engineRef.current?.setPaused(
-      state.phase === "paused" || state.phase === "gameover" || Boolean(props.sheetOpen),
+      state.phase === "paused" || state.phase === "gameover" || Boolean(props.sheetOpen) || mistakeScrollOpen,
     );
-  }, [state.phase, props.sheetOpen]);
+  }, [state.phase, props.sheetOpen, mistakeScrollOpen]);
 
   useEffect(() => {
     engineRef.current?.setStandby(state.phase === "ready");
@@ -378,6 +486,61 @@ export default function BattleArena3D(props: {
     engineRef.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
 
+  const loadRevengeItem = useCallback(
+    (item: ArenaMistakeItem, keepHint = false) => {
+      const rq = mistakeToRevengeQuestion(item, questionIdRef.current++, reps, {
+        ddaTier: stateRef.current.dda.tier,
+        isMobile,
+      });
+      questionStartRef.current = Date.now();
+      setQuestion(rq);
+      setTyped("");
+      setShowHint(keepHint);
+      setElapsedMs(0);
+    },
+    [isMobile, reps],
+  );
+
+  const handleStartRevenge = useCallback(
+    (source: MistakeScrollTab) => {
+      const list = source === "session" ? sessionMistakesRef.current : recentMistakesRef.current;
+      const cur = stateRef.current;
+      const returnPhase = cur.phase === "paused" ? "playing" : cur.phase;
+      const session = createRevengeSession(list, source, returnPhase);
+      if (!session) return;
+      if (soundOn) unlockAudio();
+      setMistakeScrollOpen(false);
+      setRevenge(session);
+      setState((s) => ({
+        ...s,
+        phase: "playing",
+        bossActive: false,
+        lastFeedback: `⚔️ 錯題復仇戰開始！共 ${session.total} 題（免扣心）`,
+        lastVerdict: "ok",
+      }));
+      loadRevengeItem(session.queue[0], false);
+      showBanner(`⚔️ 錯題復仇戰！共 ${session.total} 題（免扣心）`, "level", 1600);
+    },
+    [loadRevengeItem, showBanner, soundOn],
+  );
+
+  const handleExitRevenge = useCallback(() => {
+    const rev = revengeRef.current;
+    if (!rev) return;
+    setRevenge(null);
+    const backPhase = rev.returnPhase;
+    setState((s) => ({
+      ...s,
+      phase: backPhase,
+      lastFeedback: "已結束錯題復仇戰",
+      lastVerdict: "ok",
+    }));
+    if (backPhase === "playing") {
+      drawNext({ isBossUlt: false, ddaTier: stateRef.current.dda.tier, slowChars: stateRef.current.dda.slowChars });
+    }
+    showBanner("已返回原本戰場", "ok", 1100);
+  }, [drawNext, showBanner]);
+
   const handleStartBattle = useCallback(() => {
     const cur = stateRef.current;
     if (cur.phase !== "ready") return;
@@ -385,6 +548,8 @@ export default function BattleArena3D(props: {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    setRevenge(null);
+    setSessionMistakes([]);
     setState((s) => startArenaBattle(s));
     drawNext({
       track: cur.track,
@@ -398,11 +563,12 @@ export default function BattleArena3D(props: {
   const handleTimeout = useCallback(() => {
     const cur = stateRef.current;
     const q = questionRef.current;
-    if (cur.phase !== "playing" || cur.ruleMode !== "arcade") return;
+    if (cur.phase !== "playing" || cur.ruleMode !== "arcade" || revengeRef.current) return;
     const res = resolveArenaTimeout(cur, q, { isMobile });
     setState(res.state);
     engineRef.current?.triggerMiss();
     if (soundOn) playArenaMissSound();
+    recordMistakeFor(q, "timeout");
     props.onAttempt?.({
       mode: trackToDrillMode(cur.track),
       ch: q.sourceChar,
@@ -423,15 +589,19 @@ export default function BattleArena3D(props: {
       showBanner(`時間到（正解 ${q.displayCode}）`, "bad", 1200);
     }
     drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
-  }, [drawNext, isMobile, props, showBanner, soundOn]);
+  }, [drawNext, isMobile, props, recordMistakeFor, showBanner, soundOn]);
 
-  // Smooth countdown timer (paused on gameover/paused/sheetOpen)
+  // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen)
   useEffect(() => {
-    if (state.phase !== "playing" || props.sheetOpen) return;
+    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen) return;
     questionStartRef.current = Date.now() - elapsedMs;
     const id = window.setInterval(() => {
       if (document.hidden) return;
       const dt = Math.max(0, Date.now() - questionStartRef.current);
+      if (revengeRef.current) {
+        setElapsedMs(dt);
+        return;
+      }
       if (stateRef.current.ruleMode === "arcade" && dt >= questionRef.current.timeLimitMs) {
         setElapsedMs(questionRef.current.timeLimitMs);
         handleTimeout();
@@ -440,9 +610,9 @@ export default function BattleArena3D(props: {
       }
     }, 50);
     return () => window.clearInterval(id);
-    // Intentionally re-arm when phase, question, phraseIndex, ruleMode, or sheet changes
+    // Intentionally re-arm when phase, question, phraseIndex, ruleMode, sheet, or scroll changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, handleTimeout]);
+  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, handleTimeout]);
 
   const submitAnswer = useCallback(
     (rawOverride?: string) => {
@@ -453,6 +623,89 @@ export default function BattleArena3D(props: {
       if (!raw) return;
 
       const ms = Math.max(10, Date.now() - questionStartRef.current);
+
+      // Revenge drill mode: zero heart loss, zero DDA downshift, purify queue & decay weakness
+      const rev = revengeRef.current;
+      if (rev) {
+        const code = raw.toLowerCase();
+        const isCorrect =
+          code.length > 0 && (q.codes.includes(code) || (q.selectCodes?.includes(code) ?? false));
+        if (isCorrect) {
+          const hitShort = Boolean(q.shortCodes?.includes(code));
+          const isCrit = ms <= q.critWindowMs;
+          const attackKind: ArenaAttackKind =
+            q.track === "roots" ? "basic" : hitShort ? "iaido" : "purify";
+          const adv = advanceRevengeOnCorrect(rev);
+          resolveMistakeId(adv.clearedItem.id);
+          props.onAttempt?.({
+            mode: trackToDrillMode(q.track),
+            ch: q.sourceChar,
+            rootKey: q.sourceRootKey,
+            correct: true,
+            ms,
+          });
+          if (adv.completed) {
+            setRevenge(null);
+            engineRef.current?.triggerAttack("ult", Math.max(10, cur.combo + 1), { isCrit: true });
+            if (soundOn) playArenaUltimateSound(cur.skin);
+            flashKillText(`🏆 復仇全清！淨化 ${rev.total} 題`);
+            showImpactCallout(`🏆 淨化全清 ${rev.total}/${rev.total}`, "ult");
+            showBanner(`🏆 復仇全清！已淨化全部 ${rev.total} 道錯題`, "ult", 2200);
+            const backPhase = rev.returnPhase;
+            setState((s) => ({
+              ...s,
+              phase: backPhase,
+              lastFeedback: `🏆 錯題復仇全清！（${rev.total}/${rev.total}）`,
+              lastVerdict: "ult",
+            }));
+            if (backPhase === "playing") {
+              drawNext({ isBossUlt: false, ddaTier: cur.dda.tier, slowChars: cur.dda.slowChars });
+            }
+          } else {
+            setRevenge(adv.next);
+            engineRef.current?.triggerAttack(attackKind, cur.combo + 1, { isCrit });
+            if (soundOn) playArenaAttackSound(cur.skin, attackKind, isCrit);
+            flashKillText(`✓ 已復仇「${q.prompt}」（${adv.next.cleared}/${adv.next.total}）`);
+            showImpactCallout(
+              hitShort ? `⚡ 居合復仇 ${adv.next.cleared}/${adv.next.total}` : `✨ 復仇淨化 ${adv.next.cleared}/${adv.next.total}`,
+              hitShort ? "iaido" : "purify",
+            );
+            setState((s) => ({
+              ...s,
+              lastFeedback: `✓ 已復仇「${q.prompt}」· 尚餘 ${adv.next.queue.length} 題`,
+              lastVerdict: isCrit ? "crit" : "ok",
+            }));
+            loadRevengeItem(adv.next.queue[0], false);
+          }
+        } else {
+          engineRef.current?.triggerMiss();
+          if (soundOn) playArenaMissSound();
+          const curItem = rev.queue[0];
+          if (curItem) updateMistakeTyped(curItem.id, raw);
+          const rotated = rotateRevengeOnMissOrSkip(rev);
+          setRevenge(rotated);
+          if (rev.queue.length <= 1) {
+            setTyped("");
+            setShowHint(true);
+            setState((s) => ({
+              ...s,
+              lastFeedback: `再試一次！正解 ${q.displayCode}（已顯示提示）`,
+              lastVerdict: "bad",
+            }));
+            showBanner(`再試一次 · 正解 ${q.displayCode}`, "bad", 1400);
+          } else {
+            setState((s) => ({
+              ...s,
+              lastFeedback: `未命中 · 正解 ${q.displayCode}（已排回隊尾再戰）`,
+              lastVerdict: "bad",
+            }));
+            showBanner(`未命中 · 正解 ${q.displayCode}（已排回隊尾）`, "bad", 1300);
+            loadRevengeItem(rotated.queue[0], false);
+          }
+        }
+        return;
+      }
+
       const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile });
       setState(res.state);
 
@@ -548,6 +801,7 @@ export default function BattleArena3D(props: {
       } else {
         engineRef.current?.triggerMiss();
         if (soundOn) playArenaMissSound();
+        recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
           mode: trackToDrillMode(cur.track),
           ch: q.sourceChar,
@@ -577,21 +831,50 @@ export default function BattleArena3D(props: {
         }
       }
     },
-    [drawNext, flashKillText, isMobile, props, showBanner, showImpactCallout, soundOn],
+    [
+      drawNext,
+      flashKillText,
+      isMobile,
+      loadRevengeItem,
+      props,
+      recordMistakeFor,
+      resolveMistakeId,
+      showBanner,
+      showImpactCallout,
+      soundOn,
+      updateMistakeTyped,
+    ],
   );
 
   const handleSkip = useCallback(() => {
     const cur = stateRef.current;
     const q = questionRef.current;
     if (cur.phase !== "playing") return;
+    const rev = revengeRef.current;
+    if (rev) {
+      const rotated = rotateRevengeOnMissOrSkip(rev);
+      setRevenge(rotated);
+      if (rev.queue.length <= 1) {
+        setTyped("");
+        setShowHint(true);
+        showBanner(`略過（正解 ${q.displayCode} · 最後 1 題已顯示提示）`, "bad", 1350);
+      } else {
+        showBanner(`略過（正解 ${q.displayCode} · 已排回隊尾）`, "bad", 1300);
+        loadRevengeItem(rotated.queue[0], false);
+      }
+      return;
+    }
     const res = resolveArenaSkip(cur, q);
     setState(res.state);
+    recordMistakeFor(q, "skip");
     showBanner(res.event.label, "bad", 1300);
     drawNext({ isBossUlt: false });
-  }, [drawNext, showBanner]);
+  }, [drawNext, loadRevengeItem, recordMistakeFor, showBanner]);
 
   const handleRestart = useCallback(() => {
     const cur = stateRef.current;
+    setRevenge(null);
+    setSessionMistakes([]);
     const next = createArenaState({
       skin: cur.skin,
       heroClass: cur.heroClass,
@@ -651,6 +934,7 @@ export default function BattleArena3D(props: {
 
   const handleSwitchTrack = useCallback(
     (nextTrack: ArenaTrack) => {
+      if (revengeRef.current) setRevenge(null);
       saveArenaPref(safeSetItem, ARENA_TRACK_KEY, nextTrack);
       setState((s) => ({ ...s, track: nextTrack }));
       drawNext({ track: nextTrack, isBossUlt: false });
@@ -695,7 +979,7 @@ export default function BattleArena3D(props: {
       lastKeyFlashRef.current = window.setTimeout(() => setActiveKey(null), 160);
 
       if (stateRef.current.phase !== "playing") return;
-      if (stateRef.current.track === "roots" && !questionRef.current.isBossUlt) {
+      if (questionRef.current.track === "roots" && !questionRef.current.isBossUlt) {
         setTyped(l);
         submitAnswer(l);
         return;
@@ -714,7 +998,7 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-      if (props.sheetOpen || isEditableTarget(ev.target)) return;
+      if (props.sheetOpen || mistakeScrollOpen || isEditableTarget(ev.target)) return;
 
       const cur = stateRef.current;
       if (cur.phase === "ready") {
@@ -766,7 +1050,7 @@ export default function BattleArena3D(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
 
   // Register safe QA debug hooks for Playwright visual inspection
   useEffect(() => {
@@ -814,19 +1098,25 @@ export default function BattleArena3D(props: {
         showImpactCallout("💥 奧義討伐 +75", "ult");
         showBanner(`💥 必殺技・討伐 ${stateRef.current.bossName}！`, "ult", 2600);
       },
+      getMistakes: () => ({
+        session: sessionMistakesRef.current,
+        recent: recentMistakesRef.current,
+      }),
+      getRevenge: () => revengeRef.current,
+      openMistakeScroll: (tab) => openMistakeScroll(tab),
     };
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, showBanner, showImpactCallout]);
+  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openMistakeScroll, showBanner, showImpactCallout]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
+  const isNoTimeout = Boolean(revenge) || state.ruleMode === "zen";
   const timeLimit = question.timeLimitMs;
   const remainingMs = Math.max(0, timeLimit - elapsedMs);
-  const remainingPct =
-    state.ruleMode === "arcade"
-      ? Math.max(0, Math.min(100, (remainingMs / Math.max(1, timeLimit)) * 100))
-      : 100;
+  const remainingPct = !isNoTimeout
+    ? Math.max(0, Math.min(100, (remainingMs / Math.max(1, timeLimit)) * 100))
+    : 100;
   // Position of the dynamic fast-crit marker on the remaining bar
   const critPct = Math.min(100, (question.critWindowMs / Math.max(1, timeLimit)) * 100);
   const inCritWindow = elapsedMs <= question.critWindowMs;
@@ -839,7 +1129,7 @@ export default function BattleArena3D(props: {
   const activeSkillTier = question.isBossUlt ? "ult" : question.baseSkillTier;
   const activeSkillSpec = ARENA_SKILL_TIERS[activeSkillTier];
   const hasShortUpgrade =
-    (state.track === "chars" || state.track === "weak") &&
+    (question.track === "chars" || question.track === "weak") &&
     !question.isBossUlt &&
     Boolean(question.shortCodes && question.shortCodes.length > 0);
   const isLongPhrase = Boolean(question.phraseChars && question.phraseChars.length >= 3);
@@ -848,6 +1138,15 @@ export default function BattleArena3D(props: {
     : isLongPhrase
       ? "🌟 絕世奧義 3.5×"
       : `${activeSkillSpec.icon} ${activeSkillSpec.name} ${activeSkillSpec.multLabel}`;
+
+  const sessionUnresolved = useMemo(() => countUnresolvedMistakes(sessionMistakes), [sessionMistakes]);
+  const recentUnresolved = useMemo(() => countUnresolvedMistakes(recentMistakes), [recentMistakes]);
+  const mistakesBtnLabel =
+    sessionUnresolved > 0
+      ? `📜 錯題 ${sessionUnresolved}`
+      : recentUnresolved > 0
+        ? `📜 近期錯題 ${recentUnresolved}`
+        : "📜 錯題";
 
   const isReady = state.phase === "ready";
   const readyHeroLabel =
@@ -926,6 +1225,33 @@ export default function BattleArena3D(props: {
                 擊破 <strong>{state.totalKills}</strong> 體
               </div>
             </div>
+            {revenge ? (
+              <div className="arena3d-revenge-strip" data-testid="arena3d-revenge-strip">
+                <span className="arena3d-revenge-pill">
+                  🔥 復仇戰 剩餘 {revenge.queue.length}/{revenge.total}
+                </span>
+                <button
+                  type="button"
+                  className="arena3d-revenge-exit"
+                  data-testid="arena3d-revenge-exit-btn"
+                  onClick={handleExitRevenge}
+                >
+                  結束復仇
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={
+                  "arena3d-mistake-pill" +
+                  (sessionUnresolved > 0 ? " has-unread" : recentUnresolved > 0 ? " has-recent" : "")
+                }
+                data-testid="arena3d-mistakes-btn"
+                onClick={() => openMistakeScroll()}
+              >
+                {mistakesBtnLabel}
+              </button>
+            )}
             {killFlash ? (
               <div className="arena3d-kill-feed" data-testid="arena3d-kill-feed" role="status">
                 {killFlash}
@@ -1109,6 +1435,14 @@ export default function BattleArena3D(props: {
                 <button type="button" className="arena3d-primary-btn" onClick={handleTogglePause}>
                   繼續戰鬥
                 </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
+                  data-testid="arena3d-pause-review-btn"
+                  onClick={() => openMistakeScroll()}
+                >
+                  {mistakesBtnLabel}
+                </button>
                 <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
                   重新開戰
                 </button>
@@ -1132,8 +1466,52 @@ export default function BattleArena3D(props: {
                 <div><span>正確率</span><strong>{accuracyPct}%</strong></div>
                 <div><span>等級</span><strong>Lv.{state.level}</strong></div>
               </div>
+              {sessionMistakes.length > 0 ? (
+                <div className="arena3d-gameover-mistakes" data-testid="arena3d-gameover-mistakes">
+                  <span className="arena3d-go-label">本局錯題（{sessionMistakes.length}）</span>
+                  <div className="arena3d-go-chips">
+                    {sessionMistakes.slice(0, 6).map((m) => (
+                      <span
+                        key={m.id}
+                        className={"arena3d-go-chip" + (m.resolved ? " is-resolved" : "")}
+                        title={`${m.prompt}：${m.displayCode}`}
+                      >
+                        {m.prompt}
+                      </span>
+                    ))}
+                    {sessionMistakes.length > 6 ? (
+                      <span className="arena3d-go-more">+{sessionMistakes.length - 6}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div className="arena3d-overlay-actions">
-                <button type="button" className="arena3d-primary-btn" data-testid="arena3d-restart-btn" onClick={handleRestart}>
+                {sessionMistakes.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="arena3d-primary-btn"
+                      data-testid="arena3d-gameover-review-btn"
+                      onClick={() => openMistakeScroll("session")}
+                    >
+                      📝 檢討錯題（{sessionMistakes.length}）
+                    </button>
+                    <button
+                      type="button"
+                      className="arena3d-ghost-btn is-revenge"
+                      data-testid="arena3d-gameover-revenge-btn"
+                      onClick={() => handleStartRevenge("session")}
+                    >
+                      ⚔️ 錯題復仇戰（{sessionUnresolved > 0 ? sessionUnresolved : sessionMistakes.length} 題）
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className={sessionMistakes.length > 0 ? "arena3d-ghost-btn" : "arena3d-primary-btn"}
+                  data-testid="arena3d-restart-btn"
+                  onClick={handleRestart}
+                >
                   再戰一局（Enter）
                 </button>
                 <button
@@ -1141,6 +1519,8 @@ export default function BattleArena3D(props: {
                   className="arena3d-ghost-btn"
                   onClick={() => {
                     saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
+                    setRevenge(null);
+                    setSessionMistakes([]);
                     setState((s) => ({
                       ...createArenaState({
                         skin: s.skin,
@@ -1222,12 +1602,18 @@ export default function BattleArena3D(props: {
                 </div>
               </div>
             ) : (
-              <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "")}>
+              <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "") + (revenge ? " is-revenge" : "")}>
                 <div className="arena3d-prompt-meta">
                   <div className="arena3d-meta-left">
-                    <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
-                      {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
-                    </span>
+                    {revenge ? (
+                      <span className="arena3d-sub-badge is-revenge" data-testid="arena3d-revenge-banner">
+                        🔥 復仇 {revenge.cleared + 1}/{revenge.total} · 免扣心
+                      </span>
+                    ) : (
+                      <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
+                        {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+                      </span>
+                    )}
                     <span
                       className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
                       data-testid="arena3d-skill-pill"
@@ -1236,11 +1622,13 @@ export default function BattleArena3D(props: {
                     </span>
                   </div>
                   <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                    {state.ruleMode === "arcade"
+                    {!isNoTimeout
                       ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
                       : inCritWindow
                         ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
-                        : "護心計時"}
+                        : revenge
+                          ? "復仇免扣心"
+                          : "護心計時"}
                   </span>
                 </div>
 
@@ -1302,7 +1690,7 @@ export default function BattleArena3D(props: {
 
                 {/* Progress bar showing dynamic Fast-Crit Marker */}
                 <div className="arena3d-timer-track" aria-hidden="true">
-                  {state.ruleMode === "arcade" ? (
+                  {!isNoTimeout ? (
                     <div
                       className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
                       style={{ width: `${Math.max(0, 100 - elapsedPct)}%` }}
@@ -1315,7 +1703,7 @@ export default function BattleArena3D(props: {
                   )}
                   <span
                     className="arena3d-crit-marker"
-                    style={{ left: `${state.ruleMode === "arcade" ? 100 - critPct : 0}%` }}
+                    style={{ left: `${!isNoTimeout ? 100 - critPct : 0}%` }}
                     title={`${(question.critWindowMs / 1000).toFixed(1)} 秒內爆擊門檻`}
                   />
                 </div>
@@ -1381,7 +1769,7 @@ export default function BattleArena3D(props: {
                 🛡️ 備戰就緒 · 選好職業／難度／軌道後點「開始戰鬥」
               </div>
             ) : (
-              <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "")}>
+              <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "") + (revenge ? " is-revenge" : "")}>
                 {question.phraseChars && question.phraseChars.length > 0 ? (
                   <div
                     className="arena3d-mobile-phrase-strip"
@@ -1418,14 +1806,16 @@ export default function BattleArena3D(props: {
                       className={`arena3d-skill-pill is-tier-${activeSkillTier}`}
                       data-testid="arena3d-skill-pill"
                     >
-                      {skillPillLabel}
+                      {revenge ? `🔥 復仇 ${revenge.cleared + 1}/${revenge.total}` : skillPillLabel}
                     </span>
                     <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                      {state.ruleMode === "arcade"
+                      {!isNoTimeout
                         ? `${(remainingMs / 1000).toFixed(1)}s`
                         : inCritWindow
                           ? "⚡爆擊窗"
-                          : "護心"}
+                          : revenge
+                            ? "免扣心"
+                            : "護心"}
                     </span>
                   </div>
                   <div className="arena3d-code-slots is-mobile">
@@ -1441,9 +1831,9 @@ export default function BattleArena3D(props: {
                   <div className="arena3d-timer-track is-mobile" aria-hidden="true">
                     <div
                       className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
-                      style={{ width: `${state.ruleMode === "arcade" ? Math.max(0, 100 - elapsedPct) : 100}%` }}
+                      style={{ width: `${!isNoTimeout ? Math.max(0, 100 - elapsedPct) : 100}%` }}
                     />
-                    {state.ruleMode === "arcade" ? (
+                    {!isNoTimeout ? (
                       <span className="arena3d-crit-marker" style={{ left: `${100 - critPct}%` }} />
                     ) : null}
                   </div>
@@ -1463,10 +1853,10 @@ export default function BattleArena3D(props: {
               <OnScreenKeyboard
                 theme={theme}
                 reps={reps}
-                showRoots={state.track === "roots" || showHint}
+                showRoots={question.track === "roots" || showHint}
                 submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
                 skipLabel="跳過"
-                submitDisabled={isReady ? false : typed.length === 0 && state.track !== "roots"}
+                submitDisabled={isReady ? false : typed.length === 0 && question.track !== "roots"}
                 hintDisabled={isReady || showHint}
                 onLetter={pressLetter}
                 onDelete={pressDelete}
@@ -1478,6 +1868,25 @@ export default function BattleArena3D(props: {
           </div>
         )}
       </section>
+
+      <ArenaMistakeScroll
+        open={mistakeScrollOpen}
+        skin={state.skin}
+        activeTab={mistakeScrollTab}
+        onTabChange={setMistakeScrollTab}
+        sessionMistakes={sessionMistakes}
+        recentMistakes={recentMistakes}
+        reps={reps}
+        wordbook={wordbook}
+        onClose={handleCloseMistakeScroll}
+        onStartRevenge={handleStartRevenge}
+        onRemoveMistake={handleRemoveMistake}
+        onClearResolved={handleClearResolvedMistakes}
+        onClearRecentAll={handleClearRecentAll}
+        onToggleWordbook={props.onToggleWordbook}
+        onAddWordbookMany={props.onAddWordbookMany}
+        onLookupChar={props.onLookupChar}
+      />
 
       {isMobile ? props.mobileSheets : null}
     </div>

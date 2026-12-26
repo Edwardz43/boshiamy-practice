@@ -2949,9 +2949,18 @@ export default function App(): JSX.Element {
             onToggleSound={toggleSound}
             onOpenSettings={() => setShowSettings(true)}
             onExitToClassic={(m) => switchMode(m ?? "chars")}
-            onAttempt={({ mode: dm, ch, correct, ms }) => {
+            onToggleWordbook={toggleWordbook}
+            onAddWordbookMany={addWordbookMany}
+            onLookupChar={openLookupFor}
+            onAttempt={({ mode: dm, ch, rootKey, correct, ms }) => {
               let graduated = false;
-              if (correct && ch && CHAR_SET.has(ch)) graduated = decayMissChar(ch);
+              if (correct && ch && CHAR_SET.has(ch)) {
+                graduated = decayMissChar(ch);
+              } else if (correct && rootKey) {
+                const preview = decayMissMap(missRoots, rootKey);
+                if (preview.decayed) setMissRoots((m) => decayMissMap(m, rootKey).next);
+                if (preview.graduated) graduated = true;
+              }
               setHistory((h) => recordAttempt(h, dm, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
               if (correct) {
                 setOk((v) => v + 1);
@@ -2961,8 +2970,9 @@ export default function App(): JSX.Element {
                 setTried((v) => v + 1);
               }
             }}
-            onMiss={({ ch }) => {
+            onMiss={({ ch, rootKey }) => {
               if (ch && CHAR_SET.has(ch)) markMissChar(ch);
+              else if (rootKey) setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
             }}
             mobileModeStrip={mobileModeStrip}
             mobileRpgCapsule={mobileRpgCapsuleEl}
@@ -3308,9 +3318,18 @@ export default function App(): JSX.Element {
           sheetOpen={showRpg || themeOpen || shortcutsOpen}
           onToggleSound={toggleSound}
           onExitToClassic={(m) => switchMode(m ?? "chars")}
-          onAttempt={({ mode: dm, ch, correct, ms }) => {
+          onToggleWordbook={toggleWordbook}
+          onAddWordbookMany={addWordbookMany}
+          onLookupChar={openLookupFor}
+          onAttempt={({ mode: dm, ch, rootKey, correct, ms }) => {
             let graduated = false;
-            if (correct && ch && CHAR_SET.has(ch)) graduated = decayMissChar(ch);
+            if (correct && ch && CHAR_SET.has(ch)) {
+              graduated = decayMissChar(ch);
+            } else if (correct && rootKey) {
+              const preview = decayMissMap(missRoots, rootKey);
+              if (preview.decayed) setMissRoots((m) => decayMissMap(m, rootKey).next);
+              if (preview.graduated) graduated = true;
+            }
             setHistory((h) => recordAttempt(h, dm, { tried: 1, ok: correct ? 1 : 0, ms: clipMs(ms) }, localDate(), deviceIdRef.current));
             if (correct) {
               setOk((v) => v + 1);
@@ -3320,8 +3339,9 @@ export default function App(): JSX.Element {
               setTried((v) => v + 1);
             }
           }}
-          onMiss={({ ch }) => {
+          onMiss={({ ch, rootKey }) => {
             if (ch && CHAR_SET.has(ch)) markMissChar(ch);
+            else if (rootKey) setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
           }}
         />
       </Suspense>

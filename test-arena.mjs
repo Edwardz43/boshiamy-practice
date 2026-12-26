@@ -12,7 +12,17 @@ await esbuild.build({
   outfile: outFile,
 });
 
+const mistakeOutFile = "/tmp/test-arena-mistakes-bundle.mjs";
+await esbuild.build({
+  entryPoints: ["src/arenaMistakeLogic.ts"],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  outfile: mistakeOutFile,
+});
+
 const mod = await import(outFile + "?t=" + Date.now());
+const mistakeMod = await import(mistakeOutFile + "?t=" + Date.now());
 const {
   ARENA_DDA_TIERS,
   ARENA_SKILL_TIERS,
@@ -573,5 +583,220 @@ assert.equal(started.dda.tier, 4);
 assert.equal(started.lastFeedback, "");
 assert.equal(started.lastVerdict, null);
 console.log("18. ready standby -> startArenaBattle ok");
+
+// 19. Mistake review & revenge drill pure logic (arenaMistakeLogic.ts)
+const {
+  ARENA_MISTAKES_KEY,
+  ARENA_MISTAKES_MAX,
+  advanceRevengeOnCorrect,
+  clearResolvedArenaMistakes,
+  countUnresolvedMistakes,
+  createRevengeSession,
+  loadArenaMistakes,
+  markArenaMistakeResolved,
+  mistakeIdForQuestion,
+  mistakeToRevengeQuestion,
+  primaryAndAltCodeOfMistake,
+  recordArenaMistake,
+  removeArenaMistake,
+  rotateRevengeOnMissOrSkip,
+  saveArenaMistakes,
+} = mistakeMod;
+
+const sampleCharQ = {
+  id: 1,
+  track: "chars",
+  baseSkillTier: "heavy",
+  ddaTier: 3,
+  prompt: "我",
+  sourceChar: "我",
+  codes: ["w", "qne"],
+  shortCodes: ["w"],
+  displayCode: "WQNE",
+  isShort: false,
+  hintText: "首碼 W",
+  timeLimitMs: 4500,
+  critWindowMs: 1800,
+};
+const sampleShortQ = {
+  id: 2,
+  track: "short",
+  baseSkillTier: "iaido",
+  ddaTier: 3,
+  prompt: "我",
+  sourceChar: "我",
+  codes: ["w", "qne"],
+  shortCodes: ["w"],
+  displayCode: "W",
+  isShort: true,
+  hintText: "一碼快斬",
+  timeLimitMs: 4500,
+  critWindowMs: 1800,
+};
+const sampleRootQ = {
+  id: 3,
+  track: "roots",
+  baseSkillTier: "basic",
+  ddaTier: 2,
+  prompt: "日",
+  sourceRootKey: "d:日",
+  codes: ["d"],
+  displayCode: "D",
+  isShort: false,
+  hintText: "太陽",
+  timeLimitMs: 5500,
+  critWindowMs: 2100,
+};
+const samplePhraseQ = {
+  id: 4,
+  track: "phrases",
+  baseSkillTier: "arcane",
+  ddaTier: 3,
+  prompt: "灣",
+  sourceChar: "灣",
+  phraseText: "台灣",
+  codes: ["vnl"],
+  selectCodes: ["vna"],
+  displayCode: "VNL",
+  isShort: false,
+  hintText: "共 3 碼",
+  timeLimitMs: 5200,
+  critWindowMs: 1800,
+};
+const sampleBossQ = {
+  id: 5,
+  track: "chars",
+  baseSkillTier: "ult",
+  ddaTier: 4,
+  prompt: "龜",
+  sourceChar: "龜",
+  codes: ["nkq"],
+  displayCode: "NKQ",
+  isShort: false,
+  isBossUlt: true,
+  hintText: "魔王題",
+  timeLimitMs: 8500,
+  critWindowMs: 1400,
+};
+
+// Distinct IDs across chars / short / roots
+assert.equal(mistakeIdForQuestion(sampleCharQ), "char:我");
+assert.equal(mistakeIdForQuestion(sampleShortQ), "short:我");
+assert.equal(mistakeIdForQuestion(sampleRootQ), "root:d:日");
+assert.notEqual(mistakeIdForQuestion(sampleCharQ), mistakeIdForQuestion(sampleShortQ));
+
+// Record, merge, bump missCount & move to front, clear resolved on re-miss
+let mList = [];
+mList = recordArenaMistake(mList, sampleCharQ, { reason: "wrong", typed: "ZX!", now: 1000 });
+assert.equal(mList.length, 1);
+assert.equal(mList[0].missCount, 1);
+assert.equal(mList[0].lastTyped, "zx");
+assert.equal(mList[0].lastReason, "wrong");
+
+mList = recordArenaMistake(mList, sampleRootQ, { reason: "timeout", now: 2000 });
+assert.equal(mList[0].id, "root:d:日");
+assert.equal(mList[0].lastReason, "timeout");
+assert.equal(mList[0].lastTyped, undefined);
+
+mList = markArenaMistakeResolved(mList, "char:我", 2500);
+assert.equal(countUnresolvedMistakes(mList), 1);
+
+mList = recordArenaMistake(mList, sampleCharQ, { reason: "skip", now: 3000 });
+assert.equal(mList[0].id, "char:我", "re-missed item should move to front");
+assert.equal(mList[0].missCount, 2);
+assert.equal(mList[0].resolved, false, "re-missed resolved item must reset resolved=false");
+assert.equal(mList[0].lastReason, "skip");
+assert.equal(mList[0].lastTyped, undefined, "skip reason should clear lastTyped");
+
+mList = recordArenaMistake(mList, sampleShortQ, { reason: "wrong", typed: "qne", now: 3500 });
+mList = recordArenaMistake(mList, samplePhraseQ, { reason: "wrong", typed: "vnx", now: 3600 });
+mList = recordArenaMistake(mList, sampleBossQ, { reason: "timeout", now: 3700 });
+assert.equal(mList.length, 5);
+
+// primaryAndAltCodeOfMistake checks
+const shortEntry = mList.find((x) => x.id === "short:我");
+const charEntry = mList.find((x) => x.id === "char:我");
+const rootEntry = mList.find((x) => x.id === "root:d:日");
+assert.deepEqual(primaryAndAltCodeOfMistake(shortEntry), {
+  primary: "w",
+  primaryLabel: "簡碼",
+  alt: "qne",
+  altLabel: "全碼",
+});
+const charPair = primaryAndAltCodeOfMistake(charEntry);
+assert.equal(charPair.primary, "w");
+assert.equal(charPair.alt, "qne");
+assert.equal(primaryAndAltCodeOfMistake(rootEntry).primary, "d");
+assert.equal(primaryAndAltCodeOfMistake(rootEntry).alt, undefined);
+
+// Revenge conversion preserves context tags & skill tiers
+const rqRoot = mistakeToRevengeQuestion(rootEntry, 10, reps, { ddaTier: 3, isMobile: false });
+assert.equal(rqRoot.track, "roots");
+assert.equal(rqRoot.baseSkillTier, "basic");
+assert.equal(rqRoot.subLabel, "字根復仇");
+
+const rqShort = mistakeToRevengeQuestion(shortEntry, 11, reps, { ddaTier: 3, isMobile: false });
+assert.equal(rqShort.baseSkillTier, "iaido");
+assert.equal(rqShort.isShort, true);
+assert.equal(rqShort.subLabel, "簡碼復仇");
+
+const rqPhrase = mistakeToRevengeQuestion(mList.find((x) => x.id === "char:灣"), 12, reps, { ddaTier: 3, isMobile: false });
+assert.equal(rqPhrase.baseSkillTier, "purify");
+assert.equal(rqPhrase.subLabel, "詞彙「台灣」復仇");
+
+const rqBoss = mistakeToRevengeQuestion(mList.find((x) => x.id === "char:龜"), 13, reps, { ddaTier: 3, isMobile: false });
+assert.equal(rqBoss.isBossUlt, false, "revenge boss question must not act as boss ult");
+assert.equal(rqBoss.subLabel, "👑 魔王題復仇");
+
+// Revenge queue: prefers unresolved, rotates on miss/skip, clears on correct
+assert.equal(createRevengeSession([], "session", "playing"), null);
+let rev = createRevengeSession([charEntry, rootEntry], "session", "gameover");
+assert.equal(rev.total, 2);
+assert.equal(rev.queue[0].id, "char:我");
+rev = rotateRevengeOnMissOrSkip(rev);
+assert.equal(rev.queue[0].id, "root:d:日", "rotate should move head to tail");
+const step1 = advanceRevengeOnCorrect(rev);
+assert.equal(step1.completed, false);
+assert.equal(step1.clearedItem.id, "root:d:日");
+assert.equal(rotateRevengeOnMissOrSkip(step1.next).queue[0].id, "char:我", "single-item queue stays put");
+const step2 = advanceRevengeOnCorrect(step1.next);
+assert.equal(step2.completed, true);
+assert.equal(step2.next.cleared, 2);
+
+// Clear resolved & remove helpers
+const markedList = markArenaMistakeResolved(mList, "root:d:日", 4000);
+assert.equal(clearResolvedArenaMistakes(markedList).length, mList.length - 1);
+assert.equal(removeArenaMistake(mList, "char:龜").length, mList.length - 1);
+
+// Cap at ARENA_MISTAKES_MAX (60)
+let capped = [];
+for (let i = 0; i < ARENA_MISTAKES_MAX + 12; i++) {
+  capped = recordArenaMistake(
+    capped,
+    { ...sampleCharQ, id: 100 + i, prompt: `字${i}`, sourceChar: `字${i}` },
+    { reason: "wrong", now: 5000 + i },
+  );
+}
+assert.equal(capped.length, ARENA_MISTAKES_MAX);
+
+// Persistence roundtrip + corrupt JSON + prototype-pollution & length guards
+const memStore = new Map();
+saveArenaMistakes((k, v) => memStore.set(k, v), mList);
+const restored = loadArenaMistakes((k) => memStore.get(k) ?? null);
+assert.equal(restored.length, mList.length);
+assert.equal(restored[0].id, mList[0].id);
+assert.deepEqual(loadArenaMistakes(() => "{broken-json"), []);
+const evilPayload = JSON.stringify([
+  { id: "__proto__", track: "chars", prompt: "壞", codes: ["a"], displayCode: "A" },
+  { id: "constructor", track: "chars", prompt: "壞", codes: ["a"], displayCode: "A" },
+  { id: "char:好", track: "chars", prompt: "好", sourceChar: "好", codes: ["vd", "123", "abcdefghi", "vd"], displayCode: "VD", lastTyped: "vX!9999999", missCount: 5 },
+  { id: "bad-track", track: "invalid", prompt: "壞", codes: ["a"], displayCode: "A" },
+]);
+const sanitized = loadArenaMistakes((k) => (k === ARENA_MISTAKES_KEY ? evilPayload : null));
+assert.equal(sanitized.length, 1);
+assert.equal(sanitized[0].id, "char:好");
+assert.deepEqual(sanitized[0].codes, ["vd", "abcdefgh"]);
+assert.equal(sanitized[0].lastTyped, "vx");
+console.log("19. arena mistake review & revenge drill logic ok");
 
 console.log("ARENA LOGIC ALL OK");

@@ -112,7 +112,9 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格與 lazy 詞表載入，手機零 <input>）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格、錯題卷軸入口與錯題復仇戰流程，手機零 <input>）
+│   ├── ArenaMistakeScroll.tsx  # v2.0 原生 <dialog> 錯題檢討卷軸（本局／近期雙分頁、KeycapBreakdown 錯鍵比對、SimpHintBar 簡體拆碼、生字本／查碼／單筆移出／批次收藏與啟動復仇戰，零 <input>）
+│   ├── arenaMistakeLogic.ts    # v2.0 錯題收錄、跨局持久化（上限 60 筆、防原型污染／長度截斷）、簡碼與別碼拆分、復仇題轉換與佇列推進／輪替純邏輯
 │   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setStandby 備戰低速巡邏待機、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
 │   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
 │   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
@@ -216,6 +218,7 @@ boshiamy-practice/
 | `boshiamy-arena-track-v1` | `"roots"` \| `"chars"` \| `"short"` \| `"phrases"` \| `"weak"` | 3D 無雙目前練習軌道（預設 `"chars"`） |
 | `boshiamy-arena-rule-v1` | `"arcade"` \| `"zen"` | 3D 無雙規則模式（街機 3 心限時／護心不扣血） |
 | `boshiamy-arena-dda-v1` | `ArenaDdaState` JSON（`{ mode, tier, skillScore, slowChars }`） | 5 階動態難度（`auto`／`t1`–`t5`）、平滑能力分與慢字加權表（上限 60 鍵，具防原型污染驗證；首次缺值由近 7 日 `history` 冷啟動估算） |
+| `boshiamy-arena-mistakes-v1` | `ArenaMistakeItem[]` JSON | 3D 無雙跨局近期錯題紀錄（上限 60 筆、具原型污染／字串與碼長截斷防護；含失誤原因、末次誤輸入碼、次數、語境標籤與復仇狀態） |
 
 - **備份檔格式（`BackupFile`）**：`{ version: 1, exportedAt, stats, history, settings, bests?, wordbook?, bestCombo?, rpg? }`（`settings` 另含可選 `rpgCapsule?`）。
 - **匯入資安防護**：檔案大小上限 2 MB、單一計數表上限 5,000 鍵、鍵長上限 16 字元、排除 `__proto__` / `constructor` / `prototype` 防原型污染；`rpg` 同步採進度優先冪等策略（`mergeRpgStates`）防資源灌水。
@@ -248,6 +251,10 @@ boshiamy-practice/
      - 全站 9 種模式全面打通：100% 打字驅動（無離線時間收益），每答對 1 字／1 題即時揮劍推進關卡與經驗，答錯零懲罰；簡碼 `+20%` 暴擊、Combo 階梯加成、弱點畢業觸發「聖光斬」（充能 3 次贈秘銀寶箱）、蝦米日報首通必掉黃金寶箱。
      - 單一自由冒險者＋雙軌戰鬥壓力（小怪每 2 擊反擊、零懲罰營地整補滿血、硬核魔王半血狂暴與回合遞增增傷）＋4 格裝備（五色稀有度、7 種詞綴、鐵匠重鑄詞綴、鍛造爐 Lv.1–10 推移掉率、`+15` 強化與一鍵分解）＋6 招自動循環技能（預設 2 槽，Lv.10 解鎖第 3 槽，技能等級鎖定於角色等級）＋冒險者訓練所（4 項永久金幣鍛鍊）＋5 大奇幻章節與無盡深淵（守關魔王支援 FF 風格左右對峙動畫、`2×` 加速與略過動畫，預留 `BossBattleMode = "auto" | "manual-typing"` 未來選項 C 接口）；舊 v1 存檔自動無痛遷移至 v2。
      - 常駐頂欄／手機標頭輕量小膠囊入口（`⌥A` 快速開啟、`Esc` 關閉、專注模式自動隱藏、桌機主題彈窗／手機設定抽屜可切換顯示），彈出面板 lazy load 且嚴守手機端零 `<input>`／零外部資源；進度完整納入 JSON 備份與 `BSM1:` 冪等智慧同步。
+   - **蝦米無雙 3D 錯題檢討卷軸與錯題復仇戰（v2.0，`dev` 分支）**：
+     - 戰鬥中答錯／逾時／略過皆維持高速節奏不彈窗打斷，靜默收錄至「本局錯題」與跨局持久化「近期錯題」（上限 60 筆）；可於戰場左上角 `📜 錯題`、暫停／結算彈窗或備戰畫面隨時開啟原生 `<dialog>` 黑曜燙金／機甲雙配色「錯題卷軸」（開啟自動暫停不卸載 3D 舞台，關閉原地續戰，手機零 `<input>`）。
+     - 內建 `KeycapBreakdown` 逐鍵錯鍵比對（你打的 vs 正解／簡碼／全碼＋逐鍵字根）、`SimpHintBar` 簡體輔助拆碼（延遲載入 `liu-table.json`／`opencc-chars.json` 涵蓋進階／魔王字）、選字碼／記憶提示、生字本收藏／查碼跳轉／單筆移出、批次加入生字本、清除已復仇與清空近期雙段式確認。
+     - 一鍵「⚔️ 錯題復仇戰」於 3D 戰場原地專練待檢討錯題（免扣心、不降 DDA、保留爆擊窗與破邪淨化斬／居合瞬斬特效），答對標記 `✓ 已復仇` 並連動全站字元與字根弱點消退，答錯或 `Esc` 排回隊尾再戰（單題時展開提示），全清觸發必殺淨化慶祝並返回原畫面。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。
