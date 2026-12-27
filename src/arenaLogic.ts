@@ -680,16 +680,18 @@ function makeRootQuestion(
   root: ArenaRootSource,
   ddaTier: ArenaDdaTier,
   isMobile: boolean,
+  opts?: { isWeak?: boolean },
 ): ArenaQuestion {
   const tierSpec = ARENA_DDA_TIERS[ddaTier];
   const key = root.key.toLowerCase();
+  const isWeak = Boolean(opts?.isWeak);
   return {
     id,
-    track: "roots",
-    baseSkillTier: "basic",
+    track: isWeak ? "weak" : "roots",
+    baseSkillTier: isWeak ? "purify" : "basic",
     ddaTier,
     prompt: root.glyph,
-    subLabel: `字根・${root.cat}`,
+    subLabel: isWeak ? `弱點字根・${root.cat}` : `字根・${root.cat}`,
     codes: [key],
     displayCode: up(key),
     isShort: false,
@@ -790,6 +792,7 @@ export type ArenaPoolData = {
   chars: readonly ShortCharItem[];
   reps: Record<string, string>;
   missChars?: Record<string, number>;
+  missRoots?: Record<string, number>;
   slowChars?: Record<string, number>;
   wordbook?: readonly string[];
   phraseTable?: Table | null;
@@ -802,6 +805,8 @@ export function buildArenaPool(data: ArenaPoolData): {
   ddaTier: ArenaDdaTier;
   roots: readonly ArenaRootSource[];
   chars: readonly ShortCharItem[];
+  weakChars: readonly ShortCharItem[];
+  weakRoots: readonly ArenaRootSource[];
   dailyAdvancedChars: readonly ShortCharItem[];
   phrases: readonly ResolvedPhrase[];
   bossChars: readonly ShortCharItem[];
@@ -828,7 +833,19 @@ export function buildArenaPool(data: ArenaPoolData): {
       if (ch && isSafeCharKey(ch)) weakSet.add(ch);
     }
   }
-  const weakChars = data.chars.filter((c) => weakSet.has(c.c));
+  const topCharSet = new Set(data.chars.map((c) => c.c));
+  const weakChars: ShortCharItem[] = data.chars.filter((c) => weakSet.has(c.c));
+  if (data.phraseTable) {
+    for (const ch of weakSet) {
+      if (topCharSet.has(ch)) continue;
+      const item = parseTableItem(data.phraseTable, ch, 1500);
+      if (item) weakChars.push(item);
+    }
+  }
+
+  const weakRoots: ArenaRootSource[] = data.missRoots
+    ? data.roots.filter((r) => (data.missRoots?.[`${r.key.toLowerCase()}:${r.glyph}`] ?? 0) > 0)
+    : [];
 
   const dramaticChars = data.chars.filter((c) => {
     const primary = c.k[0] ?? "";
@@ -875,6 +892,8 @@ export function buildArenaPool(data: ArenaPoolData): {
       ddaTier,
       roots: data.roots,
       chars: list,
+      weakChars,
+      weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
       bossChars,
@@ -888,6 +907,8 @@ export function buildArenaPool(data: ArenaPoolData): {
       ddaTier,
       roots: data.roots,
       chars: safeRanked,
+      weakChars,
+      weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
       bossChars,
@@ -902,6 +923,8 @@ export function buildArenaPool(data: ArenaPoolData): {
       ddaTier,
       roots: data.roots,
       chars: list,
+      weakChars,
+      weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
       bossChars,
@@ -915,6 +938,8 @@ export function buildArenaPool(data: ArenaPoolData): {
       ddaTier,
       roots: data.roots,
       chars: safeRanked,
+      weakChars,
+      weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
       bossChars,
@@ -938,6 +963,8 @@ export function buildArenaPool(data: ArenaPoolData): {
     ddaTier,
     roots: data.roots,
     chars: waveChars,
+    weakChars,
+    weakRoots,
     dailyAdvancedChars,
     phrases: tierPhrases,
     bossChars,
@@ -999,6 +1026,7 @@ export function drawNextArenaQuestion(opts: {
   const spec = ARENA_DDA_TIERS[ddaTier];
   const slowChars = opts.data.slowChars ?? {};
   const missChars = opts.data.missChars ?? {};
+  const missRoots = opts.data.missRoots ?? {};
 
   // Boss Ultimate: only Lv.4 (35%) and Lv.5 (100%) pull curated BOSS_CHARS (excluding 麤/龘)
   if (opts.isBossUlt) {
@@ -1021,10 +1049,16 @@ export function drawNextArenaQuestion(opts: {
   }
 
   if (opts.data.track === "roots" && built.roots.length > 0) {
-    const r = pickFromList(built.roots, (x) => `${x.key}:${x.glyph}`, recent, rng);
+    const r = pickWeighted(
+      built.roots,
+      (x) => `${x.key.toLowerCase()}:${x.glyph}`,
+      (x) => 1 + (missRoots[`${x.key.toLowerCase()}:${x.glyph}`] ?? 0) * 2.5,
+      recent,
+      rng,
+    );
     return {
       question: makeRootQuestion(opts.id, r, ddaTier, opts.isMobile),
-      key: `${r.key}:${r.glyph}`,
+      key: `${r.key.toLowerCase()}:${r.glyph}`,
     };
   }
 
@@ -1046,6 +1080,30 @@ export function drawNextArenaQuestion(opts: {
       question: makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile),
       key: `phrase:${phrase.text}`,
     };
+  }
+
+  if (opts.data.track === "weak" && built.weakRoots.length > 0) {
+    const rootTotalW = built.weakRoots.reduce(
+      (s, r) => s + 1 + (missRoots[`${r.key.toLowerCase()}:${r.glyph}`] ?? 0) * 3,
+      0,
+    );
+    const charTotalW = built.weakChars.reduce(
+      (s, c) => s + 1 + (missChars[c.c] ?? 0) * 4,
+      0,
+    );
+    if (built.weakChars.length === 0 || rng() < rootTotalW / (rootTotalW + charTotalW)) {
+      const r = pickWeighted(
+        built.weakRoots,
+        (x) => `${x.key.toLowerCase()}:${x.glyph}`,
+        (x) => 1 + (missRoots[`${x.key.toLowerCase()}:${x.glyph}`] ?? 0) * 3,
+        recent,
+        rng,
+      );
+      return {
+        question: makeRootQuestion(opts.id, r, ddaTier, opts.isMobile, { isWeak: true }),
+        key: `${r.key.toLowerCase()}:${r.glyph}`,
+      };
+    }
   }
 
   const effectiveTrack: ArenaTrack = opts.data.track === "phrases" ? "chars" : opts.data.track;
@@ -1072,7 +1130,15 @@ export function drawNextArenaQuestion(opts: {
   }
 
   const item =
-    effectiveTrack === "short" && ddaTier === 5
+    effectiveTrack === "weak"
+      ? pickWeighted(
+          built.chars,
+          (c) => c.c,
+          (c) => 1 + (missChars[c.c] ?? 0) * 4 + ((slowChars[c.c] ?? 0) > 0 ? 1.2 : 0),
+          recent,
+          rng,
+        )
+      : effectiveTrack === "short" && ddaTier === 5
       ? pickWeighted(
           built.chars,
           (c) => c.c,
@@ -1194,7 +1260,7 @@ function updateArenaDda(
 
   if (ok) {
     const mobileAdj = isMobile ? elapsedMs * 0.78 : elapsedMs;
-    const normMs = mobileAdj * (q.track === "roots" ? 1.35 : 1.0);
+    const normMs = mobileAdj * (q.sourceRootKey ? 1.35 : 1.0);
     const perfScore = Math.min(100, perfScoreFromNormMs(normMs) + (usedShort ? 6 : 0));
     const fastStreak = normMs <= 1350 ? prev.fastStreak + 1 : 0;
     const isFastJump = fastStreak >= 4 && perfScore > prev.skillScore + 18;

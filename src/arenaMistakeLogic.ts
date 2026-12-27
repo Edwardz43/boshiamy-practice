@@ -83,7 +83,7 @@ function sanitizeCodeList(raw: unknown): string[] {
 }
 
 export function mistakeIdForQuestion(q: ArenaQuestion): string {
-  if (q.track === "roots" && q.sourceRootKey) {
+  if (q.sourceRootKey) {
     return `root:${q.sourceRootKey}`;
   }
   if (q.track === "short" && q.sourceChar) {
@@ -227,7 +227,8 @@ function makeRevengeHint(
   primary: string,
   reps: Record<string, string>,
 ): string {
-  if (m.track === "roots") {
+  const isRoot = Boolean(m.sourceRootKey) || m.track === "roots";
+  if (isRoot) {
     return m.hintText || formatCodeRoots(primary, reps) || `鍵位 ${primary.toUpperCase()}`;
   }
   const first = primary[0] ?? "";
@@ -253,14 +254,15 @@ export function mistakeToRevengeQuestion(
   const tierSpec = ARENA_DDA_TIERS[opts.ddaTier] ?? ARENA_DDA_TIERS[2];
   const pair = primaryAndAltCodeOfMistake(m);
   const primary = pair.primary || m.displayCode.toLowerCase();
-  const isShort = Boolean(m.isShort && m.shortCodes && m.shortCodes.length > 0);
+  const isRoot = Boolean(m.sourceRootKey) || m.track === "roots";
+  const isShort = Boolean(!isRoot && m.isShort && m.shortCodes && m.shortCodes.length > 0);
 
   let baseSkillTier: ArenaSkillTier = "purify";
-  if (m.track === "roots") baseSkillTier = "basic";
+  if (isRoot) baseSkillTier = "basic";
   else if (isShort) baseSkillTier = "iaido";
 
   let subLabel = "錯題復仇";
-  if (m.track === "roots") subLabel = "字根復仇";
+  if (isRoot) subLabel = "字根復仇";
   else if (m.phraseText) subLabel = `詞彙「${m.phraseText}」復仇`;
   else if (m.isBossUlt) subLabel = "👑 魔王題復仇";
   else if (isShort) subLabel = "簡碼復仇";
@@ -270,7 +272,7 @@ export function mistakeToRevengeQuestion(
 
   return {
     id,
-    track: m.track === "roots" ? "roots" : isShort ? "short" : "weak",
+    track: isRoot ? "roots" : isShort ? "short" : "weak",
     baseSkillTier,
     ddaTier: opts.ddaTier,
     prompt: m.prompt,

@@ -799,4 +799,133 @@ assert.deepEqual(sanitized[0].codes, ["vd", "abcdefgh"]);
 assert.equal(sanitized[0].lastTyped, "vx");
 console.log("19. arena mistake review & revenge drill logic ok");
 
+// 20. Weakness sync & weighting: missChars > wordbook, non-top-1000 chars via phraseTable, missRoots mixing & weighting, unified root IDs
+{
+  const makeRng = (seedStart) => {
+    let s = seedStart >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  };
+
+  // 20a. High-miss char dominates over plain wordbook-only items in weak track
+  const wbChars = ["的", "一", "是", "在", "不", "了", "有", "和"];
+  const rngA = makeRng(42);
+  let hotHits = 0;
+  for (let i = 0; i < 200; i++) {
+    const draw = drawNextArenaQuestion({
+      id: 2000 + i,
+      data: {
+        roots,
+        chars,
+        reps,
+        missChars: { 我: 6 },
+        wordbook: wbChars,
+        track: "weak",
+      },
+      isMobile: false,
+      isBossUlt: false,
+      rng: rngA,
+    });
+    if (draw.question.sourceChar === "我") hotHits++;
+  }
+  assert.ok(hotHits > 80, `high-miss char should dominate weak track (got ${hotHits}/200)`);
+
+  // 20b. Non-top-1000 char resolves via phraseTable in weak track
+  const topSet = new Set(chars.map((c) => c.c));
+  assert.equal(topSet.has("尷"), false, "sanity: 尷 must be outside top-1000 CHARS");
+  const extraPool = buildArenaPool({
+    roots,
+    chars,
+    reps,
+    missChars: { 尷: 3 },
+    phraseTable: { 尷: "ahe" },
+    track: "weak",
+  });
+  assert.ok(extraPool.weakChars.some((c) => c.c === "尷"), "weakChars must include resolved non-top-1000 char");
+  const extraDraw = drawNextArenaQuestion({
+    id: 2300,
+    data: {
+      roots,
+      chars,
+      reps,
+      missChars: { 尷: 3 },
+      phraseTable: { 尷: "ahe" },
+      track: "weak",
+    },
+    isMobile: false,
+    isBossUlt: false,
+    rng: () => 0.1,
+  });
+  assert.equal(extraDraw.question.sourceChar, "尷");
+  assert.equal(extraDraw.question.codes[0], "ahe");
+
+  // 20c. Weak track with only missRoots emits purify root question with unified mistake ID
+  const weakRootDraw = drawNextArenaQuestion({
+    id: 2400,
+    data: {
+      roots,
+      chars,
+      reps,
+      missChars: {},
+      missRoots: { "d:日": 4 },
+      wordbook: [],
+      track: "weak",
+    },
+    isMobile: false,
+    isBossUlt: false,
+    rng: () => 0.2,
+  });
+  assert.equal(weakRootDraw.question.track, "weak");
+  assert.equal(weakRootDraw.question.baseSkillTier, "purify");
+  assert.equal(weakRootDraw.question.sourceRootKey, "d:日");
+  assert.equal(mistakeMod.mistakeIdForQuestion(weakRootDraw.question), "root:d:日");
+  const weakRootRevenge = mistakeMod.mistakeToRevengeQuestion(
+    {
+      id: "root:d:日",
+      track: "weak",
+      prompt: "日",
+      sourceRootKey: "d:日",
+      codes: ["d"],
+      displayCode: "D",
+      hintText: "太陽",
+      isShort: false,
+      isBossUlt: false,
+      missCount: 2,
+      lastReason: "wrong",
+      lastAt: 1000,
+      resolved: false,
+    },
+    2401,
+    reps,
+    { ddaTier: 2, isMobile: false },
+  );
+  assert.equal(weakRootRevenge.track, "roots");
+  assert.equal(weakRootRevenge.baseSkillTier, "basic");
+  assert.equal(weakRootRevenge.sourceRootKey, "d:日");
+
+  // 20d. Roots track weights missRoots significantly higher than unmissed roots
+  const rngR = makeRng(99);
+  let missRootHits = 0;
+  for (let i = 0; i < 200; i++) {
+    const rd = drawNextArenaQuestion({
+      id: 2500 + i,
+      data: {
+        roots,
+        chars,
+        reps,
+        missRoots: { "x:又": 5 },
+        track: "roots",
+      },
+      isMobile: false,
+      isBossUlt: false,
+      rng: rngR,
+    });
+    if (rd.question.sourceRootKey === "x:又") missRootHits++;
+  }
+  assert.ok(missRootHits > 110, `missed root should dominate roots track (got ${missRootHits}/200)`);
+}
+console.log("20. arena weakness sync, out-of-top resolution & miss weighting ok");
+
 console.log("ARENA LOGIC ALL OK");

@@ -109,6 +109,40 @@ await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
 await p.waitForTimeout(220);
 assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "playing");
 
+// HUD de-lag & GPU timer bar verification
+const hudPerfMetrics = await p.evaluate(() => {
+  const selectors = [
+    ".arena3d-hud-card",
+    ".arena3d-ult-card",
+    ".arena3d-chip-btn",
+    ".arena3d-class-pill",
+    ".arena3d-mistake-pill",
+  ];
+  const blurs = {};
+  for (const sel of selectors) {
+    const els = [...document.querySelectorAll(sel)];
+    blurs[sel] = els.map((el) => {
+      const cs = getComputedStyle(el);
+      return cs.backdropFilter || cs.webkitBackdropFilter || "none";
+    });
+  }
+  const timerEl = document.querySelector(".arena3d-timer-fill");
+  return {
+    blurs,
+    timerTransform: timerEl ? timerEl.style.transform : "",
+    timerInlineWidth: timerEl ? timerEl.style.width : "",
+  };
+});
+console.log("desktop HUD perf metrics:", JSON.stringify(hudPerfMetrics));
+for (const [sel, vals] of Object.entries(hudPerfMetrics.blurs)) {
+  assert.ok(vals.length > 0, `expected at least one ${sel}`);
+  for (const v of vals) {
+    assert.equal(v, "none", `${sel} must not use backdrop-filter over 60fps WebGL canvas, got: ${v}`);
+  }
+}
+assert.match(hudPerfMetrics.timerTransform, /^scaleX\(/, "timer bar must animate via scaleX: " + hudPerfMetrics.timerTransform);
+assert.equal(hudPerfMetrics.timerInlineWidth, "", "timer bar must not mutate inline width");
+
 // 1. Default Desktop Fantasy Knight + varied Skeleton horde + medieval courtyard
 await p.screenshot({ path: path.join(SHOT_DIR, "01-fantasy-knight.png") });
 const shot1Buf = await p.locator('[data-testid="arena3d-canvas"]').screenshot();
@@ -642,7 +676,78 @@ await mp.locator('[data-testid="arena3d-mistake-close-btn"]').tap();
 await mp.waitForTimeout(120);
 
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
-const allCsp = [...desktopCsp, ...mobileCsp];
+await mCtx.close();
+
+// 18. Desktop Weakness Sync: graduation feedback & Esc skip records missChars
+const wCtx = await browser.newContext({
+  viewport: { width: 1280, height: 800 },
+  locale: "zh-TW",
+  colorScheme: "dark",
+});
+await wCtx.addInitScript(() => {
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (e) => {
+    window.__cspViolations.push({ effectiveDirective: e.effectiveDirective, blockedURI: e.blockedURI });
+  });
+  localStorage.setItem(
+    "boshiamy-practice-stats-v1",
+    JSON.stringify({ ok: 5, tried: 7, streak: 0, missChars: { 我: 1 }, missRoots: {} }),
+  );
+  localStorage.setItem("boshiamy-arena-track-v1", "weak");
+  localStorage.setItem("boshiamy-arena-rule-v1", "zen");
+});
+const wp = await wCtx.newPage();
+wp.on("pageerror", (e) => pageErrs.push("WEAK: " + e.message));
+wp.on("console", (m) => {
+  if (m.type() === "error") consoleErrs.push("WEAK: " + m.text());
+});
+await wp.goto(BASE, { waitUntil: "networkidle" });
+await wp.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
+await waitForModels(wp, "fantasy", "desktop-weak-sync", "knight");
+await wp.click('[data-testid="arena3d-start-btn"]');
+await wp.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+await wp.waitForTimeout(150);
+
+const wq1 = await wp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+assert.equal(wq1.sourceChar, "我", "weak track should draw the seeded missChar 我, got: " + JSON.stringify(wq1));
+for (const ch of "ix") await wp.keyboard.press(`Key${ch.toUpperCase()}`);
+await wp.keyboard.press("Space");
+await wp.waitForTimeout(220);
+
+const weakAfterGrad = await wp.evaluate(() => ({
+  stats: JSON.parse(localStorage.getItem("boshiamy-practice-stats-v1") || "{}"),
+  feedback: document.querySelector('[data-testid="arena3d-feedback"]')?.textContent || "",
+  banner: document.querySelector('[data-testid="arena3d-banner"]')?.textContent || "",
+}));
+console.log("desktop weak graduation:", JSON.stringify(weakAfterGrad));
+assert.equal(
+  Object.prototype.hasOwnProperty.call(weakAfterGrad.stats.missChars || {}, "我"),
+  false,
+  "graduated weak char 我 must be removed from localStorage missChars",
+);
+assert.match(
+  `${weakAfterGrad.feedback} ${weakAfterGrad.banner}`,
+  /已移出弱點|已畢業移出/,
+  "expected graduation feedback in HUD feedback or banner",
+);
+
+// Esc skip on a non-boss question must record into missChars
+const wq2 = await wp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+assert.ok(wq2.sourceChar && !wq2.isBossUlt, "expected non-boss char question after graduating 我");
+await wp.keyboard.press("Escape");
+await wp.waitForTimeout(220);
+const statsAfterSkip = await wp.evaluate(() =>
+  JSON.parse(localStorage.getItem("boshiamy-practice-stats-v1") || "{}"),
+);
+console.log("desktop weak after Esc skip:", wq2.sourceChar, JSON.stringify(statsAfterSkip.missChars));
+assert.ok(
+  (statsAfterSkip.missChars?.[wq2.sourceChar] ?? 0) >= 1,
+  `Esc skip must record ${wq2.sourceChar} in missChars`,
+);
+
+const weakCsp = await wp.evaluate(() => window.__cspViolations || []);
+await wCtx.close();
+const allCsp = [...desktopCsp, ...mobileCsp, ...weakCsp];
 
 await browser.close();
 

@@ -7680,14 +7680,13 @@ html.mobile-practice #root {
   transform: translateX(-50%);
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(10, 16, 34, 0.78);
+  background: rgba(10, 16, 34, 0.88);
   border: 1px solid rgba(125, 211, 252, 0.35);
   color: #e0f2fe;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
   pointer-events: none;
-  backdrop-filter: blur(6px);
   z-index: 4;
 }
 
@@ -7713,6 +7712,7 @@ html.mobile-practice #root {
   flex-direction: column;
   gap: 8px;
   max-width: 46%;
+  contain: layout style;
 }
 .arena3d-root.is-mobile .arena3d-hud-left {
   top: 8px;
@@ -7721,9 +7721,7 @@ html.mobile-practice #root {
 }
 
 .arena3d-hud-card {
-  background: rgba(9, 16, 36, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(9, 16, 36, 0.88);
   border: 1px solid rgba(56, 189, 248, 0.36);
   border-radius: 12px;
   padding: 8px 12px;
@@ -7799,6 +7797,7 @@ html.mobile-practice #root {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+  contain: layout style;
 }
 .arena3d-root.is-mobile .arena3d-hud-right {
   top: 8px;
@@ -7808,9 +7807,7 @@ html.mobile-practice #root {
 
 .arena3d-ult-card {
   min-width: 158px;
-  background: rgba(9, 16, 36, 0.76);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(9, 16, 36, 0.88);
   border: 1px solid rgba(251, 191, 36, 0.45);
   border-radius: 12px;
   padding: 7px 11px;
@@ -7863,7 +7860,7 @@ html.mobile-practice #root {
 .arena3d-chip-btn {
   appearance: none;
   border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.78);
+  background: rgba(15, 23, 42, 0.9);
   color: #f1f5f9;
   border-radius: 999px;
   padding: 5px 10px;
@@ -7871,12 +7868,10 @@ html.mobile-practice #root {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 .arena3d-chip-btn:hover {
-  background: rgba(30, 41, 59, 0.94);
+  background: rgba(30, 41, 59, 0.96);
   border-color: rgba(125, 211, 252, 0.75);
 }
 .arena3d-chip-btn.is-icon {
@@ -7898,32 +7893,32 @@ html.mobile-practice #root {
 .arena3d-chip-btn.is-dda {
   border-color: rgba(249, 115, 22, 0.58);
   color: #fed7aa;
-  background: rgba(67, 20, 7, 0.68);
+  background: rgba(67, 20, 7, 0.86);
 }
 .arena3d-chip-btn.is-dda.is-dda-1 {
   border-color: rgba(74, 222, 128, 0.55);
   color: #bbf7d0;
-  background: rgba(20, 83, 45, 0.65);
+  background: rgba(20, 83, 45, 0.84);
 }
 .arena3d-chip-btn.is-dda.is-dda-2 {
   border-color: rgba(148, 163, 184, 0.45);
   color: #e2e8f0;
-  background: rgba(15, 23, 42, 0.78);
+  background: rgba(15, 23, 42, 0.9);
 }
 .arena3d-chip-btn.is-dda.is-dda-3 {
   border-color: rgba(56, 189, 248, 0.6);
   color: #bae6fd;
-  background: rgba(12, 74, 110, 0.68);
+  background: rgba(12, 74, 110, 0.86);
 }
 .arena3d-chip-btn.is-dda.is-dda-4 {
   border-color: rgba(251, 191, 36, 0.65);
   color: #fef08a;
-  background: rgba(120, 53, 15, 0.72);
+  background: rgba(120, 53, 15, 0.88);
 }
 .arena3d-chip-btn.is-dda.is-dda-5 {
   border-color: rgba(248, 113, 113, 0.85);
   color: #fecaca;
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.86), rgba(154, 52, 18, 0.86));
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(154, 52, 18, 0.92));
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
 }
 .arena3d-dda-badge {
@@ -8217,15 +8212,13 @@ html.mobile-practice #root {
   gap: 8px;
   padding: 12px 16px;
   border-radius: 16px;
-  background: rgba(9, 14, 30, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(9, 14, 30, 0.9);
   border: 1px solid rgba(56, 189, 248, 0.45);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   text-align: center;
 }
 .arena3d-root.is-fantasy .arena3d-ready-card {
-  background: rgba(20, 12, 26, 0.8);
+  background: rgba(20, 12, 26, 0.92);
   border-color: rgba(245, 184, 65, 0.58);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 22px rgba(217, 119, 6, 0.2);
 }
@@ -8538,10 +8531,12 @@ html.mobile-practice #root {
   overflow: visible;
 }
 .arena3d-timer-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: #38bdf8;
-  transition: width 0.06s linear;
+  transform-origin: left center;
+  will-change: transform;
 }
 .arena3d-timer-fill.is-crit {
   background: linear-gradient(90deg, #f59e0b, #fde047);
@@ -8846,7 +8841,7 @@ html.mobile-practice #root {
 }
 .arena3d-root.is-fantasy .arena3d-hud-card,
 .arena3d-root.is-fantasy .arena3d-ult-card {
-  background: rgba(24, 15, 24, 0.78);
+  background: rgba(24, 15, 24, 0.9);
   border-color: rgba(245, 184, 65, 0.44);
 }
 .arena3d-root.is-fantasy .arena3d-timer-fill {
@@ -8872,9 +8867,7 @@ html.mobile-practice #root {
   padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid rgba(245, 184, 65, 0.34);
-  background: rgba(24, 15, 26, 0.76);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(24, 15, 26, 0.88);
   color: #e7d7bd;
   font-size: 12px;
   font-weight: 700;
@@ -9150,9 +9143,7 @@ html.mobile-practice #root {
   padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.36);
-  background: rgba(15, 23, 42, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.9);
   color: #cbd5e1;
   font-size: 12px;
   font-weight: 700;
@@ -9161,7 +9152,7 @@ html.mobile-practice #root {
   transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 .arena3d-root.is-fantasy .arena3d-mistake-pill {
-  background: rgba(24, 15, 24, 0.8);
+  background: rgba(24, 15, 24, 0.9);
   border-color: rgba(245, 184, 65, 0.38);
   color: #e7d7bd;
 }

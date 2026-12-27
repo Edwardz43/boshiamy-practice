@@ -983,6 +983,7 @@ export function createArena3DEngine(
   let difficultyScale = 1.0;
   let reducedMotion = Boolean(opts.reducedMotion);
   let paused = false;
+  let needsStaticRender = true;
   let standby = false;
   let bossActive = false;
   let disposed = false;
@@ -1827,6 +1828,7 @@ export function createArena3DEngine(
       .then((tpl) => {
         if (disposed || skin !== "fantasy" || mySeq !== heroRequestSeq) return;
         swapHeroModel(tpl, true);
+        needsStaticRender = true;
       })
       .catch(() => {
         /* keep current hero if load fails */
@@ -1840,6 +1842,7 @@ export function createArena3DEngine(
     modelError = null;
     opts.onModelsLoaded?.(false, null);
     applyPalette(targetSkin);
+    needsStaticRender = true;
 
     const heroPromise =
       targetSkin === "fantasy" ? loadFantasyHero(heroClass) : Promise.resolve(undefined);
@@ -1850,12 +1853,14 @@ export function createArena3DEngine(
         mountSkinPack(pack, heroTpl);
         modelsLoaded = true;
         modelError = null;
+        needsStaticRender = true;
         opts.onModelsLoaded?.(true, null);
       })
       .catch((err) => {
         if (disposed || mySeq !== skinRequestSeq) return;
         modelError = err instanceof Error ? err.message : String(err);
         modelsLoaded = true;
+        needsStaticRender = true;
         opts.onModelsLoaded?.(true, modelError);
       });
   }
@@ -1920,6 +1925,7 @@ export function createArena3DEngine(
     camera.fov = aspect < 1.35 ? ARENA_3D_TUNING.FOV_MOBILE : ARENA_3D_TUNING.FOV_DESKTOP;
     camera.updateProjectionMatrix();
     setupComposer(viewW, viewH);
+    needsStaticRender = true;
   }
 
   const ro = new ResizeObserver(handleResize);
@@ -2380,6 +2386,17 @@ export function createArena3DEngine(
   // Main render loop
   renderer.setAnimationLoop((timestamp: number) => {
     if (disposed) return;
+    const frozen = paused || document.hidden;
+    if (
+      frozen &&
+      !needsStaticRender &&
+      trauma <= 0.001 &&
+      fovPunch <= 0.001 &&
+      missShake <= 0.001 &&
+      flashLight.intensity <= 0.001
+    ) {
+      return;
+    }
     timer.update(timestamp);
     const rawDt = Math.min(0.05, Math.max(0.0001, timer.getDelta()));
 
@@ -2676,6 +2693,9 @@ export function createArena3DEngine(
     } else {
       renderer.render(scene, camera);
     }
+    if (frozen) {
+      needsStaticRender = false;
+    }
   });
 
   return {
@@ -2694,15 +2714,19 @@ export function createArena3DEngine(
         bossPivot.visible = true;
         bossDropProgress = Math.max(0.05, bossDropProgress);
       }
+      needsStaticRender = true;
     },
     setPaused: (p) => {
       paused = p;
+      needsStaticRender = true;
     },
     setStandby: (s) => {
       standby = s;
+      needsStaticRender = true;
     },
     setReducedMotion: (rm) => {
       reducedMotion = rm;
+      needsStaticRender = true;
     },
     setDifficultyScale: (scale) => {
       if (Number.isFinite(scale)) {
@@ -2711,10 +2735,12 @@ export function createArena3DEngine(
     },
     triggerAttack: (kind, _combo, opts) => {
       if (disposed) return;
+      needsStaticRender = true;
       triggerAttack(kind, opts);
     },
     triggerMiss: () => {
       if (disposed) return;
+      needsStaticRender = true;
       triggerMiss();
     },
     getDiagnostics: () => ({

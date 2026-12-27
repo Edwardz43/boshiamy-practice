@@ -46,6 +46,21 @@ async function addCspListener(ctx) {
   });
 }
 
+async function gotoClassic(p, mobile) {
+  await p.goto(BASE, { waitUntil: "networkidle" });
+  await p.waitForSelector('[data-testid="arena3d-root"], [data-testid="today-review-cta"], .mobile-shell', { timeout: 20000 });
+  if (await p.locator('[data-testid="arena3d-root"]').count()) {
+    if (mobile) {
+      await p.click('[data-testid="mobile-mode-chip-roots"]');
+      await p.waitForSelector(".mobile-shell", { timeout: 10000 });
+    } else {
+      await p.keyboard.press("Alt+Digit1");
+      await p.waitForSelector('[role="tab"][aria-selected="true"]:has-text("字根")', { timeout: 10000 });
+    }
+    await p.waitForTimeout(100);
+  }
+}
+
 async function runScenario(name, ctxOpts, colorScheme) {
   const mobile = !!ctxOpts.isMobile;
 
@@ -62,7 +77,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
     if (mobile) {
       assert.equal(await p.locator("input").count(), 0, name + ": mobile must have 0 inputs");
       await p.click('[data-testid="mobile-weak-cta"]');
@@ -96,7 +111,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
     if (mobile) {
       await p.click('[data-testid="mobile-weak-cta"]');
     } else {
@@ -167,7 +182,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     );
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
     if (mobile) {
       await p.click('[data-testid="mobile-mode-chip-article"]');
     } else {
@@ -241,7 +256,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
 
     if (mobile) {
       assert.equal(await p.locator("input").count(), 0, name + ": mobile start should have 0 inputs");
@@ -314,7 +329,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
 
     if (mobile) {
       assert.equal(await p.locator("input").count(), 0, name + ": mobile must have 0 inputs");
@@ -437,7 +452,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
 
     if (mobile) {
       await p.click('[data-testid="mobile-mode-chip-short"]');
@@ -553,7 +568,7 @@ async function runScenario(name, ctxOpts, colorScheme) {
     });
     const p = await ctx.newPage();
     hook(p);
-    await p.goto(BASE, { waitUntil: "networkidle" });
+    await gotoClassic(p, mobile);
 
     if (mobile) {
       await p.click(".gear-btn");
@@ -582,6 +597,32 @@ async function runScenario(name, ctxOpts, colorScheme) {
       assert.ok(swRoot <= 1, name + ": mobile horizontal overflow in root review: " + swRoot);
     }
 
+    cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
+    await ctx.close();
+  }
+
+  // 7) Only non-top-1000 weak chars -> route to 3D arena weak track instead of empty classic pool
+  {
+    const ctx = await browser.newContext({ ...ctxOpts, locale: "zh-TW", colorScheme });
+    await addCspListener(ctx);
+    await ctx.addInitScript(() => {
+      localStorage.setItem(
+        "boshiamy-practice-stats-v1",
+        JSON.stringify({ ok: 3, tried: 5, streak: 0, missChars: { 尷: 2 }, missRoots: {} }),
+      );
+      localStorage.setItem("boshiamy-arena-track-v1", "chars");
+    });
+    const p = await ctx.newPage();
+    hook(p);
+    await gotoClassic(p, mobile);
+    if (mobile) {
+      await p.click('[data-testid="mobile-weak-cta"]');
+    } else {
+      await p.click('[data-testid="today-review-cta"]');
+    }
+    await p.waitForSelector('[data-testid="arena3d-root"]', { timeout: 15000 });
+    const trackStored = await p.evaluate(() => localStorage.getItem("boshiamy-arena-track-v1"));
+    assert.equal(trackStored, "weak", name + ": non-top-1000 weak review must switch arena track to weak");
     cspViolations.push(...(await p.evaluate(() => window.__cspViolations || [])));
     await ctx.close();
   }

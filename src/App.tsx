@@ -969,6 +969,10 @@ export default function App(): JSX.Element {
     () => allShortPool.some((x) => (missChars[x.c] ?? 0) > 0),
     [allShortPool, missChars],
   );
+  const hasWeakTopChars = useMemo(
+    () => CHARS.some((c) => (missChars[c.c] ?? 0) > 0),
+    [missChars],
+  );
   const allShortSet = useMemo(() => new Set(allShortPool.map((x) => x.c)), [allShortPool]);
 
   const rootCatCounts = useMemo(() => {
@@ -1478,7 +1482,7 @@ export default function App(): JSX.Element {
         : mode === "short"
           ? hasWeakShort
           : mode === "chars"
-            ? Object.keys(missChars).length > 0
+            ? hasWeakTopChars
             : false;
     if (hasCurrentWeak) {
       if (
@@ -1491,7 +1495,7 @@ export default function App(): JSX.Element {
       setReview(true);
       return;
     }
-    if (Object.keys(missChars).length > 0) {
+    if (hasWeakTopChars) {
       if (mode !== "chars") resetComboOnly();
       setMode("chars");
       setShortGrade(null);
@@ -1508,6 +1512,13 @@ export default function App(): JSX.Element {
       setShowShortTable(false);
       setPhase("idle");
       setReview(true);
+    } else if (Object.keys(missChars).length > 0) {
+      try {
+        localStorage.setItem("boshiamy-arena-track-v1", "weak");
+      } catch {
+        /* ignore storage errors */
+      }
+      switchMode("arena");
     }
   }
 
@@ -1829,7 +1840,7 @@ export default function App(): JSX.Element {
               ? Object.keys(missRoots).length > 0
               : mode === "short"
                 ? hasWeakShort
-                : Object.keys(missChars).length > 0;
+                : hasWeakTopChars;
           if (review || can) setReview(!review);
         } else if (c === "KeyK") setShowKb((s) => !s);
         else hit = false;
@@ -1929,7 +1940,7 @@ export default function App(): JSX.Element {
       ? missedRootList.length > 0
       : mode === "short"
         ? hasWeakShort
-        : missedCharList.length > 0;
+        : hasWeakTopChars;
 
   const activeKeys = useMemo(() => {
     const s = new Set<string>();
@@ -2942,6 +2953,7 @@ export default function App(): JSX.Element {
             chars={CHARS}
             reps={KEY_REPS}
             missChars={missChars}
+            missRoots={missRoots}
             wordbook={wordbook}
             history={history}
             soundOn={soundOn}
@@ -2954,7 +2966,7 @@ export default function App(): JSX.Element {
             onLookupChar={openLookupFor}
             onAttempt={({ mode: dm, ch, rootKey, correct, ms }) => {
               let graduated = false;
-              if (correct && ch && CHAR_SET.has(ch)) {
+              if (correct && ch) {
                 graduated = decayMissChar(ch);
               } else if (correct && rootKey) {
                 const preview = decayMissMap(missRoots, rootKey);
@@ -2971,8 +2983,10 @@ export default function App(): JSX.Element {
               }
             }}
             onMiss={({ ch, rootKey }) => {
-              if (ch && CHAR_SET.has(ch)) markMissChar(ch);
-              else if (rootKey) setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
+              if (ch && /^[\u3400-\u9fff\uf900-\ufaff]$/.test(ch)) markMissChar(ch);
+              else if (rootKey && /^[a-z]:/.test(rootKey) && rootKey.length <= 12) {
+                setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
+              }
             }}
             mobileModeStrip={mobileModeStrip}
             mobileRpgCapsule={mobileRpgCapsuleEl}
@@ -3312,6 +3326,7 @@ export default function App(): JSX.Element {
           chars={CHARS}
           reps={KEY_REPS}
           missChars={missChars}
+          missRoots={missRoots}
           wordbook={wordbook}
           history={history}
           soundOn={soundOn}
@@ -3323,7 +3338,7 @@ export default function App(): JSX.Element {
           onLookupChar={openLookupFor}
           onAttempt={({ mode: dm, ch, rootKey, correct, ms }) => {
             let graduated = false;
-            if (correct && ch && CHAR_SET.has(ch)) {
+            if (correct && ch) {
               graduated = decayMissChar(ch);
             } else if (correct && rootKey) {
               const preview = decayMissMap(missRoots, rootKey);
@@ -3340,8 +3355,10 @@ export default function App(): JSX.Element {
             }
           }}
           onMiss={({ ch, rootKey }) => {
-            if (ch && CHAR_SET.has(ch)) markMissChar(ch);
-            else if (rootKey) setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
+            if (ch && /^[\u3400-\u9fff\uf900-\ufaff]$/.test(ch)) markMissChar(ch);
+            else if (rootKey && /^[a-z]:/.test(rootKey) && rootKey.length <= 12) {
+              setMissRoots((m) => ({ ...m, [rootKey]: (m[rootKey] ?? 0) + 1 }));
+            }
           }}
         />
       </Suspense>

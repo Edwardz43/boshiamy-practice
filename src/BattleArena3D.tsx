@@ -59,6 +59,7 @@ import {
   createRevengeSession,
   loadArenaMistakes,
   markArenaMistakeResolved,
+  mistakeIdForQuestion,
   mistakeToRevengeQuestion,
   recordArenaMistake,
   removeArenaMistake,
@@ -68,6 +69,7 @@ import {
   type ArenaMistakeReason,
   type ArenaRevengeSession,
 } from "./arenaMistakeLogic";
+import { decayMissMap } from "./weaknessLogic";
 
 const MINI_KB_ROWS: string[][] = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
@@ -91,11 +93,18 @@ function safeSetItem(k: string, v: string): void {
   }
 }
 
+const EMPTY_MISS_MAP: Record<string, number> = {};
+
 function trackToDrillMode(track: ArenaTrack): DrillMode {
   if (track === "roots") return "roots";
   if (track === "short") return "short";
   if (track === "phrases") return "phrases";
   return "chars";
+}
+
+function questionToDrillMode(q: ArenaQuestion, fallbackTrack: ArenaTrack): DrillMode {
+  if (q.sourceRootKey) return "roots";
+  return trackToDrillMode(fallbackTrack);
 }
 
 function isEditableTarget(el: EventTarget | null): boolean {
@@ -144,6 +153,7 @@ export default function BattleArena3D(props: {
   chars: readonly ShortCharItem[];
   reps: Record<string, string>;
   missChars: Record<string, number>;
+  missRoots?: Record<string, number>;
   wordbook: string[];
   history?: HistoryStore;
   soundOn: boolean;
@@ -167,6 +177,7 @@ export default function BattleArena3D(props: {
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn } = props;
+  const missRoots = props.missRoots ?? EMPTY_MISS_MAP;
 
   const initialPrefs = useMemo(() => loadArenaPrefs(safeGetItem), []);
   const initialDda = useMemo(() => loadArenaDda(safeGetItem, history), []);
@@ -189,10 +200,27 @@ export default function BattleArena3D(props: {
   stateRef.current = state;
 
   const [phraseTable, setPhraseTable] = useState<Table | null>(null);
+  const topCharSet = useMemo(() => new Set(chars.map((c) => c.c)), [chars]);
+  const hasOutOfTopWeakChars = useMemo(() => {
+    for (const [ch, cnt] of Object.entries(missChars)) {
+      if (cnt > 0 && !topCharSet.has(ch)) return true;
+    }
+    for (const ch of wordbook) {
+      if (ch && !topCharSet.has(ch)) return true;
+    }
+    return false;
+  }, [missChars, wordbook, topCharSet]);
 
-  // Lazy-load liu-table.json for phrases track OR Lv.4/5 advanced/boss character pools
+  // Lazy-load liu-table.json for phrases track, Lv.4/5 pools, OR non-top-1000 weak chars
   useEffect(() => {
-    if ((state.track !== "phrases" && state.dda.tier < 4) || phraseTable) return;
+    if (
+      (state.track !== "phrases" &&
+        state.dda.tier < 4 &&
+        !(state.track === "weak" && hasOutOfTopWeakChars)) ||
+      phraseTable
+    ) {
+      return;
+    }
     let alive = true;
     loadTable()
       .then((tbl) => {
@@ -204,7 +232,7 @@ export default function BattleArena3D(props: {
     return () => {
       alive = false;
     };
-  }, [state.track, state.dda.tier, phraseTable]);
+  }, [state.track, state.dda.tier, hasOutOfTopWeakChars, phraseTable]);
 
   // Persist DDA state & sync 3D enemy speed multiplier
   useEffect(() => {
@@ -218,13 +246,14 @@ export default function BattleArena3D(props: {
       chars,
       reps,
       missChars,
+      missRoots,
       slowChars: state.dda.slowChars,
       wordbook,
       phraseTable,
       ddaTier: state.dda.tier,
       track: state.track,
     }),
-    [roots, chars, reps, missChars, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track],
+    [roots, chars, reps, missChars, missRoots, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track],
   );
   const poolDataRef = useRef(poolData);
   poolDataRef.current = poolData;
@@ -237,6 +266,7 @@ export default function BattleArena3D(props: {
         chars,
         reps,
         missChars,
+        missRoots,
         slowChars: initialDda.slowChars,
         wordbook,
         phraseTable: null,
@@ -396,6 +426,8 @@ export default function BattleArena3D(props: {
       isBossUlt?: boolean;
       ddaTier?: ArenaDdaTier;
       slowChars?: Record<string, number>;
+      missChars?: Record<string, number>;
+      missRoots?: Record<string, number>;
     }) => {
       const nextTrack = opts?.track ?? stateRef.current.track;
       const nextTier = opts?.ddaTier ?? stateRef.current.dda.tier;
@@ -407,6 +439,8 @@ export default function BattleArena3D(props: {
           track: nextTrack,
           ddaTier: nextTier,
           slowChars: nextSlowChars,
+          missChars: opts?.missChars ?? poolDataRef.current.missChars,
+          missRoots: opts?.missRoots ?? poolDataRef.current.missRoots,
         },
         isMobile,
         isBossUlt: Boolean(opts?.isBossUlt),
@@ -421,6 +455,42 @@ export default function BattleArena3D(props: {
     },
     [isMobile, pushRecent],
   );
+
+  const previewWeakDecay = useCallback((q: ArenaQuestion) => {
+    const curPool = poolDataRef.current;
+    let nextMissChars = curPool.missChars;
+    let nextMissRoots = curPool.missRoots;
+    let weakNote = "";
+    let weakGraduatedBanner = "";
+    if (q.sourceChar) {
+      const prevMap = curPool.missChars ?? EMPTY_MISS_MAP;
+      const prevCnt = prevMap[q.sourceChar] ?? 0;
+      if (prevCnt > 0) {
+        const dec = decayMissMap(prevMap, q.sourceChar);
+        nextMissChars = dec.next;
+        if (dec.graduated) {
+          weakNote = "✓ 已移出弱點";
+          weakGraduatedBanner = `✨ 弱點「${q.sourceChar}」已畢業移出！`;
+        } else {
+          weakNote = `弱點 -1（剩 ${prevCnt - 1}）`;
+        }
+      }
+    } else if (q.sourceRootKey) {
+      const prevMap = curPool.missRoots ?? EMPTY_MISS_MAP;
+      const prevCnt = prevMap[q.sourceRootKey] ?? 0;
+      if (prevCnt > 0) {
+        const dec = decayMissMap(prevMap, q.sourceRootKey);
+        nextMissRoots = dec.next;
+        if (dec.graduated) {
+          weakNote = "✓ 已移出弱點";
+          weakGraduatedBanner = `✨ 弱點「${q.prompt}」已畢業移出！`;
+        } else {
+          weakNote = `弱點 -1（剩 ${prevCnt - 1}）`;
+        }
+      }
+    }
+    return { nextMissChars, nextMissRoots, weakNote, weakGraduatedBanner };
+  }, []);
 
   // Mount Three.js 3D engine once; clean dispose on unmount
   useEffect(() => {
@@ -570,7 +640,7 @@ export default function BattleArena3D(props: {
     if (soundOn) playArenaMissSound();
     recordMistakeFor(q, "timeout");
     props.onAttempt?.({
-      mode: trackToDrillMode(cur.track),
+      mode: questionToDrillMode(q, cur.track),
       ch: q.sourceChar,
       rootKey: q.sourceRootKey,
       correct: false,
@@ -634,11 +704,13 @@ export default function BattleArena3D(props: {
           const hitShort = Boolean(q.shortCodes?.includes(code));
           const isCrit = ms <= q.critWindowMs;
           const attackKind: ArenaAttackKind =
-            q.track === "roots" ? "basic" : hitShort ? "iaido" : "purify";
+            q.sourceRootKey ? "basic" : hitShort ? "iaido" : "purify";
           const adv = advanceRevengeOnCorrect(rev);
+          const dec = previewWeakDecay(q);
+          const weakSuffix = dec.weakNote ? ` · ${dec.weakNote}` : "";
           resolveMistakeId(adv.clearedItem.id);
           props.onAttempt?.({
-            mode: trackToDrillMode(q.track),
+            mode: questionToDrillMode(q, q.track),
             ch: q.sourceChar,
             rootKey: q.sourceRootKey,
             correct: true,
@@ -648,31 +720,40 @@ export default function BattleArena3D(props: {
             setRevenge(null);
             engineRef.current?.triggerAttack("ult", Math.max(10, cur.combo + 1), { isCrit: true });
             if (soundOn) playArenaUltimateSound(cur.skin);
-            flashKillText(`🏆 復仇全清！淨化 ${rev.total} 題`);
+            flashKillText(`🏆 復仇全清！淨化 ${rev.total} 題${weakSuffix}`);
             showImpactCallout(`🏆 淨化全清 ${rev.total}/${rev.total}`, "ult");
             showBanner(`🏆 復仇全清！已淨化全部 ${rev.total} 道錯題`, "ult", 2200);
             const backPhase = rev.returnPhase;
             setState((s) => ({
               ...s,
               phase: backPhase,
-              lastFeedback: `🏆 錯題復仇全清！（${rev.total}/${rev.total}）`,
+              lastFeedback: `🏆 錯題復仇全清！（${rev.total}/${rev.total}）${weakSuffix}`,
               lastVerdict: "ult",
             }));
             if (backPhase === "playing") {
-              drawNext({ isBossUlt: false, ddaTier: cur.dda.tier, slowChars: cur.dda.slowChars });
+              drawNext({
+                isBossUlt: false,
+                ddaTier: cur.dda.tier,
+                slowChars: cur.dda.slowChars,
+                missChars: dec.nextMissChars,
+                missRoots: dec.nextMissRoots,
+              });
             }
           } else {
             setRevenge(adv.next);
             engineRef.current?.triggerAttack(attackKind, cur.combo + 1, { isCrit });
             if (soundOn) playArenaAttackSound(cur.skin, attackKind, isCrit);
-            flashKillText(`✓ 已復仇「${q.prompt}」（${adv.next.cleared}/${adv.next.total}）`);
+            flashKillText(`✓ 已復仇「${q.prompt}」（${adv.next.cleared}/${adv.next.total}）${weakSuffix}`);
             showImpactCallout(
               hitShort ? `⚡ 居合復仇 ${adv.next.cleared}/${adv.next.total}` : `✨ 復仇淨化 ${adv.next.cleared}/${adv.next.total}`,
               hitShort ? "iaido" : "purify",
             );
+            if (dec.weakGraduatedBanner) {
+              showBanner(dec.weakGraduatedBanner, "level", 1450);
+            }
             setState((s) => ({
               ...s,
-              lastFeedback: `✓ 已復仇「${q.prompt}」· 尚餘 ${adv.next.queue.length} 題`,
+              lastFeedback: `✓ 已復仇「${q.prompt}」· 尚餘 ${adv.next.queue.length} 題${weakSuffix}`,
               lastVerdict: isCrit ? "crit" : "ok",
             }));
             loadRevengeItem(adv.next.queue[0], false);
@@ -707,21 +788,37 @@ export default function BattleArena3D(props: {
       }
 
       const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile });
-      setState(res.state);
 
       if (res.ok) {
+        const dec = previewWeakDecay(q);
+        const weakSuffix = dec.weakNote ? ` · ${dec.weakNote}` : "";
+        setState(
+          weakSuffix
+            ? { ...res.state, lastFeedback: `${res.state.lastFeedback}${weakSuffix}` }
+            : res.state,
+        );
+        resolveMistakeId(mistakeIdForQuestion(q));
+        if (q.sourceChar) {
+          resolveMistakeId(`char:${q.sourceChar}`);
+          if (res.usedShort) resolveMistakeId(`short:${q.sourceChar}`);
+        }
         props.onAttempt?.({
-          mode: trackToDrillMode(cur.track),
+          mode: questionToDrillMode(q, cur.track),
           ch: q.sourceChar,
           rootKey: q.sourceRootKey,
           correct: true,
           ms,
         });
-        const nextDdaOpts = { ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars };
+        const nextDdaOpts = {
+          ddaTier: res.state.dda.tier,
+          slowChars: res.state.dda.slowChars,
+          missChars: dec.nextMissChars,
+          missRoots: dec.nextMissRoots,
+        };
         if (res.isUlt) {
           engineRef.current?.triggerAttack("ult", res.state.combo, { isCrit: res.isCrit });
           if (soundOn) playArenaUltimateSound(cur.skin);
-          flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體`);
+          flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體${weakSuffix}`);
           showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
           showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
           drawNext({ isBossUlt: false, ...nextDdaOpts });
@@ -733,7 +830,7 @@ export default function BattleArena3D(props: {
           });
           if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio);
           showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total} +${res.killsGained}`, "step");
-          flashKillText(res.event.label);
+          flashKillText(`${res.event.label}${weakSuffix}`);
           if (res.ddaChanged) {
             const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
             const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
@@ -746,6 +843,8 @@ export default function BattleArena3D(props: {
             );
           } else if (res.levelUp) {
             showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
+          } else if (dec.weakGraduatedBanner) {
+            showBanner(dec.weakGraduatedBanner, "level", 1600);
           }
           questionStartRef.current = Date.now();
           setQuestion(res.nextQuestion);
@@ -768,12 +867,12 @@ export default function BattleArena3D(props: {
           showImpactCallout(`${tierSpec.icon} ${res.skillName} +${res.killsGained}`, tone);
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
-            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}`);
             showBanner(`👑 ${cur.bossName} 現身！下一題免扣心必殺戰`, "boss", 2100);
             drawNext({ isBossUlt: true, ...nextDdaOpts });
           } else {
             if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit);
-            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體`);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}`);
             if (res.ddaChanged) {
               const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
               const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
@@ -786,6 +885,8 @@ export default function BattleArena3D(props: {
               );
             } else if (res.levelUp) {
               showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
+            } else if (dec.weakGraduatedBanner) {
+              showBanner(dec.weakGraduatedBanner, "level", 1600);
             } else if (res.attackKind === "arcane") {
               showBanner(`🌟 ${res.skillName}「${q.phraseText ?? q.prompt}」！全場奧義爆破！`, "crit", 1500);
             } else if (res.shortUpgraded) {
@@ -799,11 +900,12 @@ export default function BattleArena3D(props: {
           }
         }
       } else {
+        setState(res.state);
         engineRef.current?.triggerMiss();
         if (soundOn) playArenaMissSound();
         recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
-          mode: trackToDrillMode(cur.track),
+          mode: questionToDrillMode(q, cur.track),
           ch: q.sourceChar,
           rootKey: q.sourceRootKey,
           correct: false,
@@ -836,6 +938,7 @@ export default function BattleArena3D(props: {
       flashKillText,
       isMobile,
       loadRevengeItem,
+      previewWeakDecay,
       props,
       recordMistakeFor,
       resolveMistakeId,
@@ -867,9 +970,12 @@ export default function BattleArena3D(props: {
     const res = resolveArenaSkip(cur, q);
     setState(res.state);
     recordMistakeFor(q, "skip");
+    if (!q.isBossUlt) {
+      props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
+    }
     showBanner(res.event.label, "bad", 1300);
     drawNext({ isBossUlt: false });
-  }, [drawNext, loadRevengeItem, recordMistakeFor, showBanner]);
+  }, [drawNext, loadRevengeItem, props, recordMistakeFor, showBanner]);
 
   const handleRestart = useCallback(() => {
     const cur = stateRef.current;
@@ -979,7 +1085,7 @@ export default function BattleArena3D(props: {
       lastKeyFlashRef.current = window.setTimeout(() => setActiveKey(null), 160);
 
       if (stateRef.current.phase !== "playing") return;
-      if (questionRef.current.track === "roots" && !questionRef.current.isBossUlt) {
+      if (Boolean(questionRef.current.sourceRootKey) && !questionRef.current.isBossUlt) {
         setTyped(l);
         submitAnswer(l);
         return;
@@ -1121,6 +1227,14 @@ export default function BattleArena3D(props: {
   const critPct = Math.min(100, (question.critWindowMs / Math.max(1, timeLimit)) * 100);
   const inCritWindow = elapsedMs <= question.critWindowMs;
   const elapsedPct = Math.max(0, Math.min(100, (elapsedMs / Math.max(1, timeLimit)) * 100));
+  const desktopTimerScale = !isNoTimeout
+    ? Math.max(0, Math.min(1, (100 - elapsedPct) / 100))
+    : inCritWindow
+      ? Math.max(0, Math.min(1, 1 - elapsedMs / Math.max(1, question.critWindowMs)))
+      : 1;
+  const mobileTimerScale = !isNoTimeout
+    ? Math.max(0, Math.min(1, (100 - elapsedPct) / 100))
+    : 1;
   const ultPct = Math.max(0, Math.min(100, (state.ultCharge / Math.max(1, state.ultTarget)) * 100));
   const accuracyPct = state.answered > 0 ? Math.round((state.correct / state.answered) * 100) : 100;
   const flagNames = ARENA_FLAGS[state.skin];
@@ -1693,12 +1807,12 @@ export default function BattleArena3D(props: {
                   {!isNoTimeout ? (
                     <div
                       className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
-                      style={{ width: `${Math.max(0, 100 - elapsedPct)}%` }}
+                      style={{ transform: `scaleX(${desktopTimerScale.toFixed(4)})` }}
                     />
                   ) : (
                     <div
                       className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : " is-zen")}
-                      style={{ width: `${inCritWindow ? Math.max(0, 100 - (elapsedMs / question.critWindowMs) * 100) : 100}%` }}
+                      style={{ transform: `scaleX(${desktopTimerScale.toFixed(4)})` }}
                     />
                   )}
                   <span
@@ -1831,7 +1945,7 @@ export default function BattleArena3D(props: {
                   <div className="arena3d-timer-track is-mobile" aria-hidden="true">
                     <div
                       className={"arena3d-timer-fill" + (inCritWindow ? " is-crit" : remainingPct < 30 ? " is-danger" : "")}
-                      style={{ width: `${!isNoTimeout ? Math.max(0, 100 - elapsedPct) : 100}%` }}
+                      style={{ transform: `scaleX(${mobileTimerScale.toFixed(4)})` }}
                     />
                     {!isNoTimeout ? (
                       <span className="arena3d-crit-marker" style={{ left: `${100 - critPct}%` }} />
@@ -1853,10 +1967,10 @@ export default function BattleArena3D(props: {
               <OnScreenKeyboard
                 theme={theme}
                 reps={reps}
-                showRoots={question.track === "roots" || showHint}
+                showRoots={Boolean(question.sourceRootKey) || showHint}
                 submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
                 skipLabel="跳過"
-                submitDisabled={isReady ? false : typed.length === 0 && question.track !== "roots"}
+                submitDisabled={isReady ? false : typed.length === 0 && !question.sourceRootKey}
                 hintDisabled={isReady || showHint}
                 onLetter={pressLetter}
                 onDelete={pressDelete}
