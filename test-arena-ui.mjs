@@ -479,6 +479,27 @@ await p.waitForSelector('[data-testid="arena3d-gameover-overlay"]', { timeout: 5
 await p.waitForSelector('[data-testid="arena3d-gameover-mistakes"]', { timeout: 5000 });
 await p.waitForSelector('[data-testid="arena3d-gameover-review-btn"]', { timeout: 5000 });
 await p.waitForSelector('[data-testid="arena3d-gameover-revenge-btn"]', { timeout: 5000 });
+const desktopGoBounds = await p.evaluate(() => {
+  const ih = window.innerHeight;
+  const pick = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, height: r.height };
+  };
+  return {
+    ih,
+    card: pick(".arena3d-overlay-card"),
+    reviewBtn: pick('[data-testid="arena3d-gameover-review-btn"]'),
+    revengeBtn: pick('[data-testid="arena3d-gameover-revenge-btn"]'),
+    restartBtn: pick('[data-testid="arena3d-restart-btn"]'),
+  };
+});
+console.log("desktop gameover bounds:", JSON.stringify(desktopGoBounds));
+for (const [k, b] of Object.entries(desktopGoBounds)) {
+  if (k === "ih") continue;
+  assert.ok(b && b.top >= -1 && b.bottom <= desktopGoBounds.ih + 1, `desktop gameover ${k} clipped: ${JSON.stringify(b)} ih=${desktopGoBounds.ih}`);
+}
 await p.screenshot({ path: path.join(SHOT_DIR, "16-desktop-gameover-mistakes.png") });
 
 // Reload -> ready phase retains recent mistakes in localStorage
@@ -551,8 +572,12 @@ const mobileMetrics = await mp.evaluate(() => ({
   inputs: document.querySelectorAll("input, textarea").length,
   scrollW: document.documentElement.scrollWidth,
   innerW: window.innerWidth,
+  kbRows: document.querySelectorAll('[data-testid="os-kb"] .os-row').length,
+  kbToggle: document.querySelectorAll('[data-testid="os-kb-toggle"]').length,
 }));
 assert.equal(mobileMetrics.inputs, 0, "mobile arena MUST have zero <input>/<textarea>");
+assert.equal(mobileMetrics.kbRows, 3, "touch mobile should keep 3 keyboard rows expanded");
+assert.equal(mobileMetrics.kbToggle, 0, "touch mobile should not render keyboard collapse toggle");
 assert.ok(mobileMetrics.scrollW <= mobileMetrics.innerW + 1, "mobile horizontal overflow: " + JSON.stringify(mobileMetrics));
 const mobileKnightDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile knight metrics:", JSON.stringify(mobileMetrics), "diag:", JSON.stringify(mobileKnightDiag));
@@ -747,7 +772,165 @@ assert.ok(
 
 const weakCsp = await wp.evaluate(() => window.__cspViolations || []);
 await wCtx.close();
-const allCsp = [...desktopCsp, ...mobileCsp, ...weakCsp];
+
+// 19. Corner Desktop PWA Window (615x593, fine pointer, non-touch)
+const cCtx = await browser.newContext({
+  viewport: { width: 615, height: 593 },
+  locale: "zh-TW",
+  colorScheme: "dark",
+});
+await cCtx.addInitScript(() => {
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (e) => {
+    window.__cspViolations.push({ effectiveDirective: e.effectiveDirective, blockedURI: e.blockedURI });
+  });
+});
+const cp = await cCtx.newPage();
+cp.on("pageerror", (e) => pageErrs.push("CORNER: " + e.message));
+cp.on("console", (m) => {
+  if (m.type() === "error") consoleErrs.push("CORNER: " + m.text());
+});
+await cp.goto(BASE, { waitUntil: "networkidle" });
+await cp.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
+await cp.waitForSelector('[data-testid="os-kb"]', { timeout: 10000 });
+await waitForModels(cp, "fantasy", "corner-desktop-fantasy", "knight");
+await cp.waitForTimeout(450);
+
+const cornerReady = await cp.evaluate(() => ({
+  phase: window.__ARENA3D_DEBUG__.getState().phase,
+  kbRows: document.querySelectorAll('[data-testid="os-kb"] .os-row').length,
+  kbToggle: document.querySelectorAll('[data-testid="os-kb-toggle"]').length,
+  canvasH: document.querySelector('[data-testid="arena3d-canvas"]')?.getBoundingClientRect().height ?? 0,
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+}));
+console.log("corner desktop ready:", JSON.stringify(cornerReady));
+assert.equal(cornerReady.phase, "ready", "corner desktop should enter ready phase");
+assert.equal(cornerReady.kbRows, 0, "corner fine-pointer desktop should collapse letter rows by default");
+assert.equal(cornerReady.kbToggle, 1, "corner fine-pointer desktop should show keyboard toggle");
+assert.ok(cornerReady.canvasH >= 260, "corner desktop 3D canvas height too small: " + cornerReady.canvasH);
+assert.ok(cornerReady.scrollW <= cornerReady.innerW + 1, "corner desktop overflow: " + JSON.stringify(cornerReady));
+
+// Toggle virtual keyboard expand and collapse back
+await cp.click('[data-testid="os-kb-toggle"]');
+assert.equal(await cp.locator('[data-testid="os-kb"] .os-row').count(), 3, "toggle should expand 3 letter rows");
+await cp.click('[data-testid="os-kb-toggle"]');
+assert.equal(await cp.locator('[data-testid="os-kb"] .os-row').count(), 0, "toggle should collapse letter rows back to 0");
+
+// Start battle and capture playing screenshot
+await cp.click('[data-testid="arena3d-start-btn"]');
+await cp.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+await cp.waitForTimeout(260);
+const cornerPlaying = await cp.evaluate(() => ({
+  canvasH: document.querySelector('[data-testid="arena3d-canvas"]')?.getBoundingClientRect().height ?? 0,
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+}));
+assert.ok(cornerPlaying.canvasH >= 260, "corner playing canvas height too small: " + cornerPlaying.canvasH);
+assert.ok(cornerPlaying.scrollW <= cornerPlaying.innerW + 1, "corner playing overflow: " + JSON.stringify(cornerPlaying));
+await cp.screenshot({ path: path.join(SHOT_DIR, "18-corner-desktop-playing.png") });
+
+// Answer wrong until gameover -> verify entire overlay card & buttons fit without clipping
+await cp.evaluate(() => {
+  if (document.activeElement && typeof document.activeElement.blur === "function") {
+    document.activeElement.blur();
+  }
+});
+for (let miss = 0; miss < 6; miss++) {
+  const st = await cp.evaluate(() => window.__ARENA3D_DEBUG__.getState());
+  if (st.phase === "gameover") break;
+  const gq = await cp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+  const gBad = gq.codes[0] === "zz" ? "qq" : "zz";
+  for (const ch of gBad) await cp.keyboard.press(`Key${ch.toUpperCase()}`);
+  await cp.keyboard.press("Space");
+  await cp.waitForTimeout(180);
+}
+await cp.waitForSelector('[data-testid="arena3d-gameover-overlay"]', { timeout: 5000 });
+await cp.waitForSelector('[data-testid="arena3d-gameover-mistakes"]', { timeout: 5000 });
+await cp.waitForSelector('[data-testid="arena3d-gameover-review-btn"]', { timeout: 5000 });
+await cp.waitForSelector('[data-testid="arena3d-gameover-revenge-btn"]', { timeout: 5000 });
+await cp.waitForSelector('[data-testid="arena3d-restart-btn"]', { timeout: 5000 });
+await cp.waitForTimeout(150);
+const cornerGoBounds = await cp.evaluate(() => {
+  const ih = window.innerHeight;
+  const iw = window.innerWidth;
+  const pick = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+  };
+  return {
+    ih,
+    iw,
+    scrollW: document.documentElement.scrollWidth,
+    overlay: pick('[data-testid="arena3d-gameover-overlay"]'),
+    card: pick(".arena3d-overlay-card"),
+    mistakes: pick('[data-testid="arena3d-gameover-mistakes"]'),
+    reviewBtn: pick('[data-testid="arena3d-gameover-review-btn"]'),
+    revengeBtn: pick('[data-testid="arena3d-gameover-revenge-btn"]'),
+    restartBtn: pick('[data-testid="arena3d-restart-btn"]'),
+  };
+});
+console.log("corner desktop gameover bounds:", JSON.stringify(cornerGoBounds));
+assert.ok(cornerGoBounds.scrollW <= cornerGoBounds.iw + 1, "corner gameover horizontal overflow");
+for (const key of ["overlay", "card", "mistakes", "reviewBtn", "revengeBtn", "restartBtn"]) {
+  const b = cornerGoBounds[key];
+  assert.ok(b && b.top >= -1 && b.bottom <= cornerGoBounds.ih + 1, `corner gameover ${key} clipped: ${JSON.stringify(b)} ih=${cornerGoBounds.ih}`);
+}
+await cp.screenshot({ path: path.join(SHOT_DIR, "19-corner-desktop-gameover.png") });
+const cornerCsp = await cp.evaluate(() => window.__cspViolations || []);
+await cCtx.close();
+
+// 20. Medium Desktop Window (800x640, fine pointer) -> compact 2-column grid without deck scroll
+const medCtx = await browser.newContext({
+  viewport: { width: 800, height: 640 },
+  locale: "zh-TW",
+  colorScheme: "dark",
+});
+await medCtx.addInitScript(() => {
+  window.__cspViolations = [];
+  document.addEventListener("securitypolicyviolation", (e) => {
+    window.__cspViolations.push({ effectiveDirective: e.effectiveDirective, blockedURI: e.blockedURI });
+  });
+});
+const medp = await medCtx.newPage();
+medp.on("pageerror", (e) => pageErrs.push("MED: " + e.message));
+medp.on("console", (m) => {
+  if (m.type() === "error") consoleErrs.push("MED: " + m.text());
+});
+await medp.goto(BASE, { waitUntil: "networkidle" });
+await medp.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 20000 });
+await waitForModels(medp, "fantasy", "medium-desktop-fantasy", "knight");
+await medp.waitForTimeout(550);
+await medp.click('[data-testid="arena3d-start-btn"]');
+await medp.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+await medp.waitForTimeout(650);
+const medMetrics = await medp.evaluate(() => {
+  const promptPanel = document.querySelector(".arena3d-prompt-panel")?.getBoundingClientRect();
+  const ctrlPanel = document.querySelector(".arena3d-control-panel")?.getBoundingClientRect();
+  const deck = document.querySelector(".arena3d-deck");
+  return {
+    promptLeft: promptPanel?.left ?? 0,
+    ctrlLeft: ctrlPanel?.left ?? 0,
+    deckScrollH: deck?.scrollHeight ?? 0,
+    deckClientH: deck?.clientHeight ?? 0,
+    scrollW: document.documentElement.scrollWidth,
+    innerW: window.innerWidth,
+    canvasH: document.querySelector('[data-testid="arena3d-canvas"]')?.getBoundingClientRect().height ?? 0,
+  };
+});
+console.log("medium desktop 800x640 metrics:", JSON.stringify(medMetrics));
+assert.ok(medMetrics.ctrlLeft > medMetrics.promptLeft + 100, "800x640 should keep side-by-side 2-column grid: " + JSON.stringify(medMetrics));
+assert.ok(medMetrics.deckScrollH <= medMetrics.deckClientH + 2, "800x640 deck should not vertically overflow: " + JSON.stringify(medMetrics));
+assert.ok(medMetrics.scrollW <= medMetrics.innerW + 1, "800x640 horizontal overflow: " + JSON.stringify(medMetrics));
+await medp.screenshot({ path: path.join(SHOT_DIR, "20-medium-desktop-800x640.png") });
+const medCanvasBuf = await medp.locator('[data-testid="arena3d-canvas"]').screenshot();
+assert.ok(medCanvasBuf.length > 8000, "medium desktop canvas PNG unexpectedly tiny: " + medCanvasBuf.length);
+const medCsp = await medp.evaluate(() => window.__cspViolations || []);
+await medCtx.close();
+
+const allCsp = [...desktopCsp, ...mobileCsp, ...weakCsp, ...cornerCsp, ...medCsp];
 
 await browser.close();
 

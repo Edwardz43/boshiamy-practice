@@ -258,6 +258,9 @@ boshiamy-practice/
    - **蝦米無雙 3D 頂部 HUD 除卡與弱點全面同步（v2.0，`dev` 分支）**：
      - **效能除卡**：移除 60fps WebGL2 畫布上常駐 HUD 元件（狀態卡、必殺條、按鈕列、職業膠囊、錯題鈕、備戰卡）的 `backdrop-filter`，改為高對比黑曜半透明底色並對左右 HUD 容器加上 `contain: layout style`（`backdrop-filter` 僅保留於暫停層 `.arena3d-overlay` 與 `dialog::backdrop`）；倒數計時條 `.arena3d-timer-fill` 改為 GPU 合成 `transform: scaleX(...)` 消除每 50ms layout reflow；`arena3dEngine.ts` 以 `needsStaticRender` 旗標於暫停／背景分頁且震動靜止後跳過冗餘 60fps 重繪。
      - **弱點雙向同步與回饋**：移除無雙模式 `CHAR_SET.has(ch)` 限制（支援前 1,000 以外之進階生活字／魔王字透過 `phraseTable` 解析進入弱點池）、接入 `missRoots` 並與 `roots` 共用 `root:<key>:<glyph>` 錯題 ID；`weak` 與 `roots` 軌道改依錯誤次數加權抽題，使高錯次弱點優先浮出；按 `Esc` 略過非魔王題同步記錯；答對既有弱點即時顯示 `弱點 -1（剩 N）` 與 `✓ 已移出弱點`／畢業橫幅；經典模式以 `hasWeakTopChars` 防止開啟空題池，若僅剩非前 1,000 弱點字則自動導流回 3D 無雙弱點軌道。
+   - **蝦米無雙 3D 桌面版 RWD 與全區結算遮罩（v2.0，`dev` 分支）**：
+     - 以 `.arena3d-workspace` 包覆 3D 舞台與底部指令區，將暫停／戰績結算 `.arena3d-overlay` 移至全工作區層級（保留頂部 `.arena3d-mobile-strip` 可隨時切換模式，補齊 `role="dialog"` / `aria-modal="true"` / `aria-labelledby`、`overscroll-behavior: contain`、黑曜燙金奇幻配色與矮視窗 `@media (max-height: 640px)` 緊湊排版），杜絕結算卡片與錯題按鈕遭截斷。
+     - `BattleArena3D.tsx` 導入 `useIsTouch()`：窄桌面視窗（`<= 767px` 非觸控）改傳 `collapsible={!isTouch}` 預設收合虛擬鍵盤並沿用桌機限時節奏（保留真觸控手機 3 列預設展開與零 `<input>`）；補齊 `.arena3d-mobile-kb-wrap` 暗色與奇幻主題按鈕配色；桌機 `.arena3d-deck` 改為自適應 `flex: 0 0 auto; max-block-size: 46%` 並以 `@media (max-width: 960px)` 緊湊雙欄取代單欄折行，`@media (max-height: 700px)` 壓縮垂直間距免捲動。`test-arena-ui.mjs` 擴充 `1280×800`、`615×593`（角落 PWA 視窗）與 `800×640`（中寬雙欄無捲軸）邊界斷言。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。

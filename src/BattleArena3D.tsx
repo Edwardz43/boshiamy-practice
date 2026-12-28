@@ -51,6 +51,7 @@ import {
 import { playKeySound, unlockAudio } from "./sound";
 import { createArena3DEngine, type ArenaDiagnostics, type ArenaEngineHandle } from "./arena3dEngine";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
+import { useIsTouch } from "./useIsMobile";
 import { ArenaMistakeScroll, type MistakeScrollTab } from "./ArenaMistakeScroll";
 import {
   advanceRevengeOnCorrect,
@@ -177,6 +178,7 @@ export default function BattleArena3D(props: {
   mobileSheets?: ReactNode;
 }): JSX.Element {
   const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn } = props;
+  const isTouch = useIsTouch();
   const missRoots = props.missRoots ?? EMPTY_MISS_MAP;
 
   const initialPrefs = useMemo(() => loadArenaPrefs(safeGetItem), []);
@@ -273,7 +275,7 @@ export default function BattleArena3D(props: {
         ddaTier: initialDda.tier,
         track: initialPrefs.track,
       },
-      isMobile,
+      isMobile: isTouch,
       isBossUlt: false,
       recentKeys: [],
     });
@@ -442,7 +444,7 @@ export default function BattleArena3D(props: {
           missChars: opts?.missChars ?? poolDataRef.current.missChars,
           missRoots: opts?.missRoots ?? poolDataRef.current.missRoots,
         },
-        isMobile,
+        isMobile: isTouch,
         isBossUlt: Boolean(opts?.isBossUlt),
         recentKeys: recentKeysRef.current,
       });
@@ -453,7 +455,7 @@ export default function BattleArena3D(props: {
       setShowHint(false);
       setElapsedMs(0);
     },
-    [isMobile, pushRecent],
+    [isTouch, pushRecent],
   );
 
   const previewWeakDecay = useCallback((q: ArenaQuestion) => {
@@ -560,7 +562,7 @@ export default function BattleArena3D(props: {
     (item: ArenaMistakeItem, keepHint = false) => {
       const rq = mistakeToRevengeQuestion(item, questionIdRef.current++, reps, {
         ddaTier: stateRef.current.dda.tier,
-        isMobile,
+        isMobile: isTouch,
       });
       questionStartRef.current = Date.now();
       setQuestion(rq);
@@ -568,7 +570,7 @@ export default function BattleArena3D(props: {
       setShowHint(keepHint);
       setElapsedMs(0);
     },
-    [isMobile, reps],
+    [isTouch, reps],
   );
 
   const handleStartRevenge = useCallback(
@@ -634,7 +636,7 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     const q = questionRef.current;
     if (cur.phase !== "playing" || cur.ruleMode !== "arcade" || revengeRef.current) return;
-    const res = resolveArenaTimeout(cur, q, { isMobile });
+    const res = resolveArenaTimeout(cur, q, { isMobile: isTouch });
     setState(res.state);
     engineRef.current?.triggerMiss();
     if (soundOn) playArenaMissSound();
@@ -659,7 +661,7 @@ export default function BattleArena3D(props: {
       showBanner(`時間到（正解 ${q.displayCode}）`, "bad", 1200);
     }
     drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
-  }, [drawNext, isMobile, props, recordMistakeFor, showBanner, soundOn]);
+  }, [drawNext, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen)
   useEffect(() => {
@@ -787,7 +789,7 @@ export default function BattleArena3D(props: {
         return;
       }
 
-      const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile });
+      const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile: isTouch });
 
       if (res.ok) {
         const dec = previewWeakDecay(q);
@@ -833,7 +835,7 @@ export default function BattleArena3D(props: {
           flashKillText(`${res.event.label}${weakSuffix}`);
           if (res.ddaChanged) {
             const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
-            const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+            const tMs = isTouch ? spec.timeMobileMs : spec.timeDesktopMs;
             showBanner(
               res.ddaChanged.to > res.ddaChanged.from
                 ? `⬆️ 段位提升：${spec.badge}（限時 ${(tMs / 1000).toFixed(1)}s · 擊破 ${spec.killMult}×）`
@@ -875,7 +877,7 @@ export default function BattleArena3D(props: {
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}`);
             if (res.ddaChanged) {
               const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
-              const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+              const tMs = isTouch ? spec.timeMobileMs : spec.timeDesktopMs;
               showBanner(
                 res.ddaChanged.to > res.ddaChanged.from
                   ? `⬆️ 段位提升：${spec.badge}（限時 ${(tMs / 1000).toFixed(1)}s · 擊破 ${spec.killMult}×）`
@@ -936,7 +938,7 @@ export default function BattleArena3D(props: {
     [
       drawNext,
       flashKillText,
-      isMobile,
+      isTouch,
       loadRevengeItem,
       previewWeakDecay,
       props,
@@ -1000,7 +1002,7 @@ export default function BattleArena3D(props: {
       const nextDda = setArenaDiffMode(cur.dda, nextMode);
       setState((s) => ({ ...s, dda: nextDda }));
       const spec = ARENA_DDA_TIERS[nextDda.tier];
-      const tMs = isMobile ? spec.timeMobileMs : spec.timeDesktopMs;
+      const tMs = isTouch ? spec.timeMobileMs : spec.timeDesktopMs;
       showBanner(
         nextMode === "auto"
           ? `🔄 已切換自動調階（目前 ${spec.badge}）`
@@ -1010,7 +1012,7 @@ export default function BattleArena3D(props: {
       );
       drawNext({ isBossUlt: false, ddaTier: nextDda.tier, slowChars: nextDda.slowChars });
     },
-    [drawNext, isMobile, showBanner],
+    [drawNext, isTouch, showBanner],
   );
 
   const handleCycleDiffMode = useCallback(() => {
@@ -1268,11 +1270,11 @@ export default function BattleArena3D(props: {
       ? (FANTASY_HEROES.find((h) => h.id === state.heroClass)?.label ?? "⚔️ 聖騎士")
       : "🦾 機甲戰士";
   const readyTrackLabel = ARENA_TRACKS.find((t) => t.id === state.track)?.label ?? "常用字";
-  const readySec = ((isMobile ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
+  const readySec = ((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
 
   return (
     <div
-      className={"arena3d-root" + (isMobile ? " is-mobile" : "") + (state.skin === "fantasy" ? " is-fantasy" : " is-mecha")}
+      className={"arena3d-root" + (isMobile ? " is-mobile" : "") + (isTouch ? " is-touch" : " is-fine") + (state.skin === "fantasy" ? " is-fantasy" : " is-mecha")}
       data-testid="arena3d-root"
       data-skin={state.skin}
       data-phase={state.phase}
@@ -1283,6 +1285,7 @@ export default function BattleArena3D(props: {
         <div className="arena3d-mobile-strip">{props.mobileModeStrip}</div>
       ) : null}
 
+      <div className="arena3d-workspace">
       {/* Top Half: Live 3D Battle Viewport */}
       <section className="arena3d-stage" aria-label="3D 戰鬥舞台">
         <canvas ref={canvasRef} className="arena3d-canvas" data-testid="arena3d-canvas" />
@@ -1329,7 +1332,7 @@ export default function BattleArena3D(props: {
                 <span
                   className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
                   data-testid="arena3d-dda-badge"
-                  title={`動態難度：${ddaSpec.name}（限時 ${((isMobile ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1)}s · 擊破 ${ddaSpec.killMult}×）`}
+                  title={`動態難度：${ddaSpec.name}（限時 ${((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1)}s · 擊破 ${ddaSpec.killMult}×）`}
                 >
                   {ddaSpec.icon} {ddaSpec.name}
                   {ddaSpec.killMult > 1 ? ` ${ddaSpec.killMult}×` : ""}
@@ -1533,126 +1536,12 @@ export default function BattleArena3D(props: {
                 data-testid="arena3d-start-btn"
                 onClick={handleStartBattle}
               >
-                ⚔️ 開始戰鬥{!isMobile ? "（Enter / Space）" : ""}
+                ⚔️ 開始戰鬥{!isTouch ? "（Enter / Space）" : ""}
               </button>
             </div>
           </div>
         ) : null}
 
-        {/* Pause / Game Over Overlay */}
-        {state.phase === "paused" ? (
-          <div className="arena3d-overlay" data-testid="arena3d-pause-overlay">
-            <div className="arena3d-overlay-card">
-              <h2>戰場暫停</h2>
-              <p>已擊破 {state.totalKills} 體 · 最高 {state.maxCombo} 連斬</p>
-              <div className="arena3d-overlay-actions">
-                <button type="button" className="arena3d-primary-btn" onClick={handleTogglePause}>
-                  繼續戰鬥
-                </button>
-                <button
-                  type="button"
-                  className="arena3d-ghost-btn"
-                  data-testid="arena3d-pause-review-btn"
-                  onClick={() => openMistakeScroll()}
-                >
-                  {mistakesBtnLabel}
-                </button>
-                <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
-                  重新開戰
-                </button>
-                <button type="button" className="arena3d-ghost-btn" onClick={() => props.onExitToClassic("chars")}>
-                  回經典模式
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {state.phase === "gameover" ? (
-          <div className="arena3d-overlay" data-testid="arena3d-gameover-overlay">
-            <div className="arena3d-overlay-card is-over">
-              <h2>防線失守・戰績結算</h2>
-              <div className="arena3d-summary-grid">
-                <div><span>總擊破</span><strong>{state.totalKills} 體</strong></div>
-                <div><span>最高連斬</span><strong>{state.maxCombo}</strong></div>
-                <div><span>爆擊次數</span><strong>{state.critCount}</strong></div>
-                <div><span>必殺討伐</span><strong>{state.ultCount}</strong></div>
-                <div><span>正確率</span><strong>{accuracyPct}%</strong></div>
-                <div><span>等級</span><strong>Lv.{state.level}</strong></div>
-              </div>
-              {sessionMistakes.length > 0 ? (
-                <div className="arena3d-gameover-mistakes" data-testid="arena3d-gameover-mistakes">
-                  <span className="arena3d-go-label">本局錯題（{sessionMistakes.length}）</span>
-                  <div className="arena3d-go-chips">
-                    {sessionMistakes.slice(0, 6).map((m) => (
-                      <span
-                        key={m.id}
-                        className={"arena3d-go-chip" + (m.resolved ? " is-resolved" : "")}
-                        title={`${m.prompt}：${m.displayCode}`}
-                      >
-                        {m.prompt}
-                      </span>
-                    ))}
-                    {sessionMistakes.length > 6 ? (
-                      <span className="arena3d-go-more">+{sessionMistakes.length - 6}</span>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-              <div className="arena3d-overlay-actions">
-                {sessionMistakes.length > 0 ? (
-                  <>
-                    <button
-                      type="button"
-                      className="arena3d-primary-btn"
-                      data-testid="arena3d-gameover-review-btn"
-                      onClick={() => openMistakeScroll("session")}
-                    >
-                      📝 檢討錯題（{sessionMistakes.length}）
-                    </button>
-                    <button
-                      type="button"
-                      className="arena3d-ghost-btn is-revenge"
-                      data-testid="arena3d-gameover-revenge-btn"
-                      onClick={() => handleStartRevenge("session")}
-                    >
-                      ⚔️ 錯題復仇戰（{sessionUnresolved > 0 ? sessionUnresolved : sessionMistakes.length} 題）
-                    </button>
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  className={sessionMistakes.length > 0 ? "arena3d-ghost-btn" : "arena3d-primary-btn"}
-                  data-testid="arena3d-restart-btn"
-                  onClick={handleRestart}
-                >
-                  再戰一局（Enter）
-                </button>
-                <button
-                  type="button"
-                  className="arena3d-ghost-btn"
-                  onClick={() => {
-                    saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
-                    setRevenge(null);
-                    setSessionMistakes([]);
-                    setState((s) => ({
-                      ...createArenaState({
-                        skin: s.skin,
-                        heroClass: s.heroClass,
-                        track: s.track,
-                        ruleMode: "zen",
-                        dda: s.dda,
-                      }),
-                    }));
-                    drawNext({ isBossUlt: false, ddaTier: stateRef.current.dda.tier, slowChars: stateRef.current.dda.slowChars });
-                  }}
-                >
-                  切護心模式續戰
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
       </section>
 
       {/* Bottom Half: Dark Tactical Command Deck */}
@@ -1880,7 +1769,7 @@ export default function BattleArena3D(props: {
           <div className="arena3d-mobile-deck">
             {isReady ? (
               <div className="arena3d-mobile-prompt is-ready" data-testid="arena3d-ready-panel">
-                🛡️ 備戰就緒 · 選好職業／難度／軌道後點「開始戰鬥」
+                🛡️ 備戰就緒 · 選好職業／難度／軌道後點「開始戰鬥」{!isTouch ? "或按 Enter／Space" : ""}
               </div>
             ) : (
               <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "") + (revenge ? " is-revenge" : "")}>
@@ -1968,6 +1857,7 @@ export default function BattleArena3D(props: {
                 theme={theme}
                 reps={reps}
                 showRoots={Boolean(question.sourceRootKey) || showHint}
+                collapsible={!isTouch}
                 submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
                 skipLabel="跳過"
                 submitDisabled={isReady ? false : typed.length === 0 && !question.sourceRootKey}
@@ -1982,6 +1872,122 @@ export default function BattleArena3D(props: {
           </div>
         )}
       </section>
+
+        {/* Pause / Game Over Overlay */}
+        {state.phase === "paused" ? (
+          <div className="arena3d-overlay" data-testid="arena3d-pause-overlay" role="dialog" aria-modal="true" aria-labelledby="arena3d-pause-title">
+            <div className="arena3d-overlay-card">
+              <h2 id="arena3d-pause-title">戰場暫停</h2>
+              <p>已擊破 {state.totalKills} 體 · 最高 {state.maxCombo} 連斬</p>
+              <div className="arena3d-overlay-actions">
+                <button type="button" className="arena3d-primary-btn" onClick={handleTogglePause}>
+                  繼續戰鬥
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
+                  data-testid="arena3d-pause-review-btn"
+                  onClick={() => openMistakeScroll()}
+                >
+                  {mistakesBtnLabel}
+                </button>
+                <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
+                  重新開戰
+                </button>
+                <button type="button" className="arena3d-ghost-btn" onClick={() => props.onExitToClassic("chars")}>
+                  回經典模式
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {state.phase === "gameover" ? (
+          <div className="arena3d-overlay" data-testid="arena3d-gameover-overlay" role="dialog" aria-modal="true" aria-labelledby="arena3d-gameover-title">
+            <div className="arena3d-overlay-card is-over">
+              <h2 id="arena3d-gameover-title">防線失守・戰績結算</h2>
+              <div className="arena3d-summary-grid">
+                <div><span>總擊破</span><strong>{state.totalKills} 體</strong></div>
+                <div><span>最高連斬</span><strong>{state.maxCombo}</strong></div>
+                <div><span>爆擊次數</span><strong>{state.critCount}</strong></div>
+                <div><span>必殺討伐</span><strong>{state.ultCount}</strong></div>
+                <div><span>正確率</span><strong>{accuracyPct}%</strong></div>
+                <div><span>等級</span><strong>Lv.{state.level}</strong></div>
+              </div>
+              {sessionMistakes.length > 0 ? (
+                <div className="arena3d-gameover-mistakes" data-testid="arena3d-gameover-mistakes">
+                  <span className="arena3d-go-label">本局錯題（{sessionMistakes.length}）</span>
+                  <div className="arena3d-go-chips">
+                    {sessionMistakes.slice(0, 6).map((m) => (
+                      <span
+                        key={m.id}
+                        className={"arena3d-go-chip" + (m.resolved ? " is-resolved" : "")}
+                        title={`${m.prompt}：${m.displayCode}`}
+                      >
+                        {m.prompt}
+                      </span>
+                    ))}
+                    {sessionMistakes.length > 6 ? (
+                      <span className="arena3d-go-more">+{sessionMistakes.length - 6}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              <div className="arena3d-overlay-actions">
+                {sessionMistakes.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="arena3d-primary-btn"
+                      data-testid="arena3d-gameover-review-btn"
+                      onClick={() => openMistakeScroll("session")}
+                    >
+                      📝 檢討錯題（{sessionMistakes.length}）
+                    </button>
+                    <button
+                      type="button"
+                      className="arena3d-ghost-btn is-revenge"
+                      data-testid="arena3d-gameover-revenge-btn"
+                      onClick={() => handleStartRevenge("session")}
+                    >
+                      ⚔️ 錯題復仇戰（{sessionUnresolved > 0 ? sessionUnresolved : sessionMistakes.length} 題）
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className={sessionMistakes.length > 0 ? "arena3d-ghost-btn" : "arena3d-primary-btn"}
+                  data-testid="arena3d-restart-btn"
+                  onClick={handleRestart}
+                >
+                  再戰一局（Enter）
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
+                  onClick={() => {
+                    saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
+                    setRevenge(null);
+                    setSessionMistakes([]);
+                    setState((s) => ({
+                      ...createArenaState({
+                        skin: s.skin,
+                        heroClass: s.heroClass,
+                        track: s.track,
+                        ruleMode: "zen",
+                        dda: s.dda,
+                      }),
+                    }));
+                    drawNext({ isBossUlt: false, ddaTier: stateRef.current.dda.tier, slowChars: stateRef.current.dda.slowChars });
+                  }}
+                >
+                  切護心模式續戰
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       <ArenaMistakeScroll
         open={mistakeScrollOpen}
