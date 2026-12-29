@@ -112,22 +112,23 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格、錯題卷軸入口與錯題復仇戰流程，手機零 <input>）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、字根／簡碼子篩選列、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格、錯題卷軸／戰績卷軸入口與錯題復仇戰流程，手機零 <input>）
 │   ├── ArenaMistakeScroll.tsx  # v2.0 原生 <dialog> 錯題檢討卷軸（本局／近期雙分頁、KeycapBreakdown 錯鍵比對、SimpHintBar 簡體拆碼、生字本／查碼／單筆移出／批次收藏與啟動復仇戰，零 <input>）
+│   ├── ArenaHistoryScroll.tsx  # v2.0 原生 <dialog> 戰績卷軸（無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週熱圖、26 鍵弱點熱區圖與 BSM1: 跨裝置同步／JSON 備份，暫停戰鬥不卸載 3D 舞台，手機零 <input>）
 │   ├── arenaMistakeLogic.ts    # v2.0 錯題收錄、跨局持久化（上限 60 筆、防原型污染／長度截斷）、簡碼與別碼拆分、復仇題轉換與佇列推進／輪替純邏輯
 │   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setStandby 備戰低速巡邏待機、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、rootFocus/shortFocus 專攻篩選、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
 │   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
 │   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）均勻／加權抽題、跨輪冷卻與持久化工具
-│   ├── shortLogic.ts           # 簡碼練習分級、計分與不劇透提示（純函式）
+│   ├── shortLogic.ts           # 簡碼練習分級、計分、二碼記憶分群（首尾／兩根免補／需背／字根既會）與不劇透提示（純函式）
 │   ├── simplifiedData.ts       # 常用千字精選簡體拆碼對照表
 │   ├── simplifiedLogic.ts      # 簡體取碼提示查詢與字根拆解格式化（純函式）
 │   ├── wordbookLogic.ts        # 生字本（上限 500 字）驗證、增刪與合併（純函式）
 │   ├── weaknessLogic.ts        # 弱點消退（decayMissMap）、全範圍抽題池篩選（selectCharPool／selectShortPool）與 26 鍵弱點熱區圖計算（純函式）
 │   ├── phraseLogic.ts          # 詞彙連打題庫（日常詞／成語／科技職場）與對表解析（純函式）
-│   ├── rootFilterLogic.ts      # 字根分類篩選與反向選擇題全體干擾選項抽樣（純函式）
+│   ├── rootFilterLogic.ts      # 字根分類篩選（含 24 個簡速字根與 11 組易混淆對照提示）與反向選擇題乾擾項抽樣（支援 preferConfusable，純函式）
 │   ├── puzzleLogic.ts          # 看碼猜字／成語填空出題、防歧義干擾項篩選與計分（純函式）
 │   ├── rainLogic.ts            # 落字雨波次、速度曲線、車道分配、前綴鎖定與命中判定（純函式）
 │   ├── dailyChallengeLogic.ts  # 蝦米日報日期種子確定性抽題（6 常用＋5 簡碼＋3 弱點＋1 魔王）、評級與 Emoji 戰績卡（純函式）
@@ -138,8 +139,9 @@ boshiamy-practice/
 │   ├── RpgModal.tsx            # 冒險者遠征彈出面板（lazy chunk，戰場遠征／裝備寶箱與鍛造爐／技能與訓練，手機零 <input>）
 │   ├── offlineArticles.ts      # 12 篇台灣正體中文離線精選短文與洗牌袋抽篇 helper
 │   ├── articleText.ts          # 維基百科文章擷取 URL、自訂貼上清理截斷與分字切段（純函式）
-│   ├── lookupLogic.ts          # 正查／反查、繁簡異體查詢與注音式 Ruby 標註（純函式）
-│   ├── historyLogic.ts         # 每日紀錄、分裝置追蹤、連勝天數、熱圖、個人最佳、防重複智慧同步與 JSON 備份驗證（純函式）
+│   ├── lookupLogic.ts          # 正查／反查（含無 ReDoS 萬用字元 `*`/`?`）、繁簡異體查詢與注音式 Ruby 標註（純函式）
+│   ├── symbolTable.ts          # 離線版嘸蝦米 7.0／J 版常用全形標點符號碼速查表（22 筆分類與搜尋，純資料／純函式）
+│   ├── historyLogic.ts         # 每日紀錄（含 `arena` 模式）、`ArenaBestStats` 冪等合併、分裝置追蹤、連勝天數、熱圖、個人最佳、防重複智慧同步與 JSON 備份驗證（純函式）
 │   ├── syncCodeLogic.ts        # 跨裝置壓縮同步碼編解碼（BSM1:、原生 deflate-raw、Base64url、2 MB 串流上限，純函式）
 │   ├── theme.ts                # 四套主題（ink/studio/playful/minimal）與明暗模式 Context
 │   ├── sound.ts                # 共用 Web Audio API 音訊引擎（單一 AudioContext、iOS 手勢解鎖；靜音時暫停並切回 AudioSession ambient 以免打斷背景音樂）
@@ -153,9 +155,9 @@ boshiamy-practice/
 │   ├── CodePuzzleMode.tsx      # 看碼猜字／成語填空互動測驗元件（手機零 <input>）
 │   ├── CharRainMode.tsx        # 落字雨街機防禦打字遊戲元件（手機零 <input>）
 │   ├── DailyChallengeMode.tsx  # 蝦米日報每日挑戰與戰績分享卡元件（手機零 <input>）
-│   ├── LookupMode.tsx          # 查碼與生字本入口介面（lazy chunk）
+│   ├── LookupMode.tsx          # 查碼（含萬用字元與標點符號碼速查表）與生字本入口介面（lazy chunk）
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
-│   ├── HistoryMode.tsx         # 歷程圖表、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
+│   ├── HistoryMode.tsx         # 歷程圖表（含無雙模式篩選與戰功卡）、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
 │   ├── MobileChrome.tsx        # 手機端殼層、標頭一鍵音效開關（IconSoundButton）、模式條與 BottomSheet 設定抽屜
 │   ├── OnScreenKeyboard.tsx    # 觸控螢幕虛擬英文鍵盤（含按壓回饋）
 │   ├── KeycapBreakdown.tsx     # 逐鍵拆碼與錯鍵比對鍵帽元件
@@ -193,9 +195,9 @@ boshiamy-practice/
 | Key | 型別／格式 | 說明 |
 | :--- | :--- | :--- |
 | `boshiamy-practice-stats-v1` | `SavedStats`（`{ ok, tried, streak, missChars, missRoots }`） | 累計答對／作答數、目前連對、錯字與錯字根計數 |
-| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`roots`/`chars`/`short`/`phrases`/`timed`/`article`/`puzzle`/`rain`/`daily`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
+| `boshiamy-practice-history-v1` | `HistoryStore`（`{ days, byDevice? }`） | 每日各模式（`arena`/`roots`/`chars`/`short`/`phrases`/`timed`/`article`/`puzzle`/`rain`/`daily`）的 `tried`/`ok`/`ms`（最多保留 400 天），以及最多 16 台裝置的分裝置每日貢獻（用於智慧同步防重複加總） |
 | `boshiamy-device-id-v1` | `dev_` + 8 碼英數字串 | 本機隨機裝置識別碼，讓跨裝置來回同步時可辨識各裝置獨立進度 |
-| `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm?, rainBest?, dailyChallenge? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM、落字雨最高分與波次、蝦米日報近 60 天正式紀錄與最長連勝 |
+| `boshiamy-bests-v1` | `PersonalBests`（`{ timedBestByDiff, timedRecent, articleBestCpm?, rainBest?, dailyChallenge?, arena? }`） | 限時模式各難度最佳與近 5 次紀錄、文章模式最高 CPM、落字雨最高分與波次、蝦米日報近 60 天正式紀錄與最長連勝、無雙 3D 戰功統計（`ArenaBestStats`，採 `Math.max` 冪等合併） |
 | `boshiamy-wordbook-v1` | `string[]` | 自訂生字本字元清單（去重、上限 500 字，最新置前） |
 | `boshiamy-auto-next-v2` | `"1"` \| `"0"` | 答對自動換題開關（桌機／手機／生字本一致生效，0.6 秒自動切換） |
 | `boshiamy-daily-goal-v1` | 數字字串（預設 `"50"`，範圍 10–1000） | 每日目標題數（快捷選項 30／50／100／200） |
@@ -216,6 +218,8 @@ boshiamy-practice/
 | `boshiamy-arena-skin-v1` | `"fantasy"` \| `"mecha"` | 3D 無雙戰場世界主題（預設 `"fantasy"` 奇幻地城） |
 | `boshiamy-arena-hero-v1` | `"knight"` \| `"mage"` \| `"barbarian"` \| `"rogue"` | 奇幻無雙預設職業（預設 `"knight"` 聖騎士） |
 | `boshiamy-arena-track-v1` | `"roots"` \| `"chars"` \| `"short"` \| `"phrases"` \| `"weak"` | 3D 無雙目前練習軌道（預設 `"chars"`） |
+| `boshiamy-arena-root-focus-v1` | `"all"` \| `"簡速"` \| `"易混"` \| `"硬背"` | 3D 無雙字根軌道專攻子篩選（預設 `"all"`） |
+| `boshiamy-arena-short-focus-v1` | `"all"` \| `"firstLast"` \| `"prefix"` \| `"memorize"` \| `"rootKnown"` | 3D 無雙簡碼軌道記憶分群子篩選（預設 `"all"`） |
 | `boshiamy-arena-rule-v1` | `"arcade"` \| `"zen"` | 3D 無雙規則模式（街機 3 心限時／護心不扣血） |
 | `boshiamy-arena-dda-v1` | `ArenaDdaState` JSON（`{ mode, tier, skillScore, slowChars }`） | 5 階動態難度（`auto`／`t1`–`t5`）、平滑能力分與慢字加權表（上限 60 鍵，具防原型污染驗證；首次缺值由近 7 日 `history` 冷啟動估算） |
 | `boshiamy-arena-mistakes-v1` | `ArenaMistakeItem[]` JSON | 3D 無雙跨局近期錯題紀錄（上限 60 筆、具原型污染／字串與碼長截斷防護；含失誤原因、末次誤輸入碼、次數、語境標籤與復仇狀態） |
@@ -237,9 +241,9 @@ boshiamy-practice/
 ### 已實作功能
 
 1. **六大練習模式**：
-   - **字根練習（`roots`）**：正反雙向字根測驗、分類篩選專攻（全部／硬背／搖擺／形／音／義／數字）與錯題加權復習。
+   - **字根練習（`roots`）**：正反雙向字根測驗、分類篩選專攻（全部／硬背／搖擺／簡速字根 24 個／易混淆 11 組對照提示與 `preferConfusable` 干擾選項／形／音／義／數字）與錯題加權復習。
    - **常用字練習（`chars`）**：前 100／300／600／1000 常用字分級、預設完全隨機洗牌袋抽題（支援切換字頻加權、跨重載延續進度與冷卻不重複）、錯字複習、逐鍵鍵帽拆解與簡體拆碼提示。
-   - **簡碼練習（`short`）**：一碼／二碼前 100／二碼前 300／全部簡碼分級（預設完全隨機洗牌袋，支援切換字頻加權），嚴格判定簡碼並對誤打全碼或選字碼給予教練回饋。
+   - **簡碼練習（`short`）**：一碼／二碼前 100／二碼前 300／全部簡碼分級（預設完全隨機洗牌袋，支援切換字頻加權），二碼以上支援記憶規律分群（首尾規律／兩根免補／需背簡碼／字根既會），嚴格判定簡碼並顯示記憶法提示與全碼教練回饋。
    - **詞彙連打（`phrases`）**：內建日常雙字詞、四字成語、科技與職場詞庫（lazy chunk），洗牌袋跨重載延續不重複。
    - **限時挑戰（`timed`）**：限時記分、難度分級（預設完全隨機洗牌袋，支援切換字頻加權）與個人最佳／近期紀錄。
    - **文章練習（`article`）**：預設即以內建 12 篇「離線精選」短文秒開即練（洗牌袋隨機選篇與「換一篇」12 篇不重複循環），免等待外部請求；支援主動切換「維基隨機」條目或「自訂貼上」文字（自動清理網址與空白，上限 600 字），逐字跟打計算 CPM 與正確率（lazy chunk）。
@@ -256,17 +260,22 @@ boshiamy-practice/
      - 內建 `KeycapBreakdown` 逐鍵錯鍵比對（你打的 vs 正解／簡碼／全碼＋逐鍵字根）、`SimpHintBar` 簡體輔助拆碼（延遲載入 `liu-table.json`／`opencc-chars.json` 涵蓋進階／魔王字）、選字碼／記憶提示、生字本收藏／查碼跳轉／單筆移出、批次加入生字本、清除已復仇與清空近期雙段式確認。
      - 一鍵「⚔️ 錯題復仇戰」於 3D 戰場原地專練待檢討錯題（免扣心、不降 DDA、保留爆擊窗與破邪淨化斬／居合瞬斬特效），答對標記 `✓ 已復仇` 並連動全站字元與字根弱點消退，答錯或 `Esc` 排回隊尾再戰（單題時展開提示），全清觸發必殺淨化慶祝並返回原畫面；一般戰鬥答對亦同步將對應錯題標記為已復仇。
    - **蝦米無雙 3D 頂部 HUD 除卡與弱點全面同步（v2.0，`dev` 分支）**：
-     - **效能除卡**：移除 60fps WebGL2 畫布上常駐 HUD 元件（狀態卡、必殺條、按鈕列、職業膠囊、錯題鈕、備戰卡）的 `backdrop-filter`，改為高對比黑曜半透明底色並對左右 HUD 容器加上 `contain: layout style`（`backdrop-filter` 僅保留於暫停層 `.arena3d-overlay` 與 `dialog::backdrop`）；倒數計時條 `.arena3d-timer-fill` 改為 GPU 合成 `transform: scaleX(...)` 消除每 50ms layout reflow；`arena3dEngine.ts` 以 `needsStaticRender` 旗標於暫停／背景分頁且震動靜止後跳過冗餘 60fps 重繪。
+     - **效能除卡**：移除 60fps WebGL2 畫布上常駐 HUD 元件（狀態卡、必殺條、按鈕列、職業膠囊、錯題鈕、紀錄鈕、子篩選膠囊、備戰卡）的 `backdrop-filter`，改為高對比黑曜半透明底色並對左右 HUD 容器加上 `contain: layout style`（`backdrop-filter` 僅保留於暫停層 `.arena3d-overlay` 與 `dialog::backdrop`）；倒數計時條 `.arena3d-timer-fill` 改為 GPU 合成 `transform: scaleX(...)` 消除每 50ms layout reflow；`arena3dEngine.ts` 以 `needsStaticRender` 旗標於暫停／背景分頁且震動靜止後跳過冗餘 60fps 重繪。
      - **弱點雙向同步與回饋**：移除無雙模式 `CHAR_SET.has(ch)` 限制（支援前 1,000 以外之進階生活字／魔王字透過 `phraseTable` 解析進入弱點池）、接入 `missRoots` 並與 `roots` 共用 `root:<key>:<glyph>` 錯題 ID；`weak` 與 `roots` 軌道改依錯誤次數加權抽題，使高錯次弱點優先浮出；按 `Esc` 略過非魔王題同步記錯；答對既有弱點即時顯示 `弱點 -1（剩 N）` 與 `✓ 已移出弱點`／畢業橫幅；經典模式以 `hasWeakTopChars` 防止開啟空題池，若僅剩非前 1,000 弱點字則自動導流回 3D 無雙弱點軌道。
    - **蝦米無雙 3D 桌面版 RWD 與全區結算遮罩（v2.0，`dev` 分支）**：
      - 以 `.arena3d-workspace` 包覆 3D 舞台與底部指令區，將暫停／戰績結算 `.arena3d-overlay` 移至全工作區層級（保留頂部 `.arena3d-mobile-strip` 可隨時切換模式，補齊 `role="dialog"` / `aria-modal="true"` / `aria-labelledby`、`overscroll-behavior: contain`、黑曜燙金奇幻配色與矮視窗 `@media (max-height: 640px)` 緊湊排版），杜絕結算卡片與錯題按鈕遭截斷。
      - `BattleArena3D.tsx` 導入 `useIsTouch()`：窄桌面視窗（`<= 767px` 非觸控）改傳 `collapsible={!isTouch}` 預設收合虛擬鍵盤並沿用桌機限時節奏（保留真觸控手機 3 列預設展開與零 `<input>`）；補齊 `.arena3d-mobile-kb-wrap` 暗色與奇幻主題按鈕配色；桌機 `.arena3d-deck` 改為自適應 `flex: 0 0 auto; max-block-size: 46%` 並以 `@media (max-width: 960px)` 緊湊雙欄取代單欄折行，`@media (max-height: 700px)` 壓縮垂直間距免捲動。`test-arena-ui.mjs` 擴充 `1280×800`、`615×593`（角落 PWA 視窗）與 `800×640`（中寬雙欄無捲軸）邊界斷言。
+   - **蝦米無雙 3D 戰場內「戰績卷軸」與字根／簡碼子篩選（v2.0，`dev` 分支）**：
+     - 新增獨立原生 `<dialog>` 元件 `ArenaHistoryScroll.tsx`（黑曜燙金／機甲雙配色，`closedby="any"`＋Safari light-dismiss 回退，手機零 `<input>`／`<textarea>`），由戰場左上角 `📊 紀錄`、暫停／結算彈窗隨時開啟，自動凍結計時與戰鬥引擎而不卸載 3D 舞台；提供「戰功趨勢／弱點熱區／跨裝置同步」三頁籤，含無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週日曆熱圖、26 鍵弱點熱區圖、`BSM1:` 同步碼與 JSON 備份匯出入。
+     - `DrillMode` 與 `DayRecord` 新增 `"arena"`（「無雙」），`PersonalBests.arena`（`ArenaBestStats`）以 `Math.max` 冪等合併；經典 `HistoryMode.tsx` 同步呈現無雙篩選、個人最佳膠囊與戰功卡。
+     - 戰場軌道列下方僅於 `roots` 與 `short` 軌道顯示單列精簡 `.arena3d-subfilter-row`（`arena3d-root-focus-*`：`全部`／`簡速字根`／`易混淆`／`硬背`；`arena3d-short-focus-*`：`全部`／`首尾規律`／`兩根免補`／`需背簡碼`／`字根既會`），切換與重開局皆保留偏好。
 2. **查碼與生字本（`lookup`）**：
-   - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
+   - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組；支援無 ReDoS 雙指標 `*`／`?` 萬用字元反查，上限顯示 200 筆並標示符合碼），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
+   - 內建可收合離線「常用標點符號碼速查表」（`symbolTable.ts`，22 筆 7.0／J 版全形標點、引號書名號與括號連接號），支援分類篩選與一鍵複製符號／拆碼（獨立 `role="status"` 無障礙提示）。
    - 可將字詞一鍵加入／移除**生字本**，並直接進入 `WordbookPractice` 針對個人生字進行專項練習。
    - **全站打通**：於常用字／簡碼／詞彙／文章答題回饋、文章結算錯字、紀錄頁弱點排行與熱區圖、桌機按需展開常錯面板皆可直接收藏至生字本或一鍵跳轉查碼。
 3. **學習紀錄、弱點閉環與備份（`history`）**：
-   - 今日進度條、連續練習天數（streak）、近 7／30 天趨勢圖表、12 週練習熱圖、個人最佳成績與常錯字／字根弱項排行。
+   - 今日進度條、連續練習天數（streak）、近 7／30 天趨勢圖表、12 週練習熱圖、個人最佳成績（含無雙戰功卡與 `"無雙"` 模式篩選）與常錯字／字根弱項排行。
    - **弱點消退機制**：全練習模式（含限時挑戰與生字本複習）答對既有弱點字／字根時自動消退錯誤次數，歸零即移出弱點並顯示畢業回饋；常用字與簡碼模式開啟複習錯字時自動涵蓋全部 1,000 字／全部簡碼並暫時鎖定範圍按鈕（不覆寫原設定），複習清空後顯示溫和完成提示。
    - **26 鍵鍵盤弱點熱區圖**：以 QWERTY 三排鍵帽視覺化呈現 26 鍵失誤分布（支援綜合／字根／拆字切換），點選鍵帽可展開該鍵弱點字根與錯字並串接查碼與生字本。
    - **跨裝置壓縮同步碼與防重複智慧同步**：支援一鍵複製／貼上以瀏覽器原生 `CompressionStream("deflate-raw")` 編碼之 `BSM1:` 同步碼（具 512 KB 編碼上限與 2 MB 串流解壓 Zip-bomb 防護），搭配分裝置每日貢獻紀錄與冪等智慧同步（`sync`），在 Mac 與 iPhone 間反覆來回同步絕不灌水；同時保留 JSON 備份檔匯出／分享／合併／覆蓋匯入。
