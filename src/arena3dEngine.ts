@@ -47,6 +47,8 @@ export type ArenaDiagnostics = {
   bossActive: boolean;
   skin: ArenaSkin;
   heroClass: FantasyHeroClass;
+  zoneIndex: number;
+  feverActive: boolean;
   bloomEnabled: boolean;
   modelsLoaded: boolean;
   modelError: string | null;
@@ -56,6 +58,9 @@ export interface ArenaEngineHandle {
   setSkin: (skin: ArenaSkin) => void;
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setBossActive: (active: boolean) => void;
+  setZoneIndex: (zoneIndex: number, snap?: boolean) => void;
+  setFeverActive: (active: boolean) => void;
+  setEliteActive: (active: boolean) => void;
   setPaused: (paused: boolean) => void;
   setStandby: (standby: boolean) => void;
   setReducedMotion: (reduced: boolean) => void;
@@ -63,12 +68,20 @@ export interface ArenaEngineHandle {
   triggerAttack: (
     kind: ArenaAttackKind,
     combo?: number,
-    opts?: { isCrit?: boolean; chargeRatio?: number },
+    opts?: { isCrit?: boolean; chargeRatio?: number; extraBurst?: boolean },
   ) => void;
+  triggerBossHit: (remainingHp: number, maxHp: number, isCrit: boolean) => void;
+  triggerShieldBlock: () => void;
   triggerMiss: () => void;
   getDiagnostics: () => ArenaDiagnostics;
   dispose: () => void;
 }
+
+type ActorFlashMat = {
+  mat: THREE.MeshStandardMaterial;
+  baseEmissiveHex: number;
+  baseEmissiveIntensity: number;
+};
 
 type AnimRole = "idle" | "run" | "attack" | "crit" | "ult" | "hit" | "death" | "taunt";
 
@@ -103,6 +116,8 @@ type SkinAssetPack = {
 type EnemyActor = {
   pivot: THREE.Group;
   rig: AnimRig;
+  mats: ActorFlashMat[];
+  hitFlash: number;
   kind: "walker" | "flying";
   angle: number;
   radius: number;
@@ -244,6 +259,127 @@ const SKIN_PALETTES: Record<ArenaSkin, SkinPalette> = {
     propLightB: 0xff7b28,
   },
 };
+
+const ZONE_PALETTES: Record<ArenaSkin, readonly SkinPalette[]> = {
+  fantasy: [
+    // Zone 0: 聖焰中庭 (Warm ember dungeon)
+    SKIN_PALETTES.fantasy,
+    // Zone 1: 秘法星殿 (Mystic violet/cyan)
+    {
+      skyTop: 0x0b0820,
+      skyMid: 0x1f1448,
+      skyHorizon: 0x3b235c,
+      fog: 0x1a1238,
+      hemiSky: 0xc4b5fd,
+      hemiGround: 0x1e1635,
+      keyColor: 0xe9d5ff,
+      rimColor: 0x38bdf8,
+      accentColor: 0xa855f7,
+      ringColor: 0xc084fc,
+      heroGlow: 0x38bdf8,
+      ultColor: 0xc084fc,
+      bossGlow: 0xe879f9,
+      propLightA: 0xa855f7,
+      propLightB: 0x38bdf8,
+    },
+    // Zone 2: 霜盾玄廊 (Frost cavern)
+    {
+      skyTop: 0x061322,
+      skyMid: 0x112a45,
+      skyHorizon: 0x224a68,
+      fog: 0x102338,
+      hemiSky: 0xbae6fd,
+      hemiGround: 0x132231,
+      keyColor: 0xe0f2fe,
+      rimColor: 0x7dd3fc,
+      accentColor: 0x0ea5e9,
+      ringColor: 0x7dd3fc,
+      heroGlow: 0x67e8f9,
+      ultColor: 0x38bdf8,
+      bossGlow: 0x06b6d4,
+      propLightA: 0x38bdf8,
+      propLightB: 0x93c5fd,
+    },
+    // Zone 3: 晨曦聖域 (Golden dawn sanctum)
+    {
+      skyTop: 0x1d1226,
+      skyMid: 0x452233,
+      skyHorizon: 0x6f3b31,
+      fog: 0x321c27,
+      hemiSky: 0xfde68a,
+      hemiGround: 0x36201a,
+      keyColor: 0xfff3c4,
+      rimColor: 0xfb7185,
+      accentColor: 0xf59e0b,
+      ringColor: 0xfcd34d,
+      heroGlow: 0xfef08a,
+      ultColor: 0xfb923c,
+      bossGlow: 0xf43f5e,
+      propLightA: 0xfbbf24,
+      propLightB: 0xfb7185,
+    },
+  ],
+  mecha: [
+    SKIN_PALETTES.mecha,
+    {
+      skyTop: 0x120612,
+      skyMid: 0x2e1121,
+      skyHorizon: 0x521e2b,
+      fog: 0x241019,
+      hemiSky: 0xfecaca,
+      hemiGround: 0x20151c,
+      keyColor: 0xffe4c4,
+      rimColor: 0xf97316,
+      accentColor: 0xfb923c,
+      ringColor: 0xfbbf24,
+      heroGlow: 0xf97316,
+      ultColor: 0xfbbf24,
+      bossGlow: 0xef4444,
+      propLightA: 0xf97316,
+      propLightB: 0xef4444,
+    },
+    {
+      skyTop: 0x03131c,
+      skyMid: 0x083344,
+      skyHorizon: 0x115e59,
+      fog: 0x082a34,
+      hemiSky: 0x99f6e4,
+      hemiGround: 0x0f2529,
+      keyColor: 0xccfbf1,
+      rimColor: 0x2dd4bf,
+      accentColor: 0x14b8a6,
+      ringColor: 0x5eead4,
+      heroGlow: 0x2dd4bf,
+      ultColor: 0x67e8f9,
+      bossGlow: 0xf43f5e,
+      propLightA: 0x2dd4bf,
+      propLightB: 0x38bdf8,
+    },
+    {
+      skyTop: 0x09061d,
+      skyMid: 0x1e1b4b,
+      skyHorizon: 0x312e81,
+      fog: 0x17153b,
+      hemiSky: 0xc7d2fe,
+      hemiGround: 0x15142e,
+      keyColor: 0xe0e7ff,
+      rimColor: 0xf59e0b,
+      accentColor: 0x818cf8,
+      ringColor: 0xfcd34d,
+      heroGlow: 0xfde047,
+      ultColor: 0xa5b4fc,
+      bossGlow: 0xf43f5e,
+      propLightA: 0x818cf8,
+      propLightB: 0xfbbf24,
+    },
+  ],
+};
+
+function zonePalette(skin: ArenaSkin, zoneIndex: number): SkinPalette {
+  const list = ZONE_PALETTES[skin];
+  const idx = ((Math.floor(zoneIndex) % list.length) + list.length) % list.length;
+  return list[idx];
+}
 
 const HERO_HIDDEN_NODES: Record<FantasyHeroClass, Set<string>> = {
   knight: new Set([
@@ -895,6 +1031,9 @@ function createCanvas2DFallback(
     setBossActive: (a) => {
       bossActive = a;
     },
+    setZoneIndex: () => undefined,
+    setFeverActive: () => undefined,
+    setEliteActive: () => undefined,
     setPaused: (p) => {
       paused = p;
     },
@@ -909,6 +1048,9 @@ function createCanvas2DFallback(
       } else if (kind === "arcane") {
         flashColor = "192,132,252";
         ultFlash = 0.88;
+      } else if (kind === "boss-break") {
+        flashColor = "251,146,60";
+        flash = 0.95;
       } else if (kind === "iaido") {
         flashColor = "56,232,255";
         flash = 1;
@@ -926,6 +1068,14 @@ function createCanvas2DFallback(
         flash = kind === "crit" || opts?.isCrit ? 0.9 : 0.6;
       }
     },
+    triggerBossHit: (_rem, _max, isCrit) => {
+      flashColor = "251,146,60";
+      flash = isCrit ? 1 : 0.85;
+    },
+    triggerShieldBlock: () => {
+      flashColor = "253,224,71";
+      flash = 0.7;
+    },
     triggerMiss: () => {
       flashColor = "244,63,94";
       flash = 0.5;
@@ -940,6 +1090,8 @@ function createCanvas2DFallback(
       bossActive,
       skin,
       heroClass: "knight",
+      zoneIndex: 0,
+      feverActive: false,
       bloomEnabled: false,
       modelsLoaded: true,
       modelError: null,
@@ -986,6 +1138,10 @@ export function createArena3DEngine(
   let needsStaticRender = true;
   let standby = false;
   let bossActive = false;
+  let bossHpRatio = 1;
+  let zoneIndex = 0;
+  let feverActive = false;
+  let eliteActive = false;
   let disposed = false;
   let modelsLoaded = false;
   let modelError: string | null = null;
@@ -1010,7 +1166,22 @@ export function createArena3DEngine(
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const initialPalette = SKIN_PALETTES[skin];
+  const initialPalette = zonePalette(skin, zoneIndex);
+  let targetPalette: SkinPalette = initialPalette;
+  const targetSkyTop = new THREE.Color(initialPalette.skyTop);
+  const targetSkyMid = new THREE.Color(initialPalette.skyMid);
+  const targetSkyHorizon = new THREE.Color(initialPalette.skyHorizon);
+  const targetFog = new THREE.Color(initialPalette.fog);
+  const targetHemiSky = new THREE.Color(initialPalette.hemiSky);
+  const targetHemiGround = new THREE.Color(initialPalette.hemiGround);
+  const targetKeyColor = new THREE.Color(initialPalette.keyColor);
+  const targetRimColor = new THREE.Color(initialPalette.rimColor);
+  const targetPropA = new THREE.Color(initialPalette.propLightA);
+  const targetPropB = new THREE.Color(initialPalette.propLightB);
+  const targetMoteColor = new THREE.Color(skin === "fantasy" ? 0xfbbf24 : initialPalette.heroGlow);
+  const targetRimEmissive = new THREE.Color(skin === "fantasy" ? 0xd97706 : initialPalette.accentColor);
+  const tmpFlashWhite = new THREE.Color(0xfffbeb);
+
   const fog = new THREE.FogExp2(initialPalette.fog, 0.018);
   scene.fog = fog;
 
@@ -1112,6 +1283,38 @@ export function createArena3DEngine(
   // Local materials & geometries created exclusively for the active skin's VFX decorations
   const torchFlameGeo = new THREE.SphereGeometry(0.11, 8, 8);
   const torchFlameMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+
+  // Hero Fever Awakening aura ring (visible only during feverActive)
+  const feverAuraGeo = new THREE.RingGeometry(0.95, 1.38, 32);
+  feverAuraGeo.rotateX(-Math.PI / 2);
+  const feverAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const feverAuraMesh = new THREE.Mesh(feverAuraGeo, feverAuraMat);
+  feverAuraMesh.position.set(-0.15, 0.08, 2.0);
+  feverAuraMesh.visible = false;
+  scene.add(feverAuraMesh);
+
+  // Elite target marker aura (visible only on raid elite wave when boss is inactive)
+  const eliteAuraGeo = new THREE.RingGeometry(0.75, 1.08, 28);
+  eliteAuraGeo.rotateX(-Math.PI / 2);
+  const eliteAuraMat = new THREE.MeshBasicMaterial({
+    color: 0xc084fc,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const eliteAuraMesh = new THREE.Mesh(eliteAuraGeo, eliteAuraMat);
+  eliteAuraMesh.position.set(0, 0.09, -3.5);
+  eliteAuraMesh.visible = false;
+  scene.add(eliteAuraMesh);
 
   // Soft 1-draw-call radial contact shadows under enemies (replaces costly shadow-pass draws)
   const csCanvas = document.createElement("canvas");
@@ -1502,7 +1705,51 @@ export function createArena3DEngine(
   let bossRig: AnimRig | null = null;
   let bossDangerRing: THREE.Mesh | null = null;
   let bossHaloRing: THREE.Mesh | null = null;
+  let bossMats: ActorFlashMat[] = [];
+  let bossHitFlash = 0;
+  let mountedActorMaterials: THREE.MeshStandardMaterial[] = [];
   let enemies: EnemyActor[] = [];
+
+  function cloneActorMaterials(root: THREE.Object3D): ActorFlashMat[] {
+    const out: ActorFlashMat[] = [];
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const processOne = (m: THREE.Material): THREE.Material => {
+        if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          const cloned = (m as THREE.MeshStandardMaterial).clone();
+          mountedActorMaterials.push(cloned);
+          out.push({
+            mat: cloned,
+            baseEmissiveHex: cloned.emissive.getHex(),
+            baseEmissiveIntensity: cloned.emissiveIntensity,
+          });
+          return cloned;
+        }
+        return m;
+      };
+      if (Array.isArray(mesh.material)) {
+        mesh.material = mesh.material.map(processOne);
+      } else {
+        mesh.material = processOne(mesh.material);
+      }
+    });
+    return out;
+  }
+
+  function applyActorHitFlash(mats: ActorFlashMat[], amount: number): void {
+    const k = Math.max(0, Math.min(1, amount));
+    for (let i = 0; i < mats.length; i++) {
+      const item = mats[i];
+      if (k <= 0.001) {
+        item.mat.emissive.setHex(item.baseEmissiveHex);
+        item.mat.emissiveIntensity = item.baseEmissiveIntensity;
+      } else {
+        item.mat.emissive.setHex(item.baseEmissiveHex).lerp(tmpFlashWhite, k);
+        item.mat.emissiveIntensity = THREE.MathUtils.lerp(item.baseEmissiveIntensity, 2.2, k);
+      }
+    }
+  }
 
   function clearMountedSkin(): void {
     heroRig?.dispose();
@@ -1513,8 +1760,12 @@ export function createArena3DEngine(
     bossPivot = null;
     bossDangerRing = null;
     bossHaloRing = null;
+    bossMats = [];
+    bossHitFlash = 0;
     for (const e of enemies) e.rig.dispose();
     enemies = [];
+    for (const m of mountedActorMaterials) m.dispose();
+    mountedActorMaterials = [];
     // Free Three.js skeleton boneTextures created by SkeletonUtils.clone()
     skinRootGroup.traverse((obj) => {
       const sk = obj as THREE.SkinnedMesh;
@@ -1539,6 +1790,8 @@ export function createArena3DEngine(
     e.orbitSpeed = (Math.random() > 0.5 ? 1 : -1) * (0.04 + Math.random() * 0.06);
     e.scale = 0.92 + Math.random() * 0.16;
     e.state = "alive";
+    e.hitFlash = 0;
+    applyActorHitFlash(e.mats, 0);
     e.vx = 0;
     e.vy = 0;
     e.vz = 0;
@@ -1557,32 +1810,52 @@ export function createArena3DEngine(
     e.rig.playLoop("run", 0.95 + Math.random() * 0.25, Math.random() * 1.2);
   }
 
+  function updateZoneTargets(nextSkin: ArenaSkin, nextZone: number, snap: boolean): void {
+    const p = zonePalette(nextSkin, nextZone);
+    targetPalette = p;
+    targetSkyTop.setHex(p.skyTop);
+    targetSkyMid.setHex(p.skyMid);
+    targetSkyHorizon.setHex(p.skyHorizon);
+    targetFog.setHex(p.fog);
+    targetHemiSky.setHex(p.hemiSky);
+    targetHemiGround.setHex(p.hemiGround);
+    targetKeyColor.setHex(p.keyColor);
+    targetRimColor.setHex(p.rimColor);
+    targetPropA.setHex(p.propLightA);
+    targetPropB.setHex(p.propLightB);
+    targetMoteColor.setHex(nextSkin === "fantasy" && nextZone === 0 ? 0xfbbf24 : p.heroGlow);
+    targetRimEmissive.setHex(nextSkin === "fantasy" ? p.accentColor : p.accentColor);
+    torchFlameMat.color.setHex(nextSkin === "fantasy" ? p.propLightA : p.heroGlow);
+    if (snap) {
+      sky.mat.uniforms.uTop.value.copy(targetSkyTop);
+      sky.mat.uniforms.uMid.value.copy(targetSkyMid);
+      sky.mat.uniforms.uHorizon.value.copy(targetSkyHorizon);
+      fog.color.copy(targetFog);
+      hemiLight.color.copy(targetHemiSky);
+      hemiLight.groundColor.copy(targetHemiGround);
+      keyLight.color.copy(targetKeyColor);
+      rimLight.color.copy(targetRimColor);
+      propLightA.color.copy(targetPropA);
+      propLightB.color.copy(targetPropB);
+      moteMat.color.copy(targetMoteColor);
+      rimGlowMat.emissive.copy(targetRimEmissive);
+    }
+  }
+
   function applyPalette(nextSkin: ArenaSkin): void {
-    const p = SKIN_PALETTES[nextSkin];
-    sky.mat.uniforms.uTop.value.setHex(p.skyTop);
-    sky.mat.uniforms.uMid.value.setHex(p.skyMid);
-    sky.mat.uniforms.uHorizon.value.setHex(p.skyHorizon);
-    fog.color.setHex(p.fog);
-    hemiLight.color.setHex(p.hemiSky);
-    hemiLight.groundColor.setHex(p.hemiGround);
-    keyLight.color.setHex(p.keyColor);
-    rimLight.color.setHex(p.rimColor);
+    const p = zonePalette(nextSkin, zoneIndex);
+    updateZoneTargets(nextSkin, zoneIndex, true);
     skyRing.visible = nextSkin === "mecha";
     if (nextSkin === "fantasy") {
       rimGlowMat.color.setHex(0x3b2f2a);
-      rimGlowMat.emissive.setHex(0xd97706);
       rimGlowMat.emissiveIntensity = 0.45;
       rimGlowMat.roughness = 0.65;
     } else {
       rimGlowMat.color.setHex(0x0f172a);
-      rimGlowMat.emissive.setHex(p.accentColor);
       rimGlowMat.emissiveIntensity = 1.55;
       rimGlowMat.roughness = 0.25;
     }
     rimGlowMat.needsUpdate = true;
-    propLightA.color.setHex(p.propLightA);
-    propLightB.color.setHex(p.propLightB);
-    moteMat.color.setHex(nextSkin === "fantasy" ? 0xfbbf24 : p.heroGlow);
     shardMat.color.setHex(p.heroGlow);
     bossRingMat.color.setHex(p.bossGlow);
     bossHaloMat.color.setHex(p.bossGlow);
@@ -1767,6 +2040,7 @@ export function createArena3DEngine(
     bossHaloRing.position.set(0, pack.skin === "mecha" ? 1.85 : 1.75, -0.35);
     bossPivot.add(bossHaloRing);
 
+    bossMats = cloneActorMaterials(bossClone);
     skinRootGroup.add(bossPivot);
     bossRig = createAnimRig(bossClone, pack.boss.roleClips);
     bossRig.playLoop("idle");
@@ -1784,6 +2058,7 @@ export function createArena3DEngine(
         tpl = isFlying && pack.enemies[1] ? pack.enemies[1] : pack.enemies[0];
       }
       const eClone = cloneSkinned(tpl.scene);
+      const eMats = cloneActorMaterials(eClone);
       const ePivot = wrapAndGroundModel(
         eClone,
         pack.skin === "fantasy" ? 1.52 : isFlying ? 1.3 : 1.45,
@@ -1794,6 +2069,8 @@ export function createArena3DEngine(
       const unit: EnemyActor = {
         pivot: ePivot,
         rig: eRig,
+        mats: eMats,
+        hitFlash: 0,
         kind: isFlying ? "flying" : "walker",
         angle: 0,
         radius: 5,
@@ -2076,20 +2353,64 @@ export function createArena3DEngine(
       e.vz = tmpDir.z * power * (0.85 + Math.random() * 0.35);
       e.spinX = (Math.random() - 0.5) * 10;
       e.spinY = (Math.random() - 0.5) * 10;
+      e.hitFlash = 0.14;
+      applyActorHitFlash(e.mats, 1);
       e.rig.playOnce("death", "idle", 1.5);
       spawnShards(e.px, e.py + 0.9, e.pz, 6, burstColor);
     }
     return targets;
   }
 
+  function triggerBossHit(remainingHp: number, maxHp: number, isCrit: boolean): void {
+    const p = zonePalette(skin, zoneIndex);
+    bossHpRatio = Math.max(0, Math.min(1, remainingHp / Math.max(1, maxHp)));
+    const hx = HERO_BASE_X;
+    const hz = HERO_BASE_Z;
+    heroAtkTimer = 0.58;
+    hitstopRemaining = reducedMotion ? 0 : 0.044;
+    trauma = reducedMotion ? 0.08 : isCrit ? 0.72 : 0.56;
+    fovPunch = reducedMotion ? 0 : isCrit ? 4.8 : 3.6;
+    const burstColor = bossHpRatio <= 0.35 ? 0xfef08a : isCrit ? 0xfb923c : p.bossGlow;
+    flashLight.color.setHex(burstColor);
+    flashLight.intensity = 14.5;
+    flashLight.position.set(BOSS_BASE_X, 2.2, BOSS_BASE_Z + 0.5);
+    heroRig?.playOnce("crit", "idle", 1.38);
+    heroFacingTarget = Math.atan2(BOSS_BASE_X - hx, BOSS_BASE_Z - hz);
+    bossRig?.playOnce("hit", "idle", 1.25);
+    bossHitFlash = 0.18;
+    applyActorHitFlash(bossMats, 1);
+    spawnBeam(hx, 1.45, hz - 0.35, BOSS_BASE_X, 1.9, BOSS_BASE_Z, isCrit ? 0.28 : 0.18, burstColor, 0.36);
+    spawnSlash(BOSS_BASE_X, 1.75, BOSS_BASE_Z + 0.4, burstColor, 0.85, 3.25, Math.PI * 0.38, 0.38, 10.5);
+    spawnSlash(BOSS_BASE_X, 1.9, BOSS_BASE_Z + 0.4, 0xffffff, 0.65, 2.4, -Math.PI * 0.38, 0.32, -10.5);
+    spawnRing(BOSS_BASE_X, BOSS_BASE_Z, burstColor, 6.8, 0.46);
+    spawnShards(BOSS_BASE_X, 1.85, BOSS_BASE_Z, 22, burstColor);
+    knockbackEnemies(2, 9.5, burstColor);
+  }
+
+  function triggerShieldBlock(): void {
+    trauma = reducedMotion ? 0 : 0.2;
+    flashLight.color.setHex(0xfde047);
+    flashLight.intensity = 9.0;
+    flashLight.position.set(HERO_BASE_X, 2.0, HERO_BASE_Z);
+    heroRig?.playOnce("taunt", "idle", 1.4);
+    spawnRing(HERO_BASE_X, HERO_BASE_Z, 0xfde047, 4.4, 0.44);
+    spawnRing(HERO_BASE_X, HERO_BASE_Z, 0x38bdf8, 3.2, 0.38);
+    spawnShards(HERO_BASE_X, 1.35, HERO_BASE_Z, 12, 0xfef08a);
+  }
+
   function triggerAttack(
     kind: ArenaAttackKind,
-    opts?: { isCrit?: boolean; chargeRatio?: number },
+    opts?: { isCrit?: boolean; chargeRatio?: number; extraBurst?: boolean },
   ): void {
-    const p = SKIN_PALETTES[skin];
+    const p = zonePalette(skin, zoneIndex);
     const isCrit = Boolean(opts?.isCrit || kind === "crit");
+    const extraBurst = Boolean(opts?.extraBurst);
     const charge = Math.max(0.15, Math.min(1, opts?.chargeRatio ?? 0.5));
     const resolvedKind = kind === "crit" || kind === "hit" ? "heavy" : kind;
+    if (resolvedKind === "boss-break") {
+      triggerBossHit(Math.max(1, Math.round(bossHpRatio * 3)), 3, isCrit);
+      return;
+    }
     heroAtkTimer =
       resolvedKind === "ult"
         ? 0.85
@@ -2109,6 +2430,15 @@ export function createArena3DEngine(
 
     const hx = HERO_BASE_X;
     const hz = HERO_BASE_Z;
+
+    if (extraBurst) {
+      missileMat.color.setHex(heroClass === "rogue" ? 0x6ee7b7 : 0xc084fc);
+      spawnRing(hx, hz, heroClass === "rogue" ? 0x34d399 : 0xc084fc, 7.2, 0.44);
+      const alive = enemies.filter((e) => e.state === "alive");
+      for (let i = 0; i < Math.min(2, alive.length); i++) {
+        spawnMissile(alive[i].px, alive[i].py + 0.9, alive[i].pz, i % 2 === 0 ? -1 : 1);
+      }
+    }
 
     const fantasyAccent =
       heroClass === "mage"
@@ -2420,6 +2750,44 @@ export function createArena3DEngine(
     propLightA.intensity = 12 + (skin === "fantasy" ? flicker : 0);
     propLightB.intensity = 12 - (skin === "fantasy" ? flicker * 0.8 : 0);
 
+    // Smooth 4-zone atmospheric palette transition (zero per-frame allocations)
+    const zoneLerp = Math.min(1, rawDt * 2.6);
+    sky.mat.uniforms.uTop.value.lerp(targetSkyTop, zoneLerp);
+    sky.mat.uniforms.uMid.value.lerp(targetSkyMid, zoneLerp);
+    sky.mat.uniforms.uHorizon.value.lerp(targetSkyHorizon, zoneLerp);
+    fog.color.lerp(targetFog, zoneLerp);
+    hemiLight.color.lerp(targetHemiSky, zoneLerp);
+    hemiLight.groundColor.lerp(targetHemiGround, zoneLerp);
+    keyLight.color.lerp(targetKeyColor, zoneLerp);
+    rimLight.color.lerp(targetRimColor, zoneLerp);
+    propLightA.color.lerp(targetPropA, zoneLerp);
+    propLightB.color.lerp(targetPropB, zoneLerp);
+    moteMat.color.lerp(targetMoteColor, zoneLerp);
+    rimGlowMat.emissive.lerp(targetRimEmissive, zoneLerp);
+
+    // Fever Awakening aura under hero
+    if (feverActive) {
+      feverAuraMesh.visible = true;
+      feverAuraMesh.position.set(HERO_BASE_X, 0.08, HERO_BASE_Z);
+      const feverColor =
+        skin === "mecha"
+          ? 0x22e8ff
+          : heroClass === "mage"
+            ? 0xc084fc
+            : heroClass === "barbarian"
+              ? 0xf97316
+              : heroClass === "rogue"
+                ? 0x34d399
+                : 0xfbbf24;
+      feverAuraMat.color.setHex(feverColor);
+      feverAuraMat.opacity = 0.56 + Math.sin(simTime * 4.2) * 0.16;
+      const scVal = 1.0 + Math.sin(simTime * 3.8) * 0.08;
+      feverAuraMesh.scale.setScalar(scVal);
+      feverAuraMesh.rotation.z += effectiveDt * 1.4;
+    } else if (feverAuraMesh.visible) {
+      feverAuraMesh.visible = false;
+    }
+
     // Closer 3/4 heroic action camera framing
     const aspect = viewW / viewH;
     const isNarrow = aspect < 1.35;
@@ -2463,9 +2831,13 @@ export function createArena3DEngine(
       heroPivot.position.z = HERO_BASE_Z;
     }
 
-    // Boss drop-in & menacing animation
+    // Boss drop-in & menacing animation + hit-flash + HP ring color shift
     if (bossPivot && bossRig) {
       bossRig.update(effectiveDt);
+      if (bossHitFlash > 0) {
+        bossHitFlash = Math.max(0, bossHitFlash - rawDt);
+        applyActorHitFlash(bossMats, bossHitFlash / 0.18);
+      }
       if (bossActive) {
         bossPivot.visible = true;
         const wasLow = bossDropProgress < 0.05;
@@ -2473,12 +2845,21 @@ export function createArena3DEngine(
         if (wasLow) bossRig.playOnce("taunt", "idle", 1.15);
         const easeOut = 1 - Math.pow(1 - bossDropProgress, 3);
         bossPivot.position.y = THREE.MathUtils.lerp(9.0, 0.0, easeOut);
+        const hpColor =
+          bossHpRatio <= 0.35
+            ? 0xfef08a
+            : bossHpRatio <= 0.68
+              ? 0xef4444
+              : targetPalette.bossGlow;
+        const pulseRate = bossHpRatio <= 0.35 ? 6.2 : 4.2;
         if (bossDangerRing) {
-          bossDangerRing.scale.setScalar(1 + Math.sin(simTime * 4.5) * 0.05);
-          bossRingMat.opacity = 0.42 + Math.sin(simTime * 6.0) * 0.14;
+          bossRingMat.color.setHex(hpColor);
+          bossDangerRing.scale.setScalar(1 + Math.sin(simTime * pulseRate) * 0.06);
+          bossRingMat.opacity = 0.44 + Math.sin(simTime * (pulseRate + 1.0)) * 0.14;
         }
         if (bossHaloRing) {
-          bossHaloRing.rotation.z += effectiveDt * 0.85;
+          bossHaloMat.color.setHex(hpColor);
+          bossHaloRing.rotation.z += effectiveDt * (bossHpRatio <= 0.35 ? 1.55 : 0.85);
         }
       } else if (bossPivot.visible) {
         bossDropProgress = Math.max(0, bossDropProgress - effectiveDt * 3.0);
@@ -2487,7 +2868,8 @@ export function createArena3DEngine(
       }
     }
 
-    // Sculpted animated enemy horde + 1-draw-call soft contact shadows
+    // Sculpted animated enemy horde + 1-draw-call soft contact shadows + hit flash + elite marker
+    let closestElite: EnemyActor | null = null;
     for (let i = 0; i < activeEnemyCount; i++) {
       const e = enemies[i];
       if (!e) {
@@ -2499,7 +2881,12 @@ export function createArena3DEngine(
         continue;
       }
       e.rig.update(effectiveDt);
+      if (e.hitFlash > 0) {
+        e.hitFlash = Math.max(0, e.hitFlash - rawDt);
+        applyActorHitFlash(e.mats, e.hitFlash / 0.14);
+      }
       if (e.state === "alive") {
+        if (!closestElite || e.radius < closestElite.radius) closestElite = e;
         const patrolMult = standby ? 0.3 : difficultyScale;
         e.angle += e.orbitSpeed * patrolMult * effectiveDt;
         if (e.angle < -Math.PI * 0.9) {
@@ -2560,10 +2947,21 @@ export function createArena3DEngine(
     }
     contactShadowMesh.instanceMatrix.needsUpdate = true;
 
+    if (eliteActive && !bossActive && closestElite) {
+      eliteAuraMesh.visible = true;
+      eliteAuraMesh.position.set(closestElite.px, 0.09, closestElite.pz);
+      eliteAuraMesh.scale.setScalar(1.0 + Math.sin(simTime * 5.0) * 0.09);
+      eliteAuraMat.opacity = 0.62 + Math.sin(simTime * 4.6) * 0.18;
+      eliteAuraMesh.rotation.z += effectiveDt * 1.8;
+    } else if (eliteAuraMesh.visible) {
+      eliteAuraMesh.visible = false;
+    }
+
     // Ambient floating motes
+    const moteSpeedMult = feverActive ? 1.85 : 1.0;
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i];
-      m.angle += m.speed * effectiveDt;
+      m.angle += m.speed * moteSpeedMult * effectiveDt;
       tmpPos.set(
         Math.cos(m.angle) * m.radius,
         m.y + Math.sin(simTime * 1.4 + m.phase) * 0.35,
@@ -2710,10 +3108,32 @@ export function createArena3DEngine(
     setBossActive: (active) => {
       if (disposed) return;
       bossActive = active;
-      if (active && bossPivot) {
-        bossPivot.visible = true;
-        bossDropProgress = Math.max(0.05, bossDropProgress);
+      if (active) {
+        bossHpRatio = 1;
+        if (bossPivot) {
+          bossPivot.visible = true;
+          bossDropProgress = Math.max(0.05, bossDropProgress);
+        }
       }
+      needsStaticRender = true;
+    },
+    setZoneIndex: (nextZone, snap) => {
+      if (disposed) return;
+      const normalized = ((Math.floor(nextZone) % 4) + 4) % 4;
+      zoneIndex = normalized;
+      updateZoneTargets(skin, zoneIndex, Boolean(snap));
+      needsStaticRender = true;
+    },
+    setFeverActive: (active) => {
+      if (disposed) return;
+      feverActive = active;
+      feverAuraMesh.visible = active;
+      needsStaticRender = true;
+    },
+    setEliteActive: (active) => {
+      if (disposed) return;
+      eliteActive = active;
+      if (!active) eliteAuraMesh.visible = false;
       needsStaticRender = true;
     },
     setPaused: (p) => {
@@ -2738,6 +3158,16 @@ export function createArena3DEngine(
       needsStaticRender = true;
       triggerAttack(kind, opts);
     },
+    triggerBossHit: (remainingHp, maxHp, isCrit) => {
+      if (disposed) return;
+      needsStaticRender = true;
+      triggerBossHit(remainingHp, maxHp, isCrit);
+    },
+    triggerShieldBlock: () => {
+      if (disposed) return;
+      needsStaticRender = true;
+      triggerShieldBlock();
+    },
     triggerMiss: () => {
       if (disposed) return;
       needsStaticRender = true;
@@ -2753,6 +3183,8 @@ export function createArena3DEngine(
       bossActive,
       skin,
       heroClass,
+      zoneIndex,
+      feverActive,
       bloomEnabled,
       modelsLoaded,
       modelError,
@@ -2783,6 +3215,10 @@ export function createArena3DEngine(
       rimGlowMat.dispose();
       torchFlameGeo.dispose();
       torchFlameMat.dispose();
+      feverAuraGeo.dispose();
+      feverAuraMat.dispose();
+      eliteAuraGeo.dispose();
+      eliteAuraMat.dispose();
       contactShadowGeo.dispose();
       contactShadowMat.dispose();
       contactShadowTex.dispose();

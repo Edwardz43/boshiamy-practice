@@ -9262,6 +9262,327 @@ html.mobile-practice #root {
   100% { opacity: 0; transform: translate(-50%, -98%) scale(0.96); }
 }
 
+/* ── v2.0 Gameplay Deepening: Shield, Fever, Relics, 3-HP Boss, Zone, Elite ── */
+.arena3d-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 3px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef08a;
+  background: rgba(14, 116, 144, 0.75);
+  border: 1px solid rgba(125, 211, 252, 0.72);
+}
+.arena3d-kills-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.arena3d-fever-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff7ed;
+  background: linear-gradient(90deg, rgba(225, 29, 72, 0.92), rgba(217, 119, 6, 0.92));
+  border: 1px solid rgba(253, 224, 71, 0.85);
+}
+.arena3d-relic-belt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 280px;
+}
+.arena3d-relic-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef3c7;
+  background: rgba(24, 16, 36, 0.86);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  cursor: pointer;
+}
+.arena3d-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  margin-right: 3px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef3c7;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(251, 191, 36, 0.52);
+}
+.arena3d-boss-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 176px;
+  padding: 6px 11px;
+  border-radius: 12px;
+}
+.arena3d-boss-plate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.arena3d-boss-phase-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde047;
+  white-space: nowrap;
+}
+.arena3d-boss-hp {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+.arena3d-boss-hp-seg {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(253, 164, 175, 0.32);
+  transition: background-color 0.18s ease, opacity 0.18s ease;
+}
+.arena3d-boss-hp-seg.is-filled {
+  background: linear-gradient(90deg, #fb7185, #fb923c);
+  border-color: #fecdd3;
+}
+.arena3d-boss-hp-seg.is-danger {
+  background: linear-gradient(90deg, #facc15, #f97316);
+  border-color: #fef08a;
+}
+
+.arena3d-class-passive {
+  font-size: 12px;
+  color: #fde68a;
+  background: rgba(15, 10, 26, 0.82);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 999px;
+  padding: 3px 12px;
+}
+
+.arena3d-relic-draft {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  width: min(680px, calc(100% - 20px));
+  padding: 7px 10px 6px;
+  border-radius: 14px;
+  background: rgba(14, 10, 24, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+  z-index: 12;
+  pointer-events: auto;
+}
+.arena3d-relic-draft-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 5px;
+}
+.arena3d-relic-opts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.arena3d-relic-opt {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(30, 20, 46, 0.92);
+  color: #fef3c7;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: border-color 0.14s ease, transform 0.14s ease, background-color 0.14s ease;
+}
+.arena3d-relic-opt:hover {
+  border-color: #fde047;
+  background: rgba(56, 36, 82, 0.96);
+}
+.arena3d-relic-kbd {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #111827;
+  background: #fde047;
+}
+.arena3d-relic-icon {
+  flex-shrink: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+.arena3d-relic-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.arena3d-relic-copy strong {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #fffbeb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arena3d-relic-copy small {
+  font-size: 10px;
+  line-height: 1.2;
+  color: #fcd34d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arena3d-relic-timer-track {
+  margin-top: 5px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.18);
+  overflow: hidden;
+}
+.arena3d-relic-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #fde047, #f97316);
+  transform-origin: left center;
+}
+
+.arena3d-prompt-panel.is-elite,
+.arena3d-mobile-prompt.is-elite {
+  border-color: rgba(192, 132, 252, 0.85);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.34);
+}
+.arena3d-sub-badge.is-elite {
+  color: #f3e8ff;
+  background: rgba(126, 34, 206, 0.68);
+  border-color: rgba(216, 180, 254, 0.72);
+}
+
+.arena3d-gameover-relics {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.arena3d-go-chip.is-relic {
+  color: #fef3c7;
+  background: rgba(88, 28, 135, 0.55);
+  border-color: rgba(251, 191, 36, 0.55);
+  font-size: 11px;
+  padding: 2px 7px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .arena3d-fever-pill {
+    animation: arenaFeverPulse 1.4s ease-in-out infinite alternate;
+  }
+  .arena3d-boss-hp-seg.is-danger {
+    animation: arenaBossDangerPulse 0.9s ease-in-out infinite alternate;
+  }
+  .arena3d-relic-draft {
+    animation: arenaRelicSlideIn 0.22s ease-out;
+  }
+}
+@keyframes arenaFeverPulse {
+  from { opacity: 0.86; transform: scale(1); }
+  to { opacity: 1; transform: scale(1.04); }
+}
+@keyframes arenaBossDangerPulse {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
+@keyframes arenaRelicSlideIn {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (max-width: 767px) {
+  .arena3d-track-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .arena3d-track-row::-webkit-scrollbar {
+    display: none;
+  }
+  .arena3d-track-pill {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .arena3d-relic-draft {
+    bottom: 34px;
+    width: calc(100% - 14px);
+    padding: 6px 7px 5px;
+  }
+  .arena3d-relic-opt {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .arena3d-relic-icon {
+    font-size: 14px;
+  }
+  .arena3d-relic-copy strong {
+    font-size: 11px;
+  }
+  .arena3d-relic-copy small {
+    font-size: 9px;
+  }
+  .arena3d-zone-pill {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+  .arena3d-boss-plate {
+    min-width: 140px;
+    padding: 5px 8px;
+    bottom: 8px;
+    right: 8px;
+  }
+}
+
+@media (max-height: 640px) {
+  .arena3d-relic-draft {
+    bottom: 30px;
+    padding: 5px 8px 4px;
+  }
+  .arena3d-gameover-relics {
+    margin-bottom: 5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .arena3d-kill-feed,
   .arena3d-banner,

@@ -2,7 +2,7 @@
 // Reuses the shared AudioContext pipeline in sound.ts (zero external assets, respects mute & iOS audioSession).
 
 import { withAudioContext } from "./sound";
-import type { ArenaAttackKind, ArenaSkin } from "./arenaLogic";
+import type { ArenaAttackKind, ArenaSkin, FantasyHeroClass } from "./arenaLogic";
 
 function synthTone(
   ac: AudioContext,
@@ -43,9 +43,14 @@ export function playArenaAttackSound(
   kind: ArenaAttackKind,
   isCrit: boolean,
   chargeRatio = 0.5,
+  heroClass?: FantasyHeroClass,
 ): void {
   if (kind === "ult") {
     playArenaUltimateSound(skin);
+    return;
+  }
+  if (kind === "boss-break") {
+    playArenaBossBreakSound(2);
     return;
   }
 
@@ -54,6 +59,20 @@ export function playArenaAttackSound(
     const crit = isCrit || kind === "crit";
 
     if (resolvedKind === "basic") {
+      if (skin === "fantasy" && heroClass === "rogue") {
+        synthTone(ac, 1460, 0.055, "sawtooth", crit ? 0.08 : 0.06, 0, 740);
+        synthTone(ac, 1680, 0.055, "triangle", crit ? 0.08 : 0.05, 0.038, 920);
+        return;
+      }
+      if (skin === "fantasy" && heroClass === "barbarian") {
+        synthTone(ac, 260, 0.09, "triangle", crit ? 0.16 : 0.13, 0, 96);
+        synthTone(ac, 480, 0.06, "sawtooth", 0.05, 0.01, 180);
+        return;
+      }
+      if (skin === "fantasy" && heroClass === "mage") {
+        synthTone(ac, 1046.5, 0.08, "sine", crit ? 0.11 : 0.085, 0, 1567.98);
+        return;
+      }
       // Crisp, rapid dagger/key swipe
       synthTone(ac, skin === "mecha" ? 980 : 860, 0.075, "triangle", crit ? 0.13 : 0.1, 0, 320);
       if (crit) {
@@ -118,6 +137,29 @@ export function playArenaAttackSound(
       return;
     }
 
+    // Fantasy class signatures
+    if (heroClass === "mage") {
+      synthTone(ac, crit ? 987.77 : 783.99, 0.14, "sine", crit ? 0.14 : 0.11, 0, 1567.98);
+      synthTone(ac, crit ? 1318.5 : 1046.5, 0.18, "triangle", 0.08, 0.035, 1760);
+      if (crit) synthTone(ac, 2093, 0.2, "sine", 0.08, 0.08);
+      return;
+    }
+    if (heroClass === "barbarian") {
+      synthTone(ac, crit ? 220 : 185, 0.16, "triangle", crit ? 0.22 : 0.18, 0, 62);
+      synthTone(ac, crit ? 330 : 260, 0.12, "sawtooth", 0.09, 0.01, 88);
+      if (crit) {
+        synthTone(ac, 140, 0.24, "triangle", 0.18, 0.06, 42);
+      }
+      return;
+    }
+    if (heroClass === "rogue") {
+      synthTone(ac, crit ? 1560 : 1320, 0.075, "sawtooth", 0.08, 0, 660);
+      synthTone(ac, crit ? 1860 : 1580, 0.085, "triangle", crit ? 0.12 : 0.09, 0.038, 880);
+      if (crit) synthTone(ac, 2349, 0.14, "sine", 0.09, 0.08);
+      return;
+    }
+
+    // Knight (warm sword ring + holy fifth)
     synthTone(ac, crit ? 760 : 580, 0.12, "triangle", crit ? 0.16 : 0.13, 0, 190);
     synthTone(ac, 1240, 0.09, "sawtooth", 0.06, 0.01, 460);
     if (crit) {
@@ -136,6 +178,41 @@ export function playArenaBossSpawnSound(): void {
     synthTone(ac, 146.8, 0.42, "sawtooth", 0.14, 0, 92.5);
     synthTone(ac, 220, 0.36, "triangle", 0.11, 0.08, 138.6);
     synthTone(ac, 98, 0.48, "sawtooth", 0.16, 0.22, 65.4);
+  });
+}
+
+export function playArenaBossBreakSound(remainingHp: number): void {
+  withAudioContext((ac) => {
+    const pitchLift = remainingHp <= 1 ? 1.25 : 1.0;
+    synthTone(ac, 165 * pitchLift, 0.24, "triangle", 0.22, 0, 52);
+    synthTone(ac, 980 * pitchLift, 0.12, "sawtooth", 0.1, 0.02, 2200 * pitchLift);
+    synthTone(ac, 659.25 * pitchLift, 0.18, "sine", 0.13, 0.06);
+    synthTone(ac, 987.77 * pitchLift, 0.24, "sine", 0.12, 0.11);
+  });
+}
+
+export function playArenaFeverSound(): void {
+  withAudioContext((ac) => {
+    const notes = [523.25, 587.33, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      synthTone(ac, n, 0.18 + idx * 0.03, "triangle", 0.11, idx * 0.045);
+    });
+  });
+}
+
+export function playArenaRelicSound(): void {
+  withAudioContext((ac) => {
+    const notes = [587.33, 739.99, 880, 1174.66];
+    notes.forEach((n, idx) => {
+      synthTone(ac, n, 0.22 + idx * 0.04, "sine", 0.11, idx * 0.05);
+    });
+  });
+}
+
+export function playArenaShieldBlockSound(): void {
+  withAudioContext((ac) => {
+    synthTone(ac, 440, 0.16, "triangle", 0.14, 0, 659.25);
+    synthTone(ac, 880, 0.22, "sine", 0.13, 0.03, 987.77);
   });
 }
 

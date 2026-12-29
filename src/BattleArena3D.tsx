@@ -34,10 +34,14 @@ import {
   ARENA_SKIN_KEY,
   ARENA_TRACKS,
   ARENA_TRACK_KEY,
+  ARENA_TUNING,
   FANTASY_HEROES,
   bossNameForCycle,
+  claimArenaRelic,
   createArenaState,
   drawNextArenaQuestion,
+  drawRelicChoices,
+  getRelicSpec,
   loadArenaDda,
   loadArenaPrefs,
   resolveArenaAnswer,
@@ -47,10 +51,12 @@ import {
   saveArenaPref,
   setArenaDiffMode,
   startArenaBattle,
+  zoneForIndex,
   type ArenaAttackKind,
   type ArenaDdaTier,
   type ArenaDiffMode,
   type ArenaQuestion,
+  type ArenaRelicId,
   type ArenaRootFocus,
   type ArenaRootSource,
   type ArenaRuleMode,
@@ -62,8 +68,12 @@ import {
 } from "./arenaLogic";
 import {
   playArenaAttackSound,
+  playArenaBossBreakSound,
   playArenaBossSpawnSound,
+  playArenaFeverSound,
   playArenaMissSound,
+  playArenaRelicSound,
+  playArenaShieldBlockSound,
   playArenaUltimateSound,
 } from "./arenaAudio";
 import { playKeySound, unlockAudio } from "./sound";
@@ -139,9 +149,14 @@ export interface ArenaDebugApi {
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setDiffMode: (mode: ArenaDiffMode) => void;
   setBossActive: (active: boolean) => void;
+  setZoneIndex: (zoneIndex: number) => void;
+  setFeverActive: (active: boolean) => void;
   startBattle: () => void;
   triggerAttackDemo: (kind: ArenaAttackKind) => void;
   triggerSkillDemo: (kind: ArenaAttackKind) => void;
+  triggerBossHitDemo: (remainingHp: number) => void;
+  triggerRelicDraftDemo: () => void;
+  claimRelicDemo: (index: number) => void;
   forceBossUltDemo: () => void;
   forceCritDemo: () => void;
   triggerUltimateDemo: () => void;
@@ -341,6 +356,7 @@ export default function BattleArena3D(props: {
   const [historyScrollTab, setHistoryScrollTab] = useState<ArenaHistoryTab>("overview");
 
   const [revenge, setRevenge] = useState<ArenaRevengeSession | null>(null);
+  const [relicDraftElapsedMs, setRelicDraftElapsedMs] = useState(0);
   const revengeRef = useRef(revenge);
   revengeRef.current = revenge;
 
@@ -472,17 +488,24 @@ export default function BattleArena3D(props: {
       slowChars?: Record<string, number>;
       missChars?: Record<string, number>;
       missRoots?: Record<string, number>;
+      bossHp?: number;
+      bossMaxHp?: number;
+      raidStep?: number;
+      heroClass?: FantasyHeroClass;
+      relics?: Partial<Record<ArenaRelicId, number>>;
+      skin?: ArenaSkin;
     }) => {
-      const nextTrack = opts?.track ?? stateRef.current.track;
-      const nextTier = opts?.ddaTier ?? stateRef.current.dda.tier;
-      const nextSlowChars = opts?.slowChars ?? stateRef.current.dda.slowChars;
+      const cur = stateRef.current;
+      const nextTrack = opts?.track ?? cur.track;
+      const nextTier = opts?.ddaTier ?? cur.dda.tier;
+      const nextSlowChars = opts?.slowChars ?? cur.dda.slowChars;
       const draw = drawNextArenaQuestion({
         id: questionIdRef.current++,
         data: {
           ...poolDataRef.current,
           track: nextTrack,
-          rootFocus: opts?.rootFocus ?? stateRef.current.rootFocus ?? "all",
-          shortFocus: opts?.shortFocus ?? stateRef.current.shortFocus ?? "all",
+          rootFocus: opts?.rootFocus ?? cur.rootFocus ?? "all",
+          shortFocus: opts?.shortFocus ?? cur.shortFocus ?? "all",
           ddaTier: nextTier,
           slowChars: nextSlowChars,
           missChars: opts?.missChars ?? poolDataRef.current.missChars,
@@ -491,6 +514,12 @@ export default function BattleArena3D(props: {
         isMobile: isTouch,
         isBossUlt: Boolean(opts?.isBossUlt),
         recentKeys: recentKeysRef.current,
+        skin: opts?.skin ?? cur.skin,
+        heroClass: opts?.heroClass ?? cur.heroClass,
+        relics: opts?.relics ?? cur.relics,
+        bossHp: opts?.bossHp ?? cur.bossHp,
+        bossMaxHp: opts?.bossMaxHp ?? cur.bossMaxHp,
+        raidStep: opts?.raidStep ?? cur.raidStep,
       });
       pushRecent(draw.key);
       questionStartRef.current = Date.now();
@@ -559,6 +588,8 @@ export default function BattleArena3D(props: {
     });
     engine.setDifficultyScale(ARENA_DDA_TIERS[stateRef.current.dda.tier].enemySpeedMult);
     engine.setStandby(stateRef.current.phase === "ready");
+    engine.setZoneIndex(stateRef.current.zoneIndex);
+    engine.setFeverActive(stateRef.current.feverActive);
     engineRef.current = engine;
     const raf = window.requestAnimationFrame(() => {
       questionStartRef.current = Date.now();
@@ -587,6 +618,18 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     engineRef.current?.setBossActive(state.bossActive);
   }, [state.bossActive]);
+
+  useEffect(() => {
+    engineRef.current?.setZoneIndex(state.zoneIndex);
+  }, [state.zoneIndex]);
+
+  useEffect(() => {
+    engineRef.current?.setFeverActive(state.feverActive);
+  }, [state.feverActive]);
+
+  useEffect(() => {
+    engineRef.current?.setEliteActive(Boolean(question.isElite && !state.bossActive && state.phase === "playing"));
+  }, [question.isElite, state.bossActive, state.phase]);
 
   useEffect(() => {
     engineRef.current?.setPaused(
@@ -687,8 +730,13 @@ export default function BattleArena3D(props: {
     if (cur.phase !== "playing" || cur.ruleMode !== "arcade" || revengeRef.current) return;
     const res = resolveArenaTimeout(cur, q, { isMobile: isTouch });
     setState(res.state);
-    engineRef.current?.triggerMiss();
-    if (soundOn) playArenaMissSound();
+    if (res.shieldBlocked) {
+      engineRef.current?.triggerShieldBlock();
+      if (soundOn) playArenaShieldBlockSound();
+    } else {
+      engineRef.current?.triggerMiss();
+      if (soundOn) playArenaMissSound();
+    }
     recordMistakeFor(q, "timeout");
     props.onAttempt?.({
       mode: "arena",
@@ -699,7 +747,9 @@ export default function BattleArena3D(props: {
     });
     props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
     if (q.isBossUlt) {
-      showBanner("必殺題逾時 · 免扣心！能量保留一半", "bad", 1600);
+      showBanner(`魔王題逾時 · 免扣心！保留 ${res.state.ultCharge}/${res.state.ultTarget} 能量`, "bad", 1600);
+    } else if (res.shieldBlocked) {
+      showBanner(`🛡️ 聖光護盾抵擋逾時扣心！（保留 ${res.state.combo} 連斬）`, "level", 1450);
     } else if (res.state.phase === "gameover") {
       showBanner("防線失守！按 Enter 再戰", "bad", 2000);
       return;
@@ -709,7 +759,12 @@ export default function BattleArena3D(props: {
     } else {
       showBanner(`時間到（正解 ${q.displayCode}）`, "bad", 1200);
     }
-    drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+    drawNext({
+      isBossUlt: false,
+      ddaTier: res.state.dda.tier,
+      slowChars: res.state.dda.slowChars,
+      bossHp: q.isBossUlt ? 0 : res.state.bossHp,
+    });
   }, [drawNext, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen)
@@ -874,24 +929,56 @@ export default function BattleArena3D(props: {
           slowChars: res.state.dda.slowChars,
           missChars: dec.nextMissChars,
           missRoots: dec.nextMissRoots,
+          bossHp: res.state.bossHp,
+          bossMaxHp: res.state.bossMaxHp,
+          raidStep: res.state.raidStep,
+          relics: res.state.relics,
         };
+        if (res.feverTriggered && soundOn) {
+          playArenaFeverSound();
+        }
+        const passiveTag = res.passiveTriggered ? ` · ${res.passiveTriggered}` : "";
         if (res.isUlt) {
-          engineRef.current?.triggerAttack("ult", res.state.combo, { isCrit: res.isCrit });
+          engineRef.current?.triggerAttack("ult", res.state.combo, {
+            isCrit: res.isCrit,
+            extraBurst: res.extraBurst,
+          });
           if (soundOn) playArenaUltimateSound(cur.skin);
-          flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體${weakSuffix}`);
+          flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
           showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
-          showBanner(`🏆 討伐 ${cur.bossName}！奪得旗幟 ${res.state.flags}/${res.state.maxFlags}`, "ult", 2200);
+          const zoneText = res.zoneChanged ? ` · 進入 ${res.zoneChanged.icon}${res.zoneChanged.name}` : "";
+          showBanner(`🏆 討伐 ${cur.bossName}！奪旗 ${res.state.flags}/${res.state.maxFlags}${zoneText}`, "ult", 2400);
+          if (res.relicDraft && res.relicDraft.length > 0) {
+            setRelicDraftElapsedMs(0);
+          }
           drawNext({ isBossUlt: false, ...nextDdaOpts });
+        } else if (res.bossHit) {
+          engineRef.current?.triggerBossHit(res.bossHit.remainingHp, res.bossHit.maxHp, res.isCrit);
+          if (soundOn) playArenaBossBreakSound(res.bossHit.remainingHp);
+          const dmgText = res.bossHit.damage >= 2 ? `重錘破盾 -${res.bossHit.damage}` : `破盾 -${res.bossHit.damage}`;
+          flashKillText(`⚔️ ${dmgText}！${cur.bossName} 剩 ${res.bossHit.remainingHp}/${res.bossHit.maxHp}${passiveTag}`);
+          showImpactCallout(`⚔️ ${dmgText} +${res.killsGained}`, "crit");
+          showBanner(
+            res.bossHit.remainingHp === 1
+              ? `🔥 魔王破綻全開！下一擊必殺終結（免扣心）`
+              : `⚔️ 破盾成功！剩餘 ${res.bossHit.remainingHp}/${res.bossHit.maxHp} 護盾`,
+            "boss",
+            1700,
+          );
+          drawNext({ isBossUlt: true, ...nextDdaOpts });
         } else if (res.phraseCompleted === false && res.nextQuestion && res.phraseStep) {
           const chargeRatio = res.event.chargeRatio ?? 0.5;
           engineRef.current?.triggerAttack("phrase-step", res.state.combo, {
             isCrit: res.isCrit,
             chargeRatio,
+            extraBurst: res.extraBurst,
           });
-          if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio);
+          if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio, cur.heroClass);
           showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total} +${res.killsGained}`, "step");
           flashKillText(`${res.event.label}${weakSuffix}`);
-          if (res.ddaChanged) {
+          if (res.feverTriggered) {
+            showBanner(`🔥 無雙覺醒！全擊破 ×${ARENA_TUNING.FEVER_KILL_MULT}！`, "crit", 1500);
+          } else if (res.ddaChanged) {
             const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
             const tMs = isTouch ? spec.timeMobileMs : spec.timeDesktopMs;
             showBanner(
@@ -923,17 +1010,22 @@ export default function BattleArena3D(props: {
                   : res.isCrit
                     ? "crit"
                     : "hit";
-          engineRef.current?.triggerAttack(res.attackKind, res.state.combo, { isCrit: res.isCrit });
+          engineRef.current?.triggerAttack(res.attackKind, res.state.combo, {
+            isCrit: res.isCrit,
+            extraBurst: res.extraBurst,
+          });
           showImpactCallout(`${tierSpec.icon} ${res.skillName} +${res.killsGained}`, tone);
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
-            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}`);
-            showBanner(`👑 ${cur.bossName} 現身！下一題免扣心必殺戰`, "boss", 2100);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
+            showBanner(`👑 ${cur.bossName} 現身！3 段破盾免扣心戰`, "boss", 2100);
             drawNext({ isBossUlt: true, ...nextDdaOpts });
           } else {
-            if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit);
-            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}`);
-            if (res.ddaChanged) {
+            if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit, 0.5, cur.heroClass);
+            flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
+            if (res.feverTriggered) {
+              showBanner(`🔥 無雙覺醒！全擊破 ×${ARENA_TUNING.FEVER_KILL_MULT}！`, "crit", 1500);
+            } else if (res.ddaChanged) {
               const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
               const tMs = isTouch ? spec.timeMobileMs : spec.timeDesktopMs;
               showBanner(
@@ -947,11 +1039,13 @@ export default function BattleArena3D(props: {
               showBanner(`✨ 升級 Lv.${res.state.level}！`, "level", 1600);
             } else if (dec.weakGraduatedBanner) {
               showBanner(dec.weakGraduatedBanner, "level", 1600);
+            } else if (res.passiveTriggered) {
+              showBanner(`${res.passiveTriggered}！`, "crit", 1300);
             } else if (res.attackKind === "arcane") {
               showBanner(`🌟 ${res.skillName}「${q.phraseText ?? q.prompt}」！全場奧義爆破！`, "crit", 1500);
             } else if (res.shortUpgraded) {
               showBanner("⚡ 簡碼觸發居合瞬斬！雙倍集氣！", "crit", 1300);
-            } else if (res.isCrit && res.usedShort && cur.track === "short") {
+            } else if (res.isCrit && res.usedShort && (cur.track === "short" || q.isElite)) {
               showBanner("⚡ 居合瞬斬！雙倍集氣！", "crit", 1100);
             } else if (res.isCrit) {
               showBanner(`⚡ ${(q.critWindowMs / 1000).toFixed(1)} 秒內爆擊・${res.skillName}！`, "crit", 1050);
@@ -961,8 +1055,13 @@ export default function BattleArena3D(props: {
         }
       } else {
         setState(res.state);
-        engineRef.current?.triggerMiss();
-        if (soundOn) playArenaMissSound();
+        if (res.shieldBlocked) {
+          engineRef.current?.triggerShieldBlock();
+          if (soundOn) playArenaShieldBlockSound();
+        } else {
+          engineRef.current?.triggerMiss();
+          if (soundOn) playArenaMissSound();
+        }
         recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
           mode: "arena",
@@ -973,8 +1072,14 @@ export default function BattleArena3D(props: {
         });
         props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
         if (q.isBossUlt) {
-          showBanner(`必殺題未中（正解 ${q.displayCode}）· 免扣心！`, "bad", 1600);
-          drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+          showBanner(`魔王題未中（正解 ${q.displayCode}）· 免扣心！`, "bad", 1600);
+          drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars, bossHp: 0 });
+        } else if (res.shieldBlocked) {
+          showBanner(`🛡️ 聖光護盾抵擋扣心！（保留 ${res.state.combo} 連斬）`, "level", 1450);
+          setTyped("");
+          if (cur.ruleMode === "arcade") {
+            drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
+          }
         } else if (res.state.phase === "gameover") {
           showBanner("防線失守！按 Enter 再戰", "bad", 2000);
         } else if (res.ddaChanged) {
@@ -1041,6 +1146,7 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     setRevenge(null);
     setSessionMistakes([]);
+    setRelicDraftElapsedMs(0);
     const next = createArenaState({
       skin: cur.skin,
       heroClass: cur.heroClass,
@@ -1053,6 +1159,8 @@ export default function BattleArena3D(props: {
     setState(next);
     props.onArenaRecord?.({ sessionStart: true, ddaTier: cur.dda.tier });
     engineRef.current?.setBossActive(false);
+    engineRef.current?.setZoneIndex(0, true);
+    engineRef.current?.setFeverActive(false);
     drawNext({
       track: cur.track,
       rootFocus: cur.rootFocus,
@@ -1060,6 +1168,9 @@ export default function BattleArena3D(props: {
       isBossUlt: false,
       ddaTier: cur.dda.tier,
       slowChars: cur.dda.slowChars,
+      bossHp: 0,
+      raidStep: 0,
+      relics: {},
     });
     showBanner("🔥 戰場重啟！全速開轟！", "ok", 1100);
   }, [drawNext, props, showBanner]);
@@ -1101,10 +1212,14 @@ export default function BattleArena3D(props: {
 
   const handleSwitchHeroClass = useCallback((nextClass: FantasyHeroClass) => {
     saveArenaPref(safeSetItem, ARENA_HERO_KEY, nextClass);
-    setState((s) => ({ ...s, heroClass: nextClass }));
+    setState((s) => ({ ...s, heroClass: nextClass, classCounter: 0 }));
     const meta = FANTASY_HEROES.find((h) => h.id === nextClass);
     if (meta) {
-      showBanner(`${meta.icon} 切換職業：${meta.label.replace(meta.icon, "").trim()}（${meta.title}）`, "ok", 1300);
+      showBanner(
+        `${meta.icon} 切換職業：${meta.label.replace(meta.icon, "").trim()}（被動「${meta.passiveName}」）`,
+        "ok",
+        1400,
+      );
     }
   }, [showBanner]);
 
@@ -1190,6 +1305,55 @@ export default function BattleArena3D(props: {
     setTyped((prev) => prev.slice(0, -1));
   }, []);
 
+  const handleClaimRelic = useCallback(
+    (relicId: ArenaRelicId, autoPicked = false) => {
+      const cur = stateRef.current;
+      if (!cur.pendingRelicChoices.includes(relicId)) return;
+      const claimed = claimArenaRelic(cur, relicId);
+      setState(claimed.state);
+      setRelicDraftElapsedMs(0);
+      if (soundOn) playArenaRelicSound();
+      flashKillText(
+        autoPicked
+          ? `✨ 自動收錄：${claimed.relic.icon} ${claimed.relic.name}`
+          : `✨ 收錄秘寶：${claimed.relic.icon} ${claimed.relic.name} Lv.${claimed.stacks}`,
+      );
+      showBanner(
+        autoPicked
+          ? `✨ 自動收錄秘寶：${claimed.relic.icon} ${claimed.relic.name}（${claimed.relic.shortEffect}）`
+          : `✨ 獲得秘寶：${claimed.relic.icon} ${claimed.relic.name} Lv.${claimed.stacks}（${claimed.relic.shortEffect}）`,
+        "level",
+        1900,
+      );
+    },
+    [flashKillText, showBanner, soundOn],
+  );
+
+  // Auto-claim first relic after 8s so typing flow is never blocked
+  useEffect(() => {
+    if (
+      state.phase !== "playing" ||
+      state.pendingRelicChoices.length === 0 ||
+      props.sheetOpen ||
+      mistakeScrollOpen ||
+      historyScrollOpen
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRelicDraftElapsedMs((prev) => {
+        const next = prev + 100;
+        if (next >= ARENA_TUNING.RELIC_DRAFT_MS) {
+          const first = stateRef.current.pendingRelicChoices[0];
+          if (first) handleClaimRelic(first, true);
+          return 0;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [handleClaimRelic, historyScrollOpen, mistakeScrollOpen, props.sheetOpen, state.pendingRelicChoices.length, state.phase]);
+
   // Desktop physical keyboard handler
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -1219,6 +1383,19 @@ export default function BattleArena3D(props: {
         return;
       }
 
+      if (
+        cur.pendingRelicChoices.length > 0 &&
+        (ev.key === "1" || ev.key === "2" || ev.key === "3")
+      ) {
+        const idx = Number(ev.key) - 1;
+        const pick = cur.pendingRelicChoices[idx];
+        if (pick) {
+          ev.preventDefault();
+          handleClaimRelic(pick, false);
+          return;
+        }
+      }
+
       if (ev.key === "Escape") {
         ev.preventDefault();
         handleSkip();
@@ -1246,7 +1423,7 @@ export default function BattleArena3D(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, historyScrollOpen, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+  }, [handleClaimRelic, handleRestart, handleSkip, handleStartBattle, handleTogglePause, historyScrollOpen, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
 
   // Register safe QA debug hooks for Playwright visual inspection
   useEffect(() => {
@@ -1257,7 +1434,21 @@ export default function BattleArena3D(props: {
       setSkin: (s) => handleSwitchSkin(s),
       setHeroClass: (c) => handleSwitchHeroClass(c),
       setDiffMode: (m) => applyDiffMode(m),
-      setBossActive: (active) => setState((prev) => ({ ...prev, bossActive: active })),
+      setBossActive: (active) =>
+        setState((prev) => ({
+          ...prev,
+          bossActive: active,
+          bossHp: active ? prev.bossMaxHp : 0,
+        })),
+      setZoneIndex: (zoneIndex) => {
+        const norm = ((Math.floor(zoneIndex) % 4) + 4) % 4;
+        setState((prev) => ({ ...prev, zoneIndex: norm, flags: Math.max(prev.flags, norm) }));
+        engineRef.current?.setZoneIndex(norm, true);
+      },
+      setFeverActive: (active) => {
+        setState((prev) => ({ ...prev, feverActive: active, combo: active ? Math.max(prev.combo, 15) : 0 }));
+        engineRef.current?.setFeverActive(active);
+      },
       startBattle: () => handleStartBattle(),
       triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10, { isCrit: kind === "crit" }),
       triggerSkillDemo: (kind) => {
@@ -1269,6 +1460,7 @@ export default function BattleArena3D(props: {
           iaido: { text: "⚡ 居合瞬斬 +36", tone: "iaido" },
           "phrase-step": { text: "✦ 奧義蓄力 +10", tone: "step" },
           arcane: { text: "🌟 絕世奧義 +72", tone: "arcane" },
+          "boss-break": { text: "⚔️ 破盾斬 -1", tone: "crit" },
           ult: { text: "💥 奧義討伐 +75", tone: "ult" },
         };
         const chosen = labelMap[kind] ?? { text: "⚡ 暴擊斬 +24", tone: "crit" };
@@ -1276,10 +1468,39 @@ export default function BattleArena3D(props: {
         showImpactCallout(chosen.text, chosen.tone);
         showBanner(chosen.text, kind === "ult" ? "ult" : "crit", 1800);
       },
+      triggerBossHitDemo: (remainingHp) => {
+        const maxHp = stateRef.current.bossMaxHp || ARENA_TUNING.BOSS_MAX_HP;
+        const clamped = Math.max(1, Math.min(maxHp, remainingHp));
+        setState((prev) => ({
+          ...prev,
+          ultCharge: prev.ultTarget,
+          bossActive: true,
+          bossHp: clamped,
+          bossMaxHp: maxHp,
+        }));
+        engineRef.current?.triggerBossHit(clamped, maxHp, true);
+        flashKillText(`⚔️ 破盾斬！剩餘 ${clamped}/${maxHp} 護盾`);
+        showImpactCallout(`⚔️ 破盾 -1`, "crit");
+        showBanner(`⚔️ 魔王護盾剩餘 ${clamped}/${maxHp}！`, "boss", 1800);
+      },
+      triggerRelicDraftDemo: () => {
+        const choices = drawRelicChoices(stateRef.current.relics);
+        setRelicDraftElapsedMs(0);
+        setState((prev) => ({ ...prev, pendingRelicChoices: choices }));
+      },
+      claimRelicDemo: (index) => {
+        const pick = stateRef.current.pendingRelicChoices[index];
+        if (pick) handleClaimRelic(pick, false);
+      },
       forceBossUltDemo: () => {
-        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true }));
-        drawNext({ isBossUlt: true });
-        showBanner(`👑 ${stateRef.current.bossName} 降臨！免扣心必殺題`, "boss", 2400);
+        setState((prev) => ({
+          ...prev,
+          ultCharge: prev.ultTarget,
+          bossActive: true,
+          bossHp: prev.bossMaxHp,
+        }));
+        drawNext({ isBossUlt: true, bossHp: stateRef.current.bossMaxHp });
+        showBanner(`👑 ${stateRef.current.bossName} 降臨！3 段破盾免扣心戰`, "boss", 2400);
       },
       forceCritDemo: () => {
         engineRef.current?.triggerAttack("crit", 5, { isCrit: true });
@@ -1288,11 +1509,25 @@ export default function BattleArena3D(props: {
         showBanner("⚡ 爆擊橫掃！", "crit", 1800);
       },
       triggerUltimateDemo: () => {
-        setState((prev) => ({ ...prev, ultCharge: prev.ultTarget, bossActive: true, totalKills: prev.totalKills + 75, flags: Math.max(1, prev.flags) }));
+        const cur = stateRef.current;
+        const nextFlags = Math.max(1, cur.flags + 1);
+        const nextZone = zoneForIndex(cur.skin, nextFlags);
+        const choices = drawRelicChoices(cur.relics);
+        setRelicDraftElapsedMs(0);
+        setState((prev) => ({
+          ...prev,
+          ultCharge: 0,
+          bossActive: false,
+          bossHp: 0,
+          totalKills: prev.totalKills + 75,
+          flags: nextFlags,
+          zoneIndex: nextZone.index,
+          pendingRelicChoices: choices,
+        }));
         engineRef.current?.triggerAttack("ult", 10, { isCrit: true });
-        flashKillText("💥 必殺爆發！擊破 75 體");
+        flashKillText(`💥 必殺爆發！擊破 75 體 · ${nextZone.icon}${nextZone.name}`);
         showImpactCallout("💥 奧義討伐 +75", "ult");
-        showBanner(`💥 必殺技・討伐 ${stateRef.current.bossName}！`, "ult", 2600);
+        showBanner(`💥 討伐 ${cur.bossName}！進入 ${nextZone.icon} ${nextZone.name}`, "ult", 2600);
       },
       getMistakes: () => ({
         session: sessionMistakesRef.current,
@@ -1305,7 +1540,7 @@ export default function BattleArena3D(props: {
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout]);
+  }, [applyDiffMode, drawNext, flashKillText, handleClaimRelic, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const isNoTimeout = Boolean(revenge) || state.ruleMode === "zen";
@@ -1334,7 +1569,7 @@ export default function BattleArena3D(props: {
   const activeSkillTier = question.isBossUlt ? "ult" : question.baseSkillTier;
   const activeSkillSpec = ARENA_SKILL_TIERS[activeSkillTier];
   const hasShortUpgrade =
-    (question.track === "chars" || question.track === "weak") &&
+    (question.track === "chars" || question.track === "weak" || (question.track === "raid" && !question.isShort)) &&
     !question.isBossUlt &&
     Boolean(question.shortCodes && question.shortCodes.length > 0);
   const isLongPhrase = Boolean(question.phraseChars && question.phraseChars.length >= 3);
@@ -1353,21 +1588,36 @@ export default function BattleArena3D(props: {
         ? `📜 近期錯題 ${recentUnresolved}`
         : "📜 錯題";
 
+  const currentZone = zoneForIndex(state.skin, state.zoneIndex);
+  const activeHeroMeta =
+    FANTASY_HEROES.find((h) => h.id === state.heroClass) ?? FANTASY_HEROES[0];
+  const relicDraftPct = Math.max(
+    0,
+    Math.min(1, 1 - relicDraftElapsedMs / Math.max(1, ARENA_TUNING.RELIC_DRAFT_MS)),
+  );
   const isReady = state.phase === "ready";
   const readyHeroLabel =
     state.skin === "fantasy"
-      ? (FANTASY_HEROES.find((h) => h.id === state.heroClass)?.label ?? "⚔️ 聖騎士")
+      ? activeHeroMeta.label
       : "🦾 機甲戰士";
   const readyTrackLabel = ARENA_TRACKS.find((t) => t.id === state.track)?.label ?? "常用字";
   const readySec = ((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
 
   return (
     <div
-      className={"arena3d-root" + (isMobile ? " is-mobile" : "") + (isTouch ? " is-touch" : " is-fine") + (state.skin === "fantasy" ? " is-fantasy" : " is-mecha")}
+      className={
+        "arena3d-root" +
+        (isMobile ? " is-mobile" : "") +
+        (isTouch ? " is-touch" : " is-fine") +
+        (state.skin === "fantasy" ? " is-fantasy" : " is-mecha") +
+        (state.feverActive ? " is-fever" : "")
+      }
       data-testid="arena3d-root"
       data-skin={state.skin}
       data-phase={state.phase}
       data-boss={state.bossActive ? "true" : "false"}
+      data-zone={state.zoneIndex}
+      data-fever={state.feverActive ? "true" : "false"}
     >
       {/* Mobile mode switcher bar so users can jump between 3D Arena & classic drills effortlessly */}
       {isMobile && props.mobileModeStrip ? (
@@ -1417,6 +1667,15 @@ export default function BattleArena3D(props: {
                     </span>
                   ))
                 )}
+                {state.shieldCharges > 0 ? (
+                  <span
+                    className="arena3d-shield-pill"
+                    data-testid="arena3d-shield-pill"
+                    title={`聖光護盾 ${state.shieldCharges} 層：抵擋失誤扣心並保留半數連斬`}
+                  >
+                    🛡️×{state.shieldCharges}
+                  </span>
+                ) : null}
                 <span className="arena3d-lv-pill">Lv.{state.level}</span>
                 <span
                   className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
@@ -1427,8 +1686,15 @@ export default function BattleArena3D(props: {
                   {ddaSpec.killMult > 1 ? ` ${ddaSpec.killMult}×` : ""}
                 </span>
               </div>
-              <div className="arena3d-kills" data-testid="arena3d-kills">
-                擊破 <strong>{state.totalKills}</strong> 體
+              <div className="arena3d-kills-row">
+                <div className="arena3d-kills" data-testid="arena3d-kills">
+                  擊破 <strong>{state.totalKills}</strong> 體
+                </div>
+                {state.feverActive ? (
+                  <span className="arena3d-fever-pill" data-testid="arena3d-fever-pill">
+                    🔥 無雙覺醒 ×{ARENA_TUNING.FEVER_KILL_MULT}
+                  </span>
+                ) : null}
               </div>
             </div>
             {revenge ? (
@@ -1468,6 +1734,29 @@ export default function BattleArena3D(props: {
                 </button>
               </div>
             )}
+            {state.relicOrder.length > 0 ? (
+              <div className="arena3d-relic-belt" data-testid="arena3d-relic-belt" aria-label="已獲得秘寶">
+                {state.relicOrder.map((rid) => {
+                  const spec = getRelicSpec(rid);
+                  const stacks = state.relics[rid] ?? 0;
+                  if (stacks <= 0) return null;
+                  return (
+                    <button
+                      key={rid}
+                      type="button"
+                      className="arena3d-relic-chip"
+                      title={`${spec.name} Lv.${stacks}：${spec.desc}`}
+                      onClick={() =>
+                        showBanner(`${spec.icon} ${spec.name} Lv.${stacks}：${spec.shortEffect}`, "ok", 1400)
+                      }
+                    >
+                      <span aria-hidden="true">{spec.icon}</span>
+                      <span>×{stacks}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {killFlash ? (
               <div className="arena3d-kill-feed" data-testid="arena3d-kill-feed" role="status">
                 {killFlash}
@@ -1571,7 +1860,7 @@ export default function BattleArena3D(props: {
                       className={"arena3d-class-pill" + (active ? " is-on" : "")}
                       data-testid={`arena3d-hero-${h.id}`}
                       aria-pressed={active}
-                      title={`${h.label}：${h.title} / 必殺「${h.ultLabel}」`}
+                      title={`${h.label}：${h.title} / 被動「${h.passiveName}」${h.passiveDesc}`}
                       onClick={() => handleSwitchHeroClass(h.id)}
                     >
                       <span aria-hidden="true">{h.icon}</span>
@@ -1595,9 +1884,12 @@ export default function BattleArena3D(props: {
             </div>
           ) : null}
 
-          {/* Bottom-Left Flag Badges (hidden on ready screen so standby dock stays clean) */}
+          {/* Bottom-Left Zone & Flag Badges */}
           {!isReady ? (
-            <div className="arena3d-flags-bar" aria-label="已奪旗幟">
+            <div className="arena3d-flags-bar" aria-label="目前區域與已奪旗幟">
+              <span className="arena3d-zone-pill" data-testid="arena3d-zone-pill">
+                {currentZone.icon} {currentZone.name}
+              </span>
               {flagNames.map((fn, idx) => {
                 const earned = idx < collectedSlotCount;
                 return (
@@ -1612,13 +1904,91 @@ export default function BattleArena3D(props: {
             </div>
           ) : null}
 
-          {/* Boss Nameplate when active */}
+          {/* Boss Nameplate with 3-segment Shield HP bar when active */}
           {state.bossActive ? (
             <div className="arena3d-boss-plate" data-testid="arena3d-boss-plate">
-              👑 {state.bossName}
+              <div className="arena3d-boss-plate-head">
+                <span>👑 {state.bossName}</span>
+                <span className="arena3d-boss-phase-tag">
+                  {state.bossHp <= 1
+                    ? "必殺終結!"
+                    : state.bossHp === 2
+                      ? "壓制破盾"
+                      : "破甲階段"}{" "}
+                  {Math.max(1, state.bossHp)}/{state.bossMaxHp}
+                </span>
+              </div>
+              <div
+                className="arena3d-boss-hp"
+                data-testid="arena3d-boss-hp"
+                role="progressbar"
+                aria-label="魔王護盾血量"
+                aria-valuenow={Math.max(0, state.bossHp)}
+                aria-valuemin={0}
+                aria-valuemax={state.bossMaxHp}
+              >
+                {Array.from({ length: state.bossMaxHp }, (_, i) => {
+                  const filled = i < Math.max(0, state.bossHp);
+                  const danger = filled && state.bossHp <= 1;
+                  return (
+                    <span
+                      key={i}
+                      className={
+                        "arena3d-boss-hp-seg" +
+                        (filled ? " is-filled" : "") +
+                        (danger ? " is-danger" : "")
+                      }
+                    />
+                  );
+                })}
+              </div>
             </div>
           ) : null}
         </div>
+
+        {/* Non-blocking Floating Relic Draft Bar (keys 1 / 2 / 3 or tap; auto-picks #1 in 8s) */}
+        {state.phase === "playing" && state.pendingRelicChoices.length > 0 ? (
+          <div
+            className="arena3d-relic-draft"
+            data-testid="arena3d-relic-draft"
+            role="region"
+            aria-label="秘寶三選一"
+          >
+            <div className="arena3d-relic-draft-head">
+              <span>✨ 秘寶三選一{!isTouch ? "（按 1 / 2 / 3 秒選）" : ""}</span>
+              <span>{((ARENA_TUNING.RELIC_DRAFT_MS - relicDraftElapsedMs) / 1000).toFixed(1)}s</span>
+            </div>
+            <div className="arena3d-relic-opts">
+              {state.pendingRelicChoices.map((rid, idx) => {
+                const spec = getRelicSpec(rid);
+                const curLv = state.relics[rid] ?? 0;
+                return (
+                  <button
+                    key={rid}
+                    type="button"
+                    className="arena3d-relic-opt"
+                    data-testid={`arena3d-relic-opt-${idx}`}
+                    onClick={() => handleClaimRelic(rid, false)}
+                    title={spec.desc}
+                  >
+                    {!isTouch ? <kbd className="arena3d-relic-kbd">{idx + 1}</kbd> : null}
+                    <span className="arena3d-relic-icon" aria-hidden="true">{spec.icon}</span>
+                    <span className="arena3d-relic-copy">
+                      <strong>{spec.name}</strong>
+                      <small>{spec.shortEffect} · Lv.{curLv}→{Math.min(spec.maxStacks, curLv + 1)}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="arena3d-relic-timer-track" aria-hidden="true">
+              <div
+                className="arena3d-relic-timer-fill"
+                style={{ transform: `scaleX(${relicDraftPct.toFixed(4)})` }}
+              />
+            </div>
+          </div>
+        ) : null}
 
         {/* Ready / Standby Launch Dock */}
         {isReady ? (
@@ -1629,6 +1999,11 @@ export default function BattleArena3D(props: {
                 {readyHeroLabel} · {readyTrackLabel} · {ddaSpec.badge} ·{" "}
                 {state.ruleMode === "arcade" ? `街機 ${readySec}s` : "護心不扣血"}
               </div>
+              {state.skin === "fantasy" ? (
+                <div className="arena3d-class-passive" data-testid="arena3d-class-passive">
+                  被動・<strong>{activeHeroMeta.passiveName}</strong>：{activeHeroMeta.passiveShort}
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="arena3d-start-btn"
@@ -1745,7 +2120,14 @@ export default function BattleArena3D(props: {
                 </div>
               </div>
             ) : (
-              <div className={"arena3d-prompt-panel" + (question.isBossUlt ? " is-boss-ult" : "") + (revenge ? " is-revenge" : "")}>
+              <div
+                className={
+                  "arena3d-prompt-panel" +
+                  (question.isBossUlt ? " is-boss-ult" : "") +
+                  (question.isElite ? " is-elite" : "") +
+                  (revenge ? " is-revenge" : "")
+                }
+              >
                 <div className="arena3d-prompt-meta">
                   <div className="arena3d-meta-left">
                     {revenge ? (
@@ -1753,8 +2135,15 @@ export default function BattleArena3D(props: {
                         🔥 復仇 {revenge.cleared + 1}/{revenge.total} · 免扣心
                       </span>
                     ) : (
-                      <span className={"arena3d-sub-badge" + (question.isBossUlt ? " is-ult" : "")}>
-                        {question.isBossUlt ? "👑 必殺題 · 免扣心" : question.subLabel}
+                      <span
+                        className={
+                          "arena3d-sub-badge" +
+                          (question.isBossUlt ? " is-ult" : question.isElite ? " is-elite" : "")
+                        }
+                      >
+                        {question.isBossUlt
+                          ? (question.subLabel || "👑 魔王戰 · 免扣心")
+                          : question.subLabel}
                       </span>
                     )}
                     <span
@@ -1912,7 +2301,14 @@ export default function BattleArena3D(props: {
                 🛡️ 備戰就緒 · 選好職業／難度／軌道後點「開始戰鬥」{!isTouch ? "或按 Enter／Space" : ""}
               </div>
             ) : (
-              <div className={"arena3d-mobile-prompt" + (question.isBossUlt ? " is-boss-ult" : "") + (revenge ? " is-revenge" : "")}>
+              <div
+                className={
+                  "arena3d-mobile-prompt" +
+                  (question.isBossUlt ? " is-boss-ult" : "") +
+                  (question.isElite ? " is-elite" : "") +
+                  (revenge ? " is-revenge" : "")
+                }
+              >
                 {question.phraseChars && question.phraseChars.length > 0 ? (
                   <div
                     className="arena3d-mobile-phrase-strip"
@@ -2062,6 +2458,25 @@ export default function BattleArena3D(props: {
                 <div><span>正確率</span><strong>{accuracyPct}%</strong></div>
                 <div><span>等級</span><strong>Lv.{state.level}</strong></div>
               </div>
+              {state.relicOrder.length > 0 ? (
+                <div className="arena3d-gameover-relics" data-testid="arena3d-gameover-relics">
+                  <span className="arena3d-go-label">秘寶構築</span>
+                  <div className="arena3d-go-chips">
+                    {state.relicOrder.slice(0, 6).map((rid) => {
+                      const spec = getRelicSpec(rid);
+                      const stacks = state.relics[rid] ?? 0;
+                      return (
+                        <span key={rid} className="arena3d-go-chip is-relic" title={spec.desc}>
+                          {spec.icon} {spec.name}×{stacks}
+                        </span>
+                      );
+                    })}
+                    {state.relicOrder.length > 6 ? (
+                      <span className="arena3d-go-more">+{state.relicOrder.length - 6}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               {sessionMistakes.length > 0 ? (
                 <div className="arena3d-gameover-mistakes" data-testid="arena3d-gameover-mistakes">
                   <span className="arena3d-go-label">本局錯題（{sessionMistakes.length}）</span>

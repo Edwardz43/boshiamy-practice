@@ -101,6 +101,15 @@ const readyAfterWait = await p.evaluate(() => ({
 }));
 assert.equal(readyAfterWait.phase, "ready", "arena must stay in ready phase without auto-starting");
 assert.equal(readyAfterWait.hearts, 3, "hearts must stay full while waiting in ready phase");
+// Verify class passive displayed and updates when switching classes in ready screen
+const passiveKnight = await p.locator('[data-testid="arena3d-class-passive"]').textContent();
+assert.match(passiveKnight ?? "", /聖光護盾/, "expected knight passive on ready card");
+await p.click('[data-testid="arena3d-hero-mage"]');
+await waitForModels(p, "fantasy", "desktop-ready-mage", "mage");
+const passiveMage = await p.locator('[data-testid="arena3d-class-passive"]').textContent();
+assert.match(passiveMage ?? "", /奧術迴響/, "expected mage passive on ready card");
+await p.click('[data-testid="arena3d-hero-knight"]');
+await waitForModels(p, "fantasy", "desktop-ready-knight-back", "knight");
 await p.screenshot({ path: path.join(SHOT_DIR, "00-fantasy-ready.png") });
 
 // Click Start button to begin battle
@@ -209,6 +218,73 @@ await p.click('[data-testid="arena3d-short-focus-all"]');
 await p.click('[data-testid="arena3d-track-chars"]');
 assert.equal(await p.locator('[data-testid="arena3d-subfilter-row"]').count(), 0, "sub-filter row must hide back on chars track");
 console.log("desktop War Record Scroll & sub-filters ok");
+
+// 22. Gameplay deepening UI: 6th track Raid, 3-HP Boss Bar, Zone 1/2 ambience, Fever aura, Relic Draft key-1 claim
+await p.click('[data-testid="arena3d-track-raid"]');
+await p.waitForTimeout(260);
+const raidQ = await p.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+assert.equal(raidQ.track, "raid", "expected raid track question");
+await p.screenshot({ path: path.join(SHOT_DIR, "22-desktop-raid.png") });
+
+// Boss 3-HP bar & break demo (3 -> 2 -> 1)
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.forceBossUltDemo();
+});
+await p.waitForSelector('[data-testid="arena3d-boss-hp"]', { timeout: 5000 });
+await p.waitForTimeout(380);
+assert.equal(await p.locator('[data-testid="arena3d-boss-hp"]').getAttribute("aria-valuenow"), "3");
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.triggerBossHitDemo(2);
+});
+await p.waitForTimeout(160);
+assert.equal(await p.locator('[data-testid="arena3d-boss-hp"]').getAttribute("aria-valuenow"), "2");
+await p.screenshot({ path: path.join(SHOT_DIR, "23-desktop-boss-3hp.png") });
+
+// Zone 1 (秘法星殿) + Fever Awakening + Floating Relic Draft (keyboard 1 claim)
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.setBossActive(false);
+  window.__ARENA3D_DEBUG__.setZoneIndex(1);
+  window.__ARENA3D_DEBUG__.setFeverActive(true);
+  window.__ARENA3D_DEBUG__.triggerRelicDraftDemo();
+});
+await p.waitForSelector('[data-testid="arena3d-relic-draft"]', { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena3d-fever-pill"]', { timeout: 5000 });
+await p.waitForTimeout(350);
+const zone1Text = await p.locator('[data-testid="arena3d-zone-pill"]').textContent();
+assert.match(zone1Text ?? "", /秘法星殿/, "expected zone 1 label 秘法星殿");
+const draftBlur = await p.evaluate(() => {
+  const el = document.querySelector(".arena3d-relic-draft");
+  if (!el) return "missing";
+  const cs = getComputedStyle(el);
+  return cs.backdropFilter || cs.webkitBackdropFilter || "none";
+});
+assert.equal(draftBlur, "none", "relic draft bar must not use backdrop-filter over 60fps WebGL canvas");
+await p.screenshot({ path: path.join(SHOT_DIR, "24-desktop-zone1-fever-relic.png") });
+
+await p.keyboard.press("1");
+await p.waitForTimeout(180);
+assert.equal(await p.locator('[data-testid="arena3d-relic-draft"]').count(), 0, "pressing 1 should claim relic and dismiss draft bar");
+assert.ok(await p.locator('[data-testid="arena3d-relic-belt"]').isVisible(), "claimed relic should appear in relic belt");
+
+// Zone 2 (霜盾玄廊) ambience check & draw call budget
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.setZoneIndex(2);
+});
+await p.waitForTimeout(300);
+const zone2Text = await p.locator('[data-testid="arena3d-zone-pill"]').textContent();
+assert.match(zone2Text ?? "", /霜盾玄廊/, "expected zone 2 label 霜盾玄廊");
+const zone2Diag = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+if (zone2Diag.backend === "webgl2") {
+  assert.ok(zone2Diag.calls < 200, "desktop deepened draw calls out of budget: " + zone2Diag.calls);
+}
+await p.screenshot({ path: path.join(SHOT_DIR, "25-desktop-zone2-frost.png") });
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.setZoneIndex(0);
+  window.__ARENA3D_DEBUG__.setFeverActive(false);
+});
+await p.click('[data-testid="arena3d-track-chars"]');
+await p.waitForTimeout(180);
+console.log("desktop deepening (raid, 3-HP boss, zones, fever, relic draft) ok, calls:", zone2Diag.calls);
 
 // 2. Desktop Knight 2s Crit golden crescent slash + floating impact callout
 await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
@@ -662,7 +738,7 @@ const mobilePhraseMetrics = await mp.evaluate(() => ({
   tracks: document.querySelectorAll('[data-testid^="arena3d-track-"]').length,
 }));
 assert.equal(mobilePhraseMetrics.inputs, 0, "mobile phrases arena MUST have zero <input>/<textarea>");
-assert.equal(mobilePhraseMetrics.tracks, 5, "expected 5 arena tracks on mobile");
+assert.equal(mobilePhraseMetrics.tracks, 6, "expected 6 arena tracks on mobile");
 assert.ok(mobilePhraseMetrics.scrollW <= mobilePhraseMetrics.innerW + 1, "mobile phrases overflow: " + JSON.stringify(mobilePhraseMetrics));
 const mobilePhraseDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile phrase metrics:", JSON.stringify(mobilePhraseMetrics), "diag:", JSON.stringify(mobilePhraseDiag));

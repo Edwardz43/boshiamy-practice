@@ -12,7 +12,7 @@ import { formatCodeRoots } from "./simplifiedLogic";
 
 export type ArenaSkin = "mecha" | "fantasy";
 export type FantasyHeroClass = "knight" | "mage" | "barbarian" | "rogue";
-export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak";
+export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak" | "raid";
 export type ArenaRootFocus = "all" | "硬背" | "簡速" | "易混";
 export type ArenaShortFocus = ShortMemoryGroup;
 export type ArenaRuleMode = "arcade" | "zen";
@@ -24,11 +24,39 @@ export type ArenaAttackKind =
   | "iaido"
   | "phrase-step"
   | "arcane"
+  | "boss-break"
   | "ult"
   | "hit"
   | "crit";
 export type ArenaDdaTier = 1 | 2 | 3 | 4 | 5;
 export type ArenaDiffMode = "auto" | "t1" | "t2" | "t3" | "t4" | "t5";
+
+export type ArenaZoneSpec = {
+  index: number;
+  id: string;
+  flag: string;
+  name: string;
+  icon: string;
+};
+
+export type ArenaRelicId =
+  | "crit_window"
+  | "kill_power"
+  | "ult_charge"
+  | "aegis_shield"
+  | "boss_breaker"
+  | "iaido_mastery"
+  | "arcane_echo"
+  | "life_chalice";
+
+export type ArenaRelicSpec = {
+  id: ArenaRelicId;
+  icon: string;
+  name: string;
+  shortEffect: string;
+  desc: string;
+  maxStacks: number;
+};
 
 export type ArenaDdaState = {
   mode: ArenaDiffMode;
@@ -79,6 +107,9 @@ export type ArenaQuestion = {
   baseSkillTier: ArenaSkillTier;
   ddaTier: ArenaDdaTier;
   isDailyAdvanced?: boolean;
+  isElite?: boolean;
+  bossStep?: 1 | 2 | 3;
+  raidRole?: "mob" | "elite" | "weak" | "boss-break" | "boss-phrase" | "boss-ult";
   prompt: string;
   subLabel?: string;
   codes: string[];
@@ -132,8 +163,18 @@ export type ArenaState = {
   ultTarget: number;
   bossActive: boolean;
   bossName: string;
+  bossHp: number;
+  bossMaxHp: number;
   flags: number;
   maxFlags: number;
+  zoneIndex: number;
+  feverActive: boolean;
+  shieldCharges: number;
+  classCounter: number;
+  raidStep: number;
+  relics: Partial<Record<ArenaRelicId, number>>;
+  relicOrder: ArenaRelicId[];
+  pendingRelicChoices: ArenaRelicId[];
   answered: number;
   correct: number;
   critCount: number;
@@ -158,6 +199,13 @@ export type ArenaResolution = {
   phraseStep?: { index: number; total: number; ch: string };
   nextQuestion?: ArenaQuestion;
   ddaChanged?: { from: ArenaDdaTier; to: ArenaDdaTier };
+  bossHit?: { remainingHp: number; maxHp: number; damage: number };
+  feverTriggered?: boolean;
+  shieldBlocked?: boolean;
+  passiveTriggered?: string;
+  extraBurst?: boolean;
+  zoneChanged?: ArenaZoneSpec;
+  relicDraft?: ArenaRelicId[];
   event: ArenaCombatEvent;
   levelUp: boolean;
   bossSpawned: boolean;
@@ -320,6 +368,8 @@ const DAILY_SOURCE_CHARS: readonly string[] = (() => {
 
 export const ARENA_TUNING = {
   MAX_HEARTS: 3,
+  MAX_HEARTS_CAP: 5,
+  MAX_SHIELDS: 2,
   ULT_TARGET: 10,
   CRIT_WINDOW_MS: 2000,
   BASE_TIME_DESKTOP_MS: 5500,
@@ -328,6 +378,9 @@ export const ARENA_TUNING = {
   PHRASE_TIME_MOBILE_MS: 7400,
   BOSS_TIME_DESKTOP_MS: 8500,
   BOSS_TIME_MOBILE_MS: 10000,
+  BOSS_MAX_HP: 3,
+  BOSS_BREAK_BASE_KILLS: 22,
+  BOSS_BREAK_CRIT_KILLS: 36,
   MAX_FLAGS: 4,
   KILLS_PER_LEVEL: 120,
   PHRASE_STEP_KILLS: 5,
@@ -336,6 +389,14 @@ export const ARENA_TUNING = {
   PHRASE_LONG_KILLS: 42,
   PHRASE_LONG_CRIT_KILLS: 72,
   PHRASE_LONG_ULT_GAIN: 3,
+  FEVER_COMBO: 15,
+  FEVER_COMBO_CHALICE: 10,
+  FEVER_KILL_MULT: 1.35,
+  KNIGHT_SHIELD_COMBO: 8,
+  RELIC_SHIELD_COMBO: 12,
+  ROGUE_CRIT_WINDOW_MULT: 1.35,
+  ELITE_BONUS_KILLS: 12,
+  RELIC_DRAFT_MS: 8000,
 } as const;
 
 export const ARENA_SKILL_TIERS: Record<
@@ -369,6 +430,7 @@ export const ARENA_TRACKS: {
   { id: "short", label: "簡碼", powerLabel: "2×", skillTier: "iaido", desc: "居合瞬斬 2.0× · 雙倍集氣＋高階閃斬特效" },
   { id: "phrases", label: "詞彙", powerLabel: "3×", skillTier: "arcane", desc: "奧義連攜 3.0× · 逐字蓄力完詞引爆全場大招" },
   { id: "weak", label: "弱點", powerLabel: "1.8×", skillTier: "purify", desc: "破邪淨化 1.8× · 錯字＋生字本專攻＋雙倍集氣" },
+  { id: "raid", label: "副本", powerLabel: "混戰", skillTier: "heavy", desc: "副本混戰 · 常用字清怪 → 菁英簡碼居合 → 魔王詞彙連攜" },
 ];
 
 export const FANTASY_HEROES: {
@@ -378,12 +440,70 @@ export const FANTASY_HEROES: {
   icon: string;
   title: string;
   ultLabel: string;
+  passiveName: string;
+  passiveShort: string;
+  passiveDesc: string;
 }[] = [
-  { id: "knight", label: "⚔️ 聖騎士", shortLabel: "騎士", icon: "⚔️", title: "聖光劍氣斬", ultLabel: "天降聖光柱" },
-  { id: "mage", label: "🪄 魔導師", shortLabel: "魔導", icon: "🪄", title: "奧術星彈", ultLabel: "雙星隕石雨" },
-  { id: "barbarian", label: "🪓 狂戰士", shortLabel: "狂戰", icon: "🪓", title: "烈焰巨斧斬", ultLabel: "360° 熔岩旋風" },
-  { id: "rogue", label: "🗡️ 暗影遊俠", shortLabel: "遊俠", icon: "🗡️", title: "疾風雙影斬", ultLabel: "翡翠刃舞" },
+  {
+    id: "knight",
+    label: "⚔️ 聖騎士",
+    shortLabel: "騎士",
+    icon: "⚔️",
+    title: "聖光劍氣斬",
+    ultLabel: "天降聖光柱",
+    passiveName: "聖光護盾",
+    passiveShort: "8連斬凝盾擋錯",
+    passiveDesc: "每 8 連斬凝結 1 層護盾（抵擋失誤扣心並保留半數連斬；護心滿盾擊破 +15%）。",
+  },
+  {
+    id: "mage",
+    label: "🪄 魔導師",
+    shortLabel: "魔導",
+    icon: "🪄",
+    title: "奧術星彈",
+    ultLabel: "雙星隕石雨",
+    passiveName: "奧術迴響",
+    passiveShort: "2次爆擊雙連爆",
+    passiveDesc: "爆擊／居合／奧義累積迴響，每 2 次觸發雙連爆（+35% 擊破與額外 +1 氣；完詞必觸發）。",
+  },
+  {
+    id: "barbarian",
+    label: "🪓 狂戰士",
+    shortLabel: "狂戰",
+    icon: "🪓",
+    title: "烈焰巨斧斬",
+    ultLabel: "360° 熔岩旋風",
+    passiveName: "血怒狂擊",
+    passiveShort: "連斬最高+40%傷",
+    passiveDesc: "每 5 連斬 +8% 擊破（最高 +40%）；剩 1 心或護心 15 連斬再 +25% 狂怒增傷。",
+  },
+  {
+    id: "rogue",
+    label: "🗡️ 暗影遊俠",
+    shortLabel: "遊俠",
+    icon: "🗡️",
+    title: "疾風雙影斬",
+    ultLabel: "翡翠刃舞",
+    passiveName: "疾風破綻",
+    passiveShort: "爆擊窗+35%＋影襲",
+    passiveDesc: "爆擊窗延長 +35%，每 3 次爆擊觸發影襲追擊（+25% 擊破與額外 +1 氣）。",
+  },
 ];
+
+export const ARENA_ZONES: Record<ArenaSkin, readonly ArenaZoneSpec[]> = {
+  fantasy: [
+    { index: 0, id: "embers", flag: "聖焰", name: "聖焰中庭", icon: "🔥" },
+    { index: 1, id: "arcane", flag: "秘法", name: "秘法星殿", icon: "🔮" },
+    { index: 2, id: "frost", flag: "霜盾", name: "霜盾玄廊", icon: "❄️" },
+    { index: 3, id: "dawn", flag: "晨曦", name: "晨曦聖域", icon: "🌅" },
+  ],
+  mecha: [
+    { index: 0, id: "plasma", flag: "電漿", name: "電漿核心", icon: "⚡" },
+    { index: 1, id: "flare", flag: "烈焰", name: "烈焰軌道", icon: "🔥" },
+    { index: 2, id: "super", flag: "超導", name: "超導穹頂", icon: "❄️" },
+    { index: 3, id: "star", flag: "星輝", name: "星輝艦橋", icon: "🌟" },
+  ],
+};
 
 export const ARENA_FLAGS: Record<ArenaSkin, readonly string[]> = {
   mecha: ["電漿", "烈焰", "超導", "星輝"],
@@ -395,6 +515,83 @@ export const ARENA_BOSS_NAMES: Record<ArenaSkin, readonly string[]> = {
   fantasy: ["骸骨大將軍", "冥炎骨王", "深淵死靈王", "黑曜魔將"],
 };
 
+export const ARENA_RELICS: readonly ArenaRelicSpec[] = [
+  {
+    id: "crit_window",
+    icon: "🪶",
+    name: "疾風羽毛",
+    shortEffect: "爆擊窗 +0.4s",
+    desc: "每層爆擊判定窗延長 0.4 秒，更穩定打出高爆發爆擊。",
+    maxStacks: 3,
+  },
+  {
+    id: "kill_power",
+    icon: "🔥",
+    name: "戰神印記",
+    shortEffect: "全擊破 +25%",
+    desc: "每層讓所有招式擊破數提升 25%。",
+    maxStacks: 3,
+  },
+  {
+    id: "ult_charge",
+    icon: "💎",
+    name: "聚能水晶",
+    shortEffect: "加速集氣",
+    desc: "1 層每 2 次爆擊 +1 氣；2 層每次爆擊 +1 氣；3 層每次命中 +1 氣。",
+    maxStacks: 3,
+  },
+  {
+    id: "aegis_shield",
+    icon: "🛡️",
+    name: "聖光盾紋",
+    shortEffect: "立刻 +1 護盾",
+    desc: "立刻補充 1 層聖光護盾（上限 2 層），之後每 12 連斬自動補盾。",
+    maxStacks: 3,
+  },
+  {
+    id: "boss_breaker",
+    icon: "⚒️",
+    name: "破城重錘",
+    shortEffect: "爆擊雙倍破盾",
+    desc: "魔王戰爆擊造成 2 點破盾傷害；2 層以上連普通破盾也 +20% 擊破。",
+    maxStacks: 3,
+  },
+  {
+    id: "iaido_mastery",
+    icon: "⚡",
+    name: "拔刀古卷",
+    shortEffect: "居合 +40%／+1氣",
+    desc: "簡碼居合瞬斬擊破每層 +40%，並額外獲得 +1 必殺氣。",
+    maxStacks: 3,
+  },
+  {
+    id: "arcane_echo",
+    icon: "🌟",
+    name: "奧義星盤",
+    shortEffect: "奧義／必殺 +40%",
+    desc: "詞彙奧義與必殺討伐擊破每層提升 40%。",
+    maxStacks: 3,
+  },
+  {
+    id: "life_chalice",
+    icon: "💖",
+    name: "生命聖杯",
+    shortEffect: "回心／升上限",
+    desc: "立刻回復 1 心（滿心則上限 +1，最多 5 心）；護心模式覺醒門檻降至 10 連斬。",
+    maxStacks: 3,
+  },
+];
+
+export function zoneForIndex(skin: ArenaSkin, index: number): ArenaZoneSpec {
+  const list = ARENA_ZONES[skin];
+  const normalized = ((Math.floor(index) % list.length) + list.length) % list.length;
+  return list[normalized];
+}
+
+export function getRelicSpec(id: ArenaRelicId): ArenaRelicSpec {
+  return ARENA_RELICS.find((r) => r.id === id) ?? ARENA_RELICS[0];
+}
+
 export function isArenaSkin(v: string | null | undefined): v is ArenaSkin {
   return v === "mecha" || v === "fantasy";
 }
@@ -404,7 +601,7 @@ export function isFantasyHeroClass(v: string | null | undefined): v is FantasyHe
 }
 
 export function isArenaTrack(v: string | null | undefined): v is ArenaTrack {
-  return v === "roots" || v === "chars" || v === "short" || v === "phrases" || v === "weak";
+  return v === "roots" || v === "chars" || v === "short" || v === "phrases" || v === "weak" || v === "raid";
 }
 
 export function isArenaRuleMode(v: string | null | undefined): v is ArenaRuleMode {
@@ -513,8 +710,18 @@ export function createArenaState(opts?: {
     ultTarget: ARENA_TUNING.ULT_TARGET,
     bossActive: false,
     bossName: bossNameForCycle(skin, 0),
+    bossHp: 0,
+    bossMaxHp: ARENA_TUNING.BOSS_MAX_HP,
     flags: 0,
     maxFlags: ARENA_TUNING.MAX_FLAGS,
+    zoneIndex: 0,
+    feverActive: false,
+    shieldCharges: 0,
+    classCounter: 0,
+    raidStep: 0,
+    relics: {},
+    relicOrder: [],
+    pendingRelicChoices: [],
     answered: 0,
     correct: 0,
     critCount: 0,
@@ -531,6 +738,84 @@ export function startArenaBattle(prev: ArenaState): ArenaState {
     hearts: prev.maxHearts,
     lastFeedback: "",
     lastVerdict: null,
+  };
+}
+
+export function getEffectiveCritWindowMs(
+  baseCritMs: number,
+  timeLimitMs: number,
+  opts?: {
+    skin?: ArenaSkin;
+    heroClass?: FantasyHeroClass;
+    relics?: Partial<Record<ArenaRelicId, number>>;
+  },
+): number {
+  let crit = baseCritMs;
+  if ((opts?.skin ?? "fantasy") === "fantasy" && opts?.heroClass === "rogue") {
+    crit *= ARENA_TUNING.ROGUE_CRIT_WINDOW_MULT;
+  }
+  const featherStacks = opts?.relics?.crit_window ?? 0;
+  if (featherStacks > 0) {
+    crit += featherStacks * 400;
+  }
+  return Math.round(Math.min(crit, timeLimitMs * 0.85));
+}
+
+export function drawRelicChoices(
+  relics: Partial<Record<ArenaRelicId, number>>,
+  rng: () => number = Math.random,
+): ArenaRelicId[] {
+  const pool = ARENA_RELICS.filter((r) => (relics[r.id] ?? 0) < r.maxStacks).map((r) => r.id);
+  const picked: ArenaRelicId[] = [];
+  const bag = pool.slice();
+  while (picked.length < 3 && bag.length > 0) {
+    const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * bag.length);
+    picked.push(bag.splice(idx, 1)[0]);
+  }
+  return picked;
+}
+
+export function claimArenaRelic(
+  prev: ArenaState,
+  relicId: ArenaRelicId,
+): { state: ArenaState; relic: ArenaRelicSpec; stacks: number } {
+  const spec = getRelicSpec(relicId);
+  const curStacks = prev.relics[relicId] ?? 0;
+  const nextStacks = Math.min(spec.maxStacks, curStacks + 1);
+  const nextRelics: Partial<Record<ArenaRelicId, number>> = {
+    ...prev.relics,
+    [relicId]: nextStacks,
+  };
+  const nextOrder = prev.relicOrder.includes(relicId)
+    ? prev.relicOrder.slice()
+    : [...prev.relicOrder, relicId];
+  let nextHearts = prev.hearts;
+  let nextMaxHearts = prev.maxHearts;
+  let nextShields = prev.shieldCharges;
+  if (relicId === "aegis_shield") {
+    nextShields = Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + 1);
+  } else if (relicId === "life_chalice") {
+    if (prev.hearts < prev.maxHearts) {
+      nextHearts = Math.min(prev.maxHearts, prev.hearts + 1);
+    } else if (prev.maxHearts < ARENA_TUNING.MAX_HEARTS_CAP) {
+      nextMaxHearts = prev.maxHearts + 1;
+      nextHearts = prev.hearts + 1;
+    }
+  }
+  const label = `獲得秘寶「${spec.icon} ${spec.name}」Lv.${nextStacks}（${spec.shortEffect}）`;
+  return {
+    state: {
+      ...prev,
+      hearts: nextHearts,
+      maxHearts: nextMaxHearts,
+      shieldCharges: nextShields,
+      relics: nextRelics,
+      relicOrder: nextOrder,
+      pendingRelicChoices: [],
+      lastFeedback: label,
+    },
+    relic: spec,
+    stacks: nextStacks,
   };
 }
 
@@ -1065,6 +1350,13 @@ export function drawNextArenaQuestion(opts: {
   isBossUlt: boolean;
   recentKeys?: readonly string[];
   rng?: () => number;
+  skin?: ArenaSkin;
+  heroClass?: FantasyHeroClass;
+  relics?: Partial<Record<ArenaRelicId, number>>;
+  bossHp?: number;
+  bossMaxHp?: number;
+  raidStep?: number;
+  isElite?: boolean;
 }): { question: ArenaQuestion; key: string } {
   const rng = opts.rng ?? Math.random;
   const recent = opts.recentKeys ?? [];
@@ -1074,24 +1366,178 @@ export function drawNextArenaQuestion(opts: {
   const slowChars = opts.data.slowChars ?? {};
   const missChars = opts.data.missChars ?? {};
   const missRoots = opts.data.missRoots ?? {};
+  const critOpts = {
+    skin: opts.skin ?? "fantasy",
+    heroClass: opts.heroClass,
+    relics: opts.relics,
+  };
+  const applyCrit = (q: ArenaQuestion): ArenaQuestion => ({
+    ...q,
+    critWindowMs: getEffectiveCritWindowMs(q.critWindowMs, q.timeLimitMs, critOpts),
+  });
 
-  // Boss Ultimate: only Lv.4 (35%) and Lv.5 (100%) pull curated BOSS_CHARS (excluding 麤/龘)
+  // Boss Battle (3-segment shield break -> finish)
   if (opts.isBossUlt) {
+    const maxHp = Math.max(1, opts.bossMaxHp ?? ARENA_TUNING.BOSS_MAX_HP);
+    const curHp = opts.bossHp != null && opts.bossHp > 0 ? Math.min(maxHp, opts.bossHp) : maxHp;
+    const rawStep = maxHp - curHp + 1;
+    const bossStep: 1 | 2 | 3 = rawStep >= 3 ? 3 : rawStep === 2 ? 2 : 1;
+
+    // Raid track Step 2: 2-char phrase suppression combo
+    if (opts.data.track === "raid" && bossStep === 2 && built.phrases.length > 0) {
+      const twoCharPhrases = built.phrases.filter((p) => p.chars.length === 2);
+      const phrasePool = twoCharPhrases.length > 0 ? twoCharPhrases : built.phrases;
+      const phrase = pickFromList(phrasePool, (p) => `phrase:${p.text}`, recent, rng);
+      const pq = makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile);
+      const timeLimitMs = opts.isMobile
+        ? ARENA_TUNING.BOSS_TIME_MOBILE_MS
+        : ARENA_TUNING.BOSS_TIME_DESKTOP_MS;
+      return {
+        question: applyCrit({
+          ...pq,
+          isBossUlt: true,
+          bossStep: 2,
+          raidRole: "boss-phrase",
+          baseSkillTier: "arcane",
+          subLabel: `👑 魔王戰 2/${maxHp} · 詞彙壓制（免扣心）`,
+          timeLimitMs,
+        }),
+        key: `boss-phrase:${phrase.text}`,
+      };
+    }
+
     const useHardBoss =
       built.bossHardChars.length > 0 &&
-      spec.bossHardRate > 0 &&
-      (spec.bossHardRate >= 1 || rng() < spec.bossHardRate);
-    const bossPool = useHardBoss ? built.bossHardChars : built.bossChars;
+      (bossStep === 3
+        ? spec.bossHardRate > 0 && (spec.bossHardRate >= 1 || rng() < spec.bossHardRate)
+        : spec.bossHardRate >= 1 || (spec.bossHardRate > 0 && rng() < spec.bossHardRate * 0.6));
+    const bossPool =
+      bossStep === 1 && opts.data.track === "raid" && built.dailyAdvancedChars.length > 0
+        ? built.dailyAdvancedChars
+        : useHardBoss
+          ? built.bossHardChars
+          : built.bossChars;
     const item = pickFromList(bossPool, (c) => c.c, recent, rng);
+    const subLabel =
+      bossStep === 3 || curHp === 1
+        ? `👑 魔王戰 ${bossStep}/${maxHp} · 必殺終結（免扣心）`
+        : bossStep === 2
+          ? `👑 魔王戰 ${bossStep}/${maxHp} · 壓制破盾（免扣心）`
+          : `👑 魔王戰 ${bossStep}/${maxHp} · 破甲擊（免扣心）`;
+    const baseQ = makeCharQuestion(opts.id, item, opts.data.reps, {
+      track: opts.data.track,
+      ddaTier,
+      isMobile: opts.isMobile,
+      isShort: false,
+      isBossUlt: true,
+    });
     return {
-      question: makeCharQuestion(opts.id, item, opts.data.reps, {
-        track: opts.data.track,
-        ddaTier,
-        isMobile: opts.isMobile,
-        isShort: false,
-        isBossUlt: true,
+      question: applyCrit({
+        ...baseQ,
+        bossStep,
+        raidRole: bossStep === 3 ? "boss-ult" : "boss-break",
+        subLabel,
       }),
       key: `boss:${item.c}`,
+    };
+  }
+
+  // Raid track wave rhythm: mob chars -> weak (if any) -> mob -> elite short-code iaido
+  if (opts.data.track === "raid") {
+    const step = Math.max(0, Math.floor(opts.raidStep ?? 0));
+    const wantElite = Boolean(opts.isElite) || step % 4 === 3;
+    const wantWeak = !wantElite && step % 4 === 1 && (built.weakChars.length > 0 || built.weakRoots.length > 0);
+    if (wantElite) {
+      const shortBuilt = buildArenaPool({ ...opts.data, track: "short" });
+      const eliteItem = pickFromList(shortBuilt.chars, (c) => c.c, recent, rng);
+      const isShort =
+        trueShortCodes(eliteItem).length > 0 ||
+        (eliteItem.k.length > 0 && eliteItem.k.every((c) => c.length === 2));
+      const baseQ = makeCharQuestion(opts.id, eliteItem, opts.data.reps, {
+        track: "short",
+        ddaTier,
+        isMobile: opts.isMobile,
+        isShort,
+        isBossUlt: false,
+      });
+      return {
+        question: applyCrit({
+          ...baseQ,
+          track: "raid",
+          isElite: true,
+          raidRole: "elite",
+          subLabel: "⚡ 菁英破綻 · 簡碼居合",
+        }),
+        key: `elite:${eliteItem.c}`,
+      };
+    }
+    if (wantWeak) {
+      const weakBuilt = buildArenaPool({ ...opts.data, track: "weak" });
+      if (weakBuilt.weakChars.length > 0) {
+        const wItem = pickWeighted(
+          weakBuilt.weakChars,
+          (c) => c.c,
+          (c) => 1 + (missChars[c.c] ?? 0) * 4,
+          recent,
+          rng,
+        );
+        const baseQ = makeCharQuestion(opts.id, wItem, opts.data.reps, {
+          track: "weak",
+          ddaTier,
+          isMobile: opts.isMobile,
+          isShort: false,
+          isBossUlt: false,
+        });
+        return {
+          question: applyCrit({
+            ...baseQ,
+            track: "raid",
+            raidRole: "weak",
+            subLabel: "✨ 副本弱點 · 破邪淨化",
+          }),
+          key: `weak:${wItem.c}`,
+        };
+      }
+      if (weakBuilt.weakRoots.length > 0) {
+        const r = pickWeighted(
+          weakBuilt.weakRoots,
+          (x) => `${x.key.toLowerCase()}:${x.glyph}`,
+          (x) => 1 + (missRoots[`${x.key.toLowerCase()}:${x.glyph}`] ?? 0) * 3,
+          recent,
+          rng,
+        );
+        const rq = makeRootQuestion(opts.id, r, ddaTier, opts.isMobile, { isWeak: true });
+        return {
+          question: applyCrit({
+            ...rq,
+            track: "raid",
+            raidRole: "weak",
+            subLabel: "✨ 副本弱點字根",
+          }),
+          key: `${r.key.toLowerCase()}:${r.glyph}`,
+        };
+      }
+    }
+    const mobPool = built.chars;
+    const item =
+      spec.dailyAdvancedRate > 0 && built.dailyAdvancedChars.length > 0 && rng() < spec.dailyAdvancedRate
+        ? pickFromList(built.dailyAdvancedChars, (c) => c.c, recent, rng)
+        : pickFromList(mobPool, (c) => c.c, recent, rng);
+    const baseQ = makeCharQuestion(opts.id, item, opts.data.reps, {
+      track: "chars",
+      ddaTier,
+      isMobile: opts.isMobile,
+      isShort: false,
+      isBossUlt: false,
+    });
+    return {
+      question: applyCrit({
+        ...baseQ,
+        track: "raid",
+        raidRole: "mob",
+        subLabel: `🏰 副本清怪 · 常用第 ${item.r} 字`,
+      }),
+      key: `raid:${item.c}`,
     };
   }
 
@@ -1104,7 +1550,7 @@ export function drawNextArenaQuestion(opts: {
       rng,
     );
     return {
-      question: makeRootQuestion(opts.id, r, ddaTier, opts.isMobile),
+      question: applyCrit(makeRootQuestion(opts.id, r, ddaTier, opts.isMobile)),
       key: `${r.key.toLowerCase()}:${r.glyph}`,
     };
   }
@@ -1124,7 +1570,7 @@ export function drawNextArenaQuestion(opts: {
             )
           : pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng);
     return {
-      question: makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile),
+      question: applyCrit(makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile)),
       key: `phrase:${phrase.text}`,
     };
   }
@@ -1147,7 +1593,7 @@ export function drawNextArenaQuestion(opts: {
         rng,
       );
       return {
-        question: makeRootQuestion(opts.id, r, ddaTier, opts.isMobile, { isWeak: true }),
+        question: applyCrit(makeRootQuestion(opts.id, r, ddaTier, opts.isMobile, { isWeak: true })),
         key: `${r.key.toLowerCase()}:${r.glyph}`,
       };
     }
@@ -1164,14 +1610,16 @@ export function drawNextArenaQuestion(opts: {
   ) {
     const item = pickFromList(built.dailyAdvancedChars, (c) => c.c, recent, rng);
     return {
-      question: makeCharQuestion(opts.id, item, opts.data.reps, {
-        track: "chars",
-        ddaTier,
-        isMobile: opts.isMobile,
-        isShort: false,
-        isBossUlt: false,
-        isDailyAdvanced: true,
-      }),
+      question: applyCrit(
+        makeCharQuestion(opts.id, item, opts.data.reps, {
+          track: "chars",
+          ddaTier,
+          isMobile: opts.isMobile,
+          isShort: false,
+          isBossUlt: false,
+          isDailyAdvanced: true,
+        }),
+      ),
       key: item.c,
     };
   }
@@ -1220,13 +1668,15 @@ export function drawNextArenaQuestion(opts: {
     effectiveTrack === "short" &&
     (trueShortCodes(item).length > 0 || (item.k.length > 0 && item.k.every((c) => c.length === 2)));
   return {
-    question: makeCharQuestion(opts.id, item, opts.data.reps, {
-      track: effectiveTrack,
-      ddaTier,
-      isMobile: opts.isMobile,
-      isShort,
-      isBossUlt: false,
-    }),
+    question: applyCrit(
+      makeCharQuestion(opts.id, item, opts.data.reps, {
+        track: effectiveTrack,
+        ddaTier,
+        isMobile: opts.isMobile,
+        isShort,
+        isBossUlt: false,
+      }),
+    ),
     key: item.c,
   };
 }
@@ -1360,12 +1810,173 @@ function applyKillMult(rawKills: number, tier: ArenaDdaTier): number {
   return Math.round(rawKills * ARENA_DDA_TIERS[tier].killMult);
 }
 
+type BuildModifierResult = {
+  kills: number;
+  extraUltGain: number;
+  shieldGain: number;
+  nextClassCounter: number;
+  feverActive: boolean;
+  feverTriggered: boolean;
+  passiveTriggered?: string;
+  extraBurst: boolean;
+};
+
+function getFeverThreshold(state: ArenaState): number {
+  return state.ruleMode === "zen" && (state.relics?.life_chalice ?? 0) > 0
+    ? ARENA_TUNING.FEVER_COMBO_CHALICE
+    : ARENA_TUNING.FEVER_COMBO;
+}
+
+function applyBuildModifiers(
+  prev: ArenaState,
+  opts: {
+    baseKills: number;
+    nextCombo: number;
+    isCrit: boolean;
+    skillTier: ArenaSkillTier;
+    isElite?: boolean;
+    isUlt?: boolean;
+    isBossHit?: boolean;
+    phraseCompleted?: boolean;
+    usedShort?: boolean;
+  },
+): BuildModifierResult {
+  let kills = opts.baseKills;
+  if (opts.isElite) {
+    kills += ARENA_TUNING.ELITE_BONUS_KILLS;
+  }
+
+  let mult = 1;
+  let extraUltGain = 0;
+  let shieldGain = 0;
+  let nextClassCounter = prev.classCounter;
+  let extraBurst = false;
+  const triggers: string[] = [];
+
+  // Fever awakening
+  const feverThreshold = getFeverThreshold(prev);
+  const feverActive = opts.nextCombo >= feverThreshold;
+  const feverTriggered = !prev.feverActive && feverActive;
+  if (feverActive) {
+    mult *= ARENA_TUNING.FEVER_KILL_MULT;
+  }
+
+  // Class passives (fantasy skin only)
+  if (prev.skin === "fantasy") {
+    if (prev.heroClass === "knight") {
+      if (
+        opts.nextCombo > 0 &&
+        opts.nextCombo % ARENA_TUNING.KNIGHT_SHIELD_COMBO === 0 &&
+        prev.shieldCharges < ARENA_TUNING.MAX_SHIELDS
+      ) {
+        shieldGain += 1;
+        triggers.push("🛡️ 凝結聖光護盾");
+      }
+      if (prev.ruleMode === "zen" && prev.shieldCharges >= ARENA_TUNING.MAX_SHIELDS) {
+        mult *= 1.15;
+      }
+    } else if (prev.heroClass === "mage") {
+      const chargesMage =
+        opts.isCrit || opts.skillTier === "iaido" || opts.skillTier === "arcane" || opts.phraseCompleted;
+      if (opts.phraseCompleted) {
+        mult *= 1.35;
+        extraUltGain += 1;
+        extraBurst = true;
+        triggers.push("✨ 奧術雙連爆");
+        nextClassCounter = 0;
+      } else if (chargesMage) {
+        nextClassCounter = prev.classCounter + 1;
+        if (nextClassCounter >= 2) {
+          nextClassCounter = 0;
+          mult *= 1.35;
+          extraUltGain += 1;
+          extraBurst = true;
+          triggers.push("✨ 奧術雙連爆");
+        }
+      }
+    } else if (prev.heroClass === "barbarian") {
+      const rampSteps = Math.min(5, Math.floor(opts.nextCombo / 5));
+      if (rampSteps > 0) {
+        mult *= 1 + rampSteps * 0.08;
+      }
+      const enraged =
+        (prev.ruleMode === "arcade" && prev.hearts <= 1) ||
+        (prev.ruleMode === "zen" && opts.nextCombo >= 15);
+      if (enraged) {
+        mult *= 1.25;
+        triggers.push("🔥 血怒狂擊");
+      }
+    } else if (prev.heroClass === "rogue") {
+      if (opts.isCrit) {
+        nextClassCounter = prev.classCounter + 1;
+        if (nextClassCounter >= 3) {
+          nextClassCounter = 0;
+          mult *= 1.25;
+          extraUltGain += 1;
+          extraBurst = true;
+          triggers.push("🗡️ 影襲追擊");
+        }
+      }
+    }
+  }
+
+  // Relics
+  const r = prev.relics ?? {};
+  const killPowerStacks = r.kill_power ?? 0;
+  if (killPowerStacks > 0) {
+    mult *= 1 + killPowerStacks * 0.25;
+  }
+  const iaidoStacks = r.iaido_mastery ?? 0;
+  if (iaidoStacks > 0 && (opts.skillTier === "iaido" || opts.usedShort)) {
+    mult *= 1 + iaidoStacks * 0.4;
+    extraUltGain += iaidoStacks;
+  }
+  const arcaneStacks = r.arcane_echo ?? 0;
+  if (arcaneStacks > 0 && (opts.skillTier === "arcane" || opts.isUlt || opts.phraseCompleted)) {
+    mult *= 1 + arcaneStacks * 0.4;
+  }
+  const hammerStacks = r.boss_breaker ?? 0;
+  if (hammerStacks >= 2 && opts.isBossHit) {
+    mult *= 1.2;
+  }
+  const ultCrystalStacks = r.ult_charge ?? 0;
+  if (ultCrystalStacks >= 3) {
+    extraUltGain += 1;
+  } else if (ultCrystalStacks === 2 && opts.isCrit) {
+    extraUltGain += 1;
+  } else if (ultCrystalStacks === 1 && opts.isCrit && opts.nextCombo % 2 === 0) {
+    extraUltGain += 1;
+  }
+  const aegisStacks = r.aegis_shield ?? 0;
+  if (
+    aegisStacks > 0 &&
+    shieldGain === 0 &&
+    opts.nextCombo > 0 &&
+    opts.nextCombo % ARENA_TUNING.RELIC_SHIELD_COMBO === 0 &&
+    prev.shieldCharges < ARENA_TUNING.MAX_SHIELDS
+  ) {
+    shieldGain += 1;
+    triggers.push("🛡️ 盾紋補盾");
+  }
+
+  return {
+    kills: Math.round(kills * mult),
+    extraUltGain,
+    shieldGain,
+    nextClassCounter,
+    feverActive,
+    feverTriggered,
+    passiveTriggered: triggers.length > 0 ? triggers.join(" · ") : undefined,
+    extraBurst,
+  };
+}
+
 export function resolveArenaAnswer(
   prev: ArenaState,
   q: ArenaQuestion,
   rawInput: string,
   elapsedMs: number,
-  opts?: { isMobile?: boolean },
+  opts?: { isMobile?: boolean; rng?: () => number },
 ): ArenaResolution {
   const isMobile = Boolean(opts?.isMobile);
   const code = rawInput.trim().toLowerCase();
@@ -1390,19 +2001,201 @@ export function resolveArenaAnswer(
   const nextMaxCombo = Math.max(prev.maxCombo, nextCombo);
   const nextCritCount = prev.critCount + (isCrit ? 1 : 0);
 
-  // 1. Boss Ultimate Question
+  // 1. Boss Battle (3-segment shield break; supports mid-phrase step on Raid Step 2)
   if (q.isBossUlt) {
+    // Mid-phrase charge step during Raid Boss Step 2
+    if (q.phraseChars && q.phraseChars.length > 0 && (q.phraseIndex ?? 0) < q.phraseChars.length - 1) {
+      const nextIdx = (q.phraseIndex ?? 0) + 1;
+      const total = q.phraseChars.length;
+      const nextChar = q.phraseChars[nextIdx];
+      const usedShort = Boolean(q.shortCodes && q.shortCodes.includes(code));
+      const baseKills = applyKillMult(
+        (isCrit ? ARENA_TUNING.PHRASE_STEP_CRIT_KILLS : ARENA_TUNING.PHRASE_STEP_KILLS) +
+          (usedShort ? ARENA_TUNING.PHRASE_SHORT_BONUS_KILLS : 0),
+        prev.dda.tier,
+      );
+      const mods = applyBuildModifiers(prev, {
+        baseKills,
+        nextCombo,
+        isCrit,
+        skillTier: "arcane",
+        usedShort,
+        isBossHit: true,
+      });
+      const nextKills = prev.totalKills + mods.kills;
+      const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
+      const levelUp = nextLevel > prev.level;
+      const label = `魔王壓制蓄力 ${nextIdx}/${total}${isCrit ? "（疾風）" : ""} +${mods.kills} 體`;
+      const nextQuestion: ArenaQuestion = {
+        ...q,
+        prompt: nextChar.ch,
+        subLabel: `👑 魔王戰 ${q.bossStep ?? 2}/${prev.bossMaxHp} · 壓制終結 ${nextIdx + 1}/${total}（免扣心）`,
+        codes: nextChar.codes,
+        selectCodes: nextChar.selectCodes,
+        shortCodes: nextChar.shortCodes,
+        displayCode: nextChar.displayCode,
+        hintText: nextChar.hintText,
+        sourceChar: nextChar.ch,
+        phraseIndex: nextIdx,
+      };
+      return {
+        state: {
+          ...prev,
+          totalKills: nextKills,
+          level: nextLevel,
+          combo: nextCombo,
+          maxCombo: nextMaxCombo,
+          feverActive: mods.feverActive,
+          shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+          classCounter: mods.nextClassCounter,
+          answered: nextAnswered,
+          correct: nextCorrect,
+          critCount: nextCritCount,
+          lastFeedback: label,
+          lastVerdict: isCrit ? "crit" : "ok",
+        },
+        ok: true,
+        isCrit,
+        isUlt: false,
+        usedShort,
+        usedFullOnShort: false,
+        shortUpgraded: usedShort,
+        skillTier: "arcane",
+        attackKind: "phrase-step",
+        skillName: "壓制蓄力",
+        killsGained: mods.kills,
+        phraseCompleted: false,
+        phraseStep: { index: nextIdx, total, ch: nextChar.ch },
+        nextQuestion,
+        feverTriggered: mods.feverTriggered,
+        passiveTriggered: mods.passiveTriggered,
+        extraBurst: mods.extraBurst,
+        event: {
+          id: nextEventSeq++,
+          type: isCrit ? "crit" : "hit",
+          kills: mods.kills,
+          combo: nextCombo,
+          isShort: usedShort,
+          skillTier: "arcane",
+          attackKind: "phrase-step",
+          skillName: "壓制蓄力",
+          chargeRatio: nextIdx / total,
+          label,
+        },
+        levelUp,
+        bossSpawned: false,
+      };
+    }
+
+    const curMaxHp = Math.max(1, prev.bossMaxHp || ARENA_TUNING.BOSS_MAX_HP);
+    const curHp = prev.bossHp > 0 ? prev.bossHp : curMaxHp;
+    const bossBreakerStacks = prev.relics?.boss_breaker ?? 0;
+    const damage = bossBreakerStacks > 0 && isCrit ? 2 : 1;
+    const nextBossHp = Math.max(0, curHp - damage);
+    const usedShort = Boolean(q.shortCodes && q.shortCodes.includes(code));
+
+    if (nextBossHp > 0) {
+      const baseKills = applyKillMult(
+        isCrit ? ARENA_TUNING.BOSS_BREAK_CRIT_KILLS : ARENA_TUNING.BOSS_BREAK_BASE_KILLS,
+        prev.dda.tier,
+      );
+      const mods = applyBuildModifiers(prev, {
+        baseKills,
+        nextCombo,
+        isCrit,
+        skillTier: q.phraseChars ? "arcane" : "heavy",
+        isBossHit: true,
+        phraseCompleted: Boolean(q.phraseChars),
+        usedShort,
+      });
+      const nextKills = prev.totalKills + mods.kills;
+      const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
+      const levelUp = nextLevel > prev.level;
+      const parts = [
+        `⚔️ 破盾 -${damage}！${prev.bossName} 剩餘 ${nextBossHp}/${curMaxHp} · 擊破 ${mods.kills} 體`,
+      ];
+      if (damage >= 2) parts.push("重錘雙倍破盾");
+      if (mods.passiveTriggered) parts.push(mods.passiveTriggered);
+      if (levelUp) parts.push(`升級 Lv.${nextLevel}！`);
+      const label = parts.join(" · ");
+      const nextState: ArenaState = {
+        ...prev,
+        totalKills: nextKills,
+        level: nextLevel,
+        combo: nextCombo,
+        maxCombo: nextMaxCombo,
+        bossActive: true,
+        bossHp: nextBossHp,
+        bossMaxHp: curMaxHp,
+        feverActive: mods.feverActive,
+        shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+        classCounter: mods.nextClassCounter,
+        answered: nextAnswered,
+        correct: nextCorrect,
+        critCount: nextCritCount,
+        lastFeedback: label,
+        lastVerdict: isCrit ? "crit" : "ok",
+      };
+      return {
+        state: nextState,
+        ok: true,
+        isCrit,
+        isUlt: false,
+        usedShort,
+        usedFullOnShort: false,
+        shortUpgraded: usedShort,
+        skillTier: q.phraseChars ? "arcane" : "heavy",
+        attackKind: "boss-break",
+        skillName: damage >= 2 ? "重錘破盾" : "破盾斬",
+        killsGained: mods.kills,
+        phraseCompleted: q.phraseChars ? true : undefined,
+        bossHit: { remainingHp: nextBossHp, maxHp: curMaxHp, damage },
+        feverTriggered: mods.feverTriggered,
+        passiveTriggered: mods.passiveTriggered,
+        extraBurst: mods.extraBurst,
+        event: {
+          id: nextEventSeq++,
+          type: isCrit ? "crit" : "hit",
+          kills: mods.kills,
+          combo: nextCombo,
+          skillTier: q.phraseChars ? "arcane" : "heavy",
+          attackKind: "boss-break",
+          skillName: damage >= 2 ? "重錘破盾" : "破盾斬",
+          label,
+        },
+        levelUp,
+        bossSpawned: false,
+      };
+    }
+
+    // Boss HP reached 0: Ultimate Kill + Flag + Zone Transition + Relic Draft!
     const tierSpec = ARENA_SKILL_TIERS.ult;
     const rawKills = isCrit ? tierSpec.critKills : tierSpec.baseKills;
-    const killsGained = applyKillMult(rawKills, prev.dda.tier);
-    const nextKills = prev.totalKills + killsGained;
+    const baseKills = applyKillMult(rawKills, prev.dda.tier);
+    const mods = applyBuildModifiers(prev, {
+      baseKills,
+      nextCombo,
+      isCrit,
+      skillTier: "ult",
+      isUlt: true,
+      isBossHit: true,
+      usedShort,
+    });
+    const nextKills = prev.totalKills + mods.kills;
     const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
     const levelUp = nextLevel > prev.level;
     const nextFlags = prev.flags + 1;
+    const nextZone = zoneForIndex(prev.skin, nextFlags);
     const flagName = flagNameForIndex(prev.skin, nextFlags - 1);
-    const label = isCrit
-      ? `必殺爆擊！撃破 ${killsGained} 體 · 討伐 ${prev.bossName} · 奪得「${flagName}」旗！`
-      : `必殺發動！撃破 ${killsGained} 體 · 討伐 ${prev.bossName} · 奪得「${flagName}」旗！`;
+    const relicDraft = drawRelicChoices(prev.relics, opts?.rng);
+    const parts = [
+      isCrit
+        ? `必殺爆擊！擊破 ${mods.kills} 體 · 討伐 ${prev.bossName} · 奪得「${flagName}」旗！`
+        : `必殺發動！擊破 ${mods.kills} 體 · 討伐 ${prev.bossName} · 奪得「${flagName}」旗！`,
+      `進入「${nextZone.icon} ${nextZone.name}」`,
+    ];
+    if (mods.passiveTriggered) parts.push(mods.passiveTriggered);
+    const label = parts.join(" · ");
     const nextState: ArenaState = {
       ...prev,
       totalKills: nextKills,
@@ -1411,8 +2204,15 @@ export function resolveArenaAnswer(
       maxCombo: nextMaxCombo,
       ultCharge: 0,
       bossActive: false,
+      bossHp: 0,
+      bossMaxHp: curMaxHp,
       bossName: bossNameForCycle(prev.skin, nextFlags),
       flags: nextFlags,
+      zoneIndex: nextZone.index,
+      feverActive: mods.feverActive,
+      shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+      classCounter: mods.nextClassCounter,
+      pendingRelicChoices: relicDraft,
       answered: nextAnswered,
       correct: nextCorrect,
       critCount: nextCritCount,
@@ -1425,17 +2225,22 @@ export function resolveArenaAnswer(
       ok: true,
       isCrit,
       isUlt: true,
-      usedShort: false,
+      usedShort,
       usedFullOnShort: false,
       shortUpgraded: false,
       skillTier: "ult",
       attackKind: "ult",
       skillName: tierSpec.name,
-      killsGained,
+      killsGained: mods.kills,
+      zoneChanged: nextZone,
+      relicDraft,
+      feverTriggered: mods.feverTriggered,
+      passiveTriggered: mods.passiveTriggered,
+      extraBurst: mods.extraBurst,
       event: {
         id: nextEventSeq++,
         type: "ult",
-        kills: killsGained,
+        kills: mods.kills,
         combo: nextCombo,
         skillTier: "ult",
         attackKind: "ult",
@@ -1461,23 +2266,37 @@ export function resolveArenaAnswer(
       const rawKills =
         (isCrit ? ARENA_TUNING.PHRASE_STEP_CRIT_KILLS : ARENA_TUNING.PHRASE_STEP_KILLS) +
         (usedShort ? ARENA_TUNING.PHRASE_SHORT_BONUS_KILLS : 0);
-      const killsGained = applyKillMult(rawKills, prev.dda.tier);
-      const nextKills = prev.totalKills + killsGained;
+      const baseKills = applyKillMult(rawKills, prev.dda.tier);
+      const mods = applyBuildModifiers(prev, {
+        baseKills,
+        nextCombo,
+        isCrit,
+        skillTier: "arcane",
+        usedShort,
+      });
+      const nextKills = prev.totalKills + mods.kills;
       const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
       const levelUp = nextLevel > prev.level;
       const parts = [
-        `奧義蓄力 ${nextIdx}/${total}${isCrit ? "（疾風）" : ""} +${killsGained} 體`,
+        `奧義蓄力 ${nextIdx}/${total}${isCrit ? "（疾風）" : ""} +${mods.kills} 體`,
       ];
       if (usedShort) parts.push("簡碼加碼");
+      if (mods.passiveTriggered) parts.push(mods.passiveTriggered);
       if (levelUp) parts.push(`升級 Lv.${nextLevel}！`);
       const label = parts.join(" · ");
 
       const nextTierSpec = ARENA_DDA_TIERS[ddaRes.dda.tier];
+      const baseCritMs = isMobile ? nextTierSpec.critMobileMs : nextTierSpec.critDesktopMs;
+      const timeLimitMs = isMobile ? nextTierSpec.phraseTimeMobileMs : nextTierSpec.phraseTimeDesktopMs;
       const nextQuestion: ArenaQuestion = {
         ...q,
         ddaTier: ddaRes.dda.tier,
-        timeLimitMs: isMobile ? nextTierSpec.phraseTimeMobileMs : nextTierSpec.phraseTimeDesktopMs,
-        critWindowMs: isMobile ? nextTierSpec.critMobileMs : nextTierSpec.critDesktopMs,
+        timeLimitMs,
+        critWindowMs: getEffectiveCritWindowMs(baseCritMs, timeLimitMs, {
+          skin: prev.skin,
+          heroClass: prev.heroClass,
+          relics: prev.relics,
+        }),
         prompt: nextChar.ch,
         subLabel: makePhraseSubLabel(nextIdx, total, q.phraseCatLabel ?? "詞彙"),
         codes: nextChar.codes,
@@ -1496,6 +2315,9 @@ export function resolveArenaAnswer(
         level: nextLevel,
         combo: nextCombo,
         maxCombo: nextMaxCombo,
+        feverActive: mods.feverActive,
+        shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+        classCounter: mods.nextClassCounter,
         answered: nextAnswered,
         correct: nextCorrect,
         critCount: nextCritCount,
@@ -1514,15 +2336,18 @@ export function resolveArenaAnswer(
         skillTier: "arcane",
         attackKind: "phrase-step",
         skillName: "奧義蓄力",
-        killsGained,
+        killsGained: mods.kills,
         phraseCompleted: false,
         phraseStep: { index: nextIdx, total, ch: nextChar.ch },
         nextQuestion,
         ddaChanged: ddaRes.changed,
+        feverTriggered: mods.feverTriggered,
+        passiveTriggered: mods.passiveTriggered,
+        extraBurst: mods.extraBurst,
         event: {
           id: nextEventSeq++,
           type: isCrit ? "crit" : "hit",
-          kills: killsGained,
+          kills: mods.kills,
           combo: nextCombo,
           isShort: usedShort,
           skillTier: "arcane",
@@ -1547,20 +2372,29 @@ export function resolveArenaAnswer(
         ? ARENA_SKILL_TIERS.arcane.critKills
         : ARENA_SKILL_TIERS.arcane.baseKills;
     const shortBonus = usedShort ? (isLongPhrase ? 6 : 4) : 0;
-    const killsGained = applyKillMult(baseArcane + shortBonus, prev.dda.tier);
-    const ultGain = isLongPhrase
-      ? ARENA_TUNING.PHRASE_LONG_ULT_GAIN
-      : ARENA_SKILL_TIERS.arcane.ultGain;
+    const baseKills = applyKillMult(baseArcane + shortBonus, prev.dda.tier);
+    const mods = applyBuildModifiers(prev, {
+      baseKills,
+      nextCombo,
+      isCrit,
+      skillTier: "arcane",
+      phraseCompleted: true,
+      usedShort,
+    });
+    const ultGain =
+      (isLongPhrase ? ARENA_TUNING.PHRASE_LONG_ULT_GAIN : ARENA_SKILL_TIERS.arcane.ultGain) +
+      mods.extraUltGain;
     const nextCharge = Math.min(prev.ultTarget, prev.ultCharge + ultGain);
     const bossSpawned = !prev.bossActive && nextCharge >= prev.ultTarget;
-    const nextKills = prev.totalKills + killsGained;
+    const nextKills = prev.totalKills + mods.kills;
     const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
     const levelUp = nextLevel > prev.level;
 
     const parts = [
-      `🌟 ${skillName}「${q.phraseText ?? q.prompt}」！${isCrit ? "爆擊" : ""}擊破 ${killsGained} 體`,
+      `🌟 ${skillName}「${q.phraseText ?? q.prompt}」！${isCrit ? "爆擊" : ""}擊破 ${mods.kills} 體`,
     ];
     if (usedShort) parts.push("簡碼加碼");
+    if (mods.passiveTriggered) parts.push(mods.passiveTriggered);
     if (bossSpawned) parts.push(`👑 ${prev.bossName} 現身！`);
     else if (levelUp) parts.push(`升級 Lv.${nextLevel}！`);
     const label = parts.join(" · ");
@@ -1574,6 +2408,11 @@ export function resolveArenaAnswer(
       maxCombo: nextMaxCombo,
       ultCharge: nextCharge,
       bossActive: prev.bossActive || bossSpawned,
+      bossHp: bossSpawned ? prev.bossMaxHp : prev.bossHp,
+      feverActive: mods.feverActive,
+      shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+      classCounter: mods.nextClassCounter,
+      raidStep: prev.track === "raid" ? prev.raidStep + 1 : prev.raidStep,
       answered: nextAnswered,
       correct: nextCorrect,
       critCount: nextCritCount,
@@ -1592,14 +2431,17 @@ export function resolveArenaAnswer(
       skillTier: "arcane",
       attackKind: "arcane",
       skillName,
-      killsGained,
+      killsGained: mods.kills,
       phraseCompleted: true,
       phraseStep: { index: total, total, ch: q.prompt },
       ddaChanged: ddaRes.changed,
+      feverTriggered: mods.feverTriggered,
+      passiveTriggered: mods.passiveTriggered,
+      extraBurst: mods.extraBurst,
       event: {
         id: nextEventSeq++,
         type: "crit",
-        kills: killsGained,
+        kills: mods.kills,
         combo: nextCombo,
         isShort: usedShort,
         skillTier: "arcane",
@@ -1621,9 +2463,12 @@ export function resolveArenaAnswer(
   let shortUpgraded = false;
   let skillTier: ArenaSkillTier;
 
-  if (q.track === "short") {
+  if (q.raidRole === "elite" || q.track === "short") {
     skillTier = usedShort ? "iaido" : "heavy";
-  } else if ((q.track === "chars" || q.track === "weak") && hitShortCode) {
+  } else if (q.raidRole === "weak") {
+    skillTier = hitShortCode ? "iaido" : "purify";
+    shortUpgraded = hitShortCode;
+  } else if ((q.track === "chars" || q.track === "weak" || q.track === "raid") && hitShortCode) {
     skillTier = "iaido";
     shortUpgraded = true;
   } else if (q.track === "roots") {
@@ -1637,25 +2482,34 @@ export function resolveArenaAnswer(
   const ddaRes = updateArenaDda(prev.dda, q, true, elapsedMs, usedShort, isMobile);
   const spec = ARENA_SKILL_TIERS[skillTier];
   const rawKills = isCrit ? spec.critKills : spec.baseKills;
-  const killsGained = applyKillMult(rawKills, prev.dda.tier);
-  const ultGain = spec.ultGain;
+  const baseKills = applyKillMult(rawKills, prev.dda.tier);
+  const mods = applyBuildModifiers(prev, {
+    baseKills,
+    nextCombo,
+    isCrit,
+    skillTier,
+    isElite: q.isElite,
+    usedShort,
+  });
+  const ultGain = spec.ultGain + mods.extraUltGain;
   const nextCharge = Math.min(prev.ultTarget, prev.ultCharge + ultGain);
   const bossSpawned = !prev.bossActive && nextCharge >= prev.ultTarget;
-  const nextKills = prev.totalKills + killsGained;
+  const nextKills = prev.totalKills + mods.kills;
   const nextLevel = 1 + Math.floor(nextKills / ARENA_TUNING.KILLS_PER_LEVEL);
   const levelUp = nextLevel > prev.level;
 
   const feedbackParts: string[] = [];
   feedbackParts.push(
-    `${spec.icon} ${spec.name}${isCrit ? "爆擊" : ""}！擊破 ${killsGained} 體`,
+    `${spec.icon} ${q.isElite ? "菁英破綻・" : ""}${spec.name}${isCrit ? "爆擊" : ""}！擊破 ${mods.kills} 體`,
   );
   if (shortUpgraded) {
     feedbackParts.push("⚡ 簡碼觸發居合瞬斬！雙倍集氣");
-  } else if (usedShort && q.track === "short") {
+  } else if (usedShort && (q.track === "short" || q.raidRole === "elite")) {
     feedbackParts.push("簡碼雙倍集氣");
   } else if (usedFullOnShort && q.shortCodes?.[0]) {
     feedbackParts.push(`提示：簡碼 ${up(q.shortCodes[0])} 更猛`);
   }
+  if (mods.passiveTriggered) feedbackParts.push(mods.passiveTriggered);
   if (bossSpawned) feedbackParts.push(`👑 ${prev.bossName} 現身！`);
   else if (levelUp) feedbackParts.push(`升級 Lv.${nextLevel}！`);
 
@@ -1669,6 +2523,11 @@ export function resolveArenaAnswer(
     maxCombo: nextMaxCombo,
     ultCharge: nextCharge,
     bossActive: prev.bossActive || bossSpawned,
+    bossHp: bossSpawned ? prev.bossMaxHp : prev.bossHp,
+    feverActive: mods.feverActive,
+    shieldCharges: Math.min(ARENA_TUNING.MAX_SHIELDS, prev.shieldCharges + mods.shieldGain),
+    classCounter: mods.nextClassCounter,
+    raidStep: prev.track === "raid" ? prev.raidStep + 1 : prev.raidStep,
     answered: nextAnswered,
     correct: nextCorrect,
     critCount: nextCritCount,
@@ -1687,12 +2546,15 @@ export function resolveArenaAnswer(
     skillTier,
     attackKind: skillTier,
     skillName: spec.name,
-    killsGained,
+    killsGained: mods.kills,
     ddaChanged: ddaRes.changed,
+    feverTriggered: mods.feverTriggered,
+    passiveTriggered: mods.passiveTriggered,
+    extraBurst: mods.extraBurst,
     event: {
       id: nextEventSeq++,
       type: isCrit ? "crit" : "hit",
-      kills: killsGained,
+      kills: mods.kills,
       combo: nextCombo,
       isShort: usedShort,
       skillTier,
@@ -1705,6 +2567,12 @@ export function resolveArenaAnswer(
   };
 }
 
+function bossRetainedCharge(prev: ArenaState): number {
+  const maxHp = Math.max(1, prev.bossMaxHp || ARENA_TUNING.BOSS_MAX_HP);
+  const broken = prev.bossHp > 0 ? Math.max(0, maxHp - prev.bossHp) : 0;
+  return Math.min(prev.ultTarget - 1, Math.floor(prev.ultTarget / 2) + broken * 2);
+}
+
 function applyArenaFailure(
   prev: ArenaState,
   q: ArenaQuestion,
@@ -1715,14 +2583,16 @@ function applyArenaFailure(
 ): ArenaResolution {
   const nextAnswered = prev.answered + 1;
   if (q.isBossUlt) {
-    const keepCharge = Math.floor(prev.ultTarget / 2);
-    const label = `${reason}（必殺題免扣心，保留 ${keepCharge}/${prev.ultTarget} 能量）`;
+    const keepCharge = bossRetainedCharge(prev);
+    const label = `${reason}（魔王題免扣心，保留 ${keepCharge}/${prev.ultTarget} 能量）`;
     return {
       state: {
         ...prev,
         combo: 0,
+        feverActive: false,
         ultCharge: keepCharge,
         bossActive: false,
+        bossHp: 0,
         answered: nextAnswered,
         lastFeedback: label,
         lastVerdict: verdict,
@@ -1750,6 +2620,45 @@ function applyArenaFailure(
   }
 
   const ddaRes = updateArenaDda(prev.dda, q, false, elapsedMs, false, isMobile);
+  if (prev.ruleMode === "arcade" && prev.shieldCharges > 0) {
+    const nextCombo = Math.floor(prev.combo / 2);
+    const nextFever = nextCombo >= getFeverThreshold(prev);
+    const label = `${reason} · 🛡️ 聖光護盾抵擋扣心（保留 ${nextCombo} 連斬）`;
+    return {
+      state: {
+        ...prev,
+        dda: ddaRes.dda,
+        shieldCharges: prev.shieldCharges - 1,
+        combo: nextCombo,
+        feverActive: nextFever,
+        answered: nextAnswered,
+        lastFeedback: label,
+        lastVerdict: verdict,
+      },
+      ok: false,
+      isCrit: false,
+      isUlt: false,
+      usedShort: false,
+      usedFullOnShort: false,
+      shortUpgraded: false,
+      skillTier: q.baseSkillTier,
+      attackKind: q.baseSkillTier,
+      skillName: ARENA_SKILL_TIERS[q.baseSkillTier].name,
+      killsGained: 0,
+      shieldBlocked: true,
+      ddaChanged: ddaRes.changed,
+      event: {
+        id: nextEventSeq++,
+        type: "miss",
+        kills: 0,
+        combo: nextCombo,
+        label,
+      },
+      levelUp: false,
+      bossSpawned: false,
+    };
+  }
+
   const loseHeart = prev.ruleMode === "arcade";
   const nextHearts = loseHeart ? Math.max(0, prev.hearts - 1) : prev.hearts;
   const isOver = loseHeart && nextHearts === 0;
@@ -1766,6 +2675,7 @@ function applyArenaFailure(
       phase: isOver ? "gameover" : prev.phase,
       hearts: nextHearts,
       combo: 0,
+      feverActive: false,
       answered: nextAnswered,
       lastFeedback: label,
       lastVerdict: verdict,
@@ -1810,14 +2720,16 @@ export function resolveArenaTimeout(
 
 export function resolveArenaSkip(prev: ArenaState, q: ArenaQuestion): ArenaResolution {
   if (q.isBossUlt) {
-    const keepCharge = Math.floor(prev.ultTarget / 2);
-    const label = `已略過必殺題（正解 ${q.displayCode} · 免扣心）`;
+    const keepCharge = bossRetainedCharge(prev);
+    const label = `已略過魔王題（正解 ${q.displayCode} · 免扣心）`;
     return {
       state: {
         ...prev,
         combo: 0,
+        feverActive: false,
         ultCharge: keepCharge,
         bossActive: false,
+        bossHp: 0,
         lastFeedback: label,
         lastVerdict: "bad",
       },
@@ -1847,6 +2759,7 @@ export function resolveArenaSkip(prev: ArenaState, q: ArenaQuestion): ArenaResol
     state: {
       ...prev,
       combo: 0,
+      feverActive: false,
       lastFeedback: label,
       lastVerdict: "bad",
     },

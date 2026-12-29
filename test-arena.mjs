@@ -56,9 +56,9 @@ const roots = [
   { key: "x", glyph: "又", cat: "形", memo: "右手" },
 ];
 
-// 1. All 5 tracks build non-empty pools (fallback phrases & full liu-table phrases)
-assert.equal(ARENA_TRACKS.length, 5);
-for (const track of ["roots", "chars", "short", "phrases", "weak"]) {
+// 1. All 6 tracks build non-empty pools (fallback phrases & full liu-table phrases)
+assert.equal(ARENA_TRACKS.length, 6);
+for (const track of ["roots", "chars", "short", "phrases", "weak", "raid"]) {
   const pool = buildArenaPool({
     roots,
     chars,
@@ -80,7 +80,7 @@ const fullPhrasePool = buildArenaPool({
   track: "phrases",
 });
 assert.ok(fullPhrasePool.phrases.length >= 150, `full liu-table phrase pool expected >=150, got ${fullPhrasePool.phrases.length}`);
-console.log("1. all 5 pools ok (fallback + liu-table phrases:", fullPhrasePool.phrases.length, ")");
+console.log("1. all 6 pools ok (fallback + liu-table phrases:", fullPhrasePool.phrases.length, ")");
 
 // 2. Weak track prioritizes missChars + wordbook
 const weakPool = buildArenaPool({
@@ -296,7 +296,7 @@ assert.equal(midMiss.state.combo, 0);
 assert.equal(midMiss.state.hearts, 2);
 console.log("7. phrase chain charge -> arcane finisher ok");
 
-// 8. Reaching 10 ult charge spawns Boss Ultimate question
+// 8. Reaching 10 ult charge spawns 3-HP Boss Battle
 let s = createArenaState({ skin: "fantasy", track: "chars", ruleMode: "arcade" });
 let spawned = false;
 for (let i = 0; i < ARENA_TUNING.ULT_TARGET; i++) {
@@ -306,42 +306,75 @@ for (let i = 0; i < ARENA_TUNING.ULT_TARGET; i++) {
 }
 assert.equal(spawned, true, "boss should spawn at 10 ult charge");
 assert.equal(s.bossActive, true);
+assert.equal(s.bossHp, 3);
+assert.equal(s.bossMaxHp, 3);
 assert.equal(s.ultCharge, 10);
-console.log("8. boss spawn at 10 ok");
+assert.equal(s.shieldCharges, 1, "knight should earn 1 shield at 8 combo");
+console.log("8. boss spawn (3 HP) & knight shield ok");
 
-// 9. Boss Ultimate hit defeats boss, awards flag, grants 50-75 kills
+// 9. 3-segment Boss break (3 -> 2 -> 1 -> 0) defeats boss, awards flag, transitions zone, emits 3 unique relics
 const bossDraw = drawNextArenaQuestion({
   id: 99,
   data: { roots, chars, reps, track: "chars" },
   isMobile: false,
   isBossUlt: true,
+  bossHp: s.bossHp,
+  bossMaxHp: s.bossMaxHp,
   rng: () => 0.1,
 });
 assert.equal(bossDraw.question.isBossUlt, true);
+assert.equal(bossDraw.question.bossStep, 1);
 assert.equal(bossDraw.question.timeLimitMs, ARENA_TUNING.BOSS_TIME_DESKTOP_MS);
 
-const ultCritPromoted = resolveArenaAnswer(s, bossDraw.question, bossDraw.question.codes[0], 1500);
+const bHit1 = resolveArenaAnswer(s, bossDraw.question, bossDraw.question.codes[0], 1500);
+assert.equal(bHit1.ok, true);
+assert.equal(bHit1.isUlt, false);
+assert.equal(bHit1.attackKind, "boss-break");
+assert.deepEqual(bHit1.bossHit, { remainingHp: 2, maxHp: 3, damage: 1 });
+assert.equal(bHit1.state.bossActive, true);
+
+const bHit2 = resolveArenaAnswer(bHit1.state, bossDraw.question, bossDraw.question.codes[0], 1500);
+assert.equal(bHit2.isUlt, false);
+assert.deepEqual(bHit2.bossHit, { remainingHp: 1, maxHp: 3, damage: 1 });
+
+const ultCritPromoted = resolveArenaAnswer(bHit2.state, bossDraw.question, bossDraw.question.codes[0], 1500);
 assert.equal(ultCritPromoted.ok, true);
 assert.equal(ultCritPromoted.isUlt, true);
 assert.ok(s.dda.tier >= 4, `expected 10 fast hits in test #8 to promote DDA tier, got ${s.dda.tier}`);
-assert.equal(ultCritPromoted.killsGained, Math.round(75 * ARENA_DDA_TIERS[s.dda.tier].killMult));
 assert.equal(ultCritPromoted.state.bossActive, false);
+assert.equal(ultCritPromoted.state.bossHp, 0);
 assert.equal(ultCritPromoted.state.ultCharge, 0);
 assert.equal(ultCritPromoted.state.flags, 1);
+assert.equal(ultCritPromoted.state.zoneIndex, 1);
+assert.equal(ultCritPromoted.zoneChanged?.id, "arcane");
+assert.equal(ultCritPromoted.relicDraft?.length, 3);
+assert.equal(new Set(ultCritPromoted.relicDraft).size, 3);
 
-const sBase = { ...s, dda: setArenaDiffMode(s.dda, "t2") };
-const ultCrit = resolveArenaAnswer(sBase, bossDraw.question, bossDraw.question.codes[0], 1500);
+// Final hit baseline (hp=1, t2, no fever/relics/combo)
+const sFin = {
+  ...createArenaState({ skin: "fantasy", track: "chars", ruleMode: "arcade" }),
+  bossActive: true,
+  bossHp: 1,
+  bossMaxHp: 3,
+  ultCharge: 10,
+  dda: setArenaDiffMode(s.dda, "t2"),
+};
+const ultCrit = resolveArenaAnswer(sFin, bossDraw.question, bossDraw.question.codes[0], 1500);
 assert.equal(ultCrit.killsGained, 75);
-
-const ultNorm = resolveArenaAnswer(sBase, bossDraw.question, bossDraw.question.codes[0], 4500);
+const ultNorm = resolveArenaAnswer(sFin, bossDraw.question, bossDraw.question.codes[0], 4500);
 assert.equal(ultNorm.killsGained, 50);
-console.log("9. boss ult clear ok (baseline 75/50, promoted Lv." + s.dda.tier + ":", ultCritPromoted.killsGained, ")");
+console.log("9. 3-HP boss break -> zone change -> relic draft ok (baseline 75/50)");
 
-// 10. Boss Ultimate miss / timeout / skip = ZERO heart loss & keep half gauge
+// 10. Boss miss / timeout / skip = ZERO heart loss & retain base 5 (or 7 after 1 break)
 const missBoss = resolveArenaAnswer(s, bossDraw.question, "zzzz", 2000);
 assert.equal(missBoss.state.hearts, 3);
 assert.equal(missBoss.state.bossActive, false);
+assert.equal(missBoss.state.bossHp, 0);
 assert.equal(missBoss.state.ultCharge, 5);
+
+const missBossBroken = resolveArenaAnswer(bHit1.state, bossDraw.question, "zzzz", 2000);
+assert.equal(missBossBroken.state.hearts, 3);
+assert.equal(missBossBroken.state.ultCharge, 7);
 
 const toBoss = resolveArenaTimeout(s, bossDraw.question);
 assert.equal(toBoss.state.hearts, 3);
@@ -350,7 +383,7 @@ assert.equal(toBoss.state.ultCharge, 5);
 const skipBoss = resolveArenaSkip(s, bossDraw.question);
 assert.equal(skipBoss.state.hearts, 3);
 assert.equal(skipBoss.state.ultCharge, 5);
-console.log("10. boss zero-penalty ok");
+console.log("10. boss zero-penalty & break charge retention ok");
 
 // 11. Arcade loses hearts to gameover; Zen never loses hearts
 let arcade = createArenaState({ ruleMode: "arcade" });
@@ -998,5 +1031,140 @@ console.log("20. arena weakness sync, out-of-top resolution & miss weighting ok"
   assert.equal(reloadedFocus.shortFocus, "rootKnown");
 }
 console.log("21. rootFocus & shortFocus sub-filters & prefs ok");
+
+// 22. Gameplay deepening: raid wave cadence, 4 class passives, fever awakening, relic stacking
+{
+  const {
+    claimArenaRelic,
+    drawRelicChoices,
+    getEffectiveCritWindowMs,
+    ARENA_RELICS,
+  } = mod;
+
+  // 22a. Raid track wave cadence: mob (0) -> elite short (3) -> 3-step boss with phrase step 2
+  const mobDraw = drawNextArenaQuestion({
+    id: 3001,
+    data: { roots, chars, reps, phraseTable: liuTable, track: "raid" },
+    isMobile: false,
+    isBossUlt: false,
+    raidStep: 0,
+    rng: () => 0.1,
+  });
+  assert.equal(mobDraw.question.track, "raid");
+  assert.equal(mobDraw.question.raidRole, "mob");
+  assert.equal(Boolean(mobDraw.question.isElite), false);
+
+  const eliteDraw = drawNextArenaQuestion({
+    id: 3002,
+    data: { roots, chars, reps, phraseTable: liuTable, track: "raid" },
+    isMobile: false,
+    isBossUlt: false,
+    raidStep: 3,
+    rng: () => 0.1,
+  });
+  assert.equal(eliteDraw.question.track, "raid");
+  assert.equal(eliteDraw.question.isElite, true);
+  assert.equal(eliteDraw.question.raidRole, "elite");
+  assert.equal(eliteDraw.question.baseSkillTier, "iaido");
+
+  const raidBossStep2 = drawNextArenaQuestion({
+    id: 3003,
+    data: { roots, chars, reps, phraseTable: liuTable, track: "raid" },
+    isMobile: false,
+    isBossUlt: true,
+    bossHp: 2,
+    bossMaxHp: 3,
+    rng: () => 0.1,
+  });
+  assert.equal(raidBossStep2.question.isBossUlt, true);
+  assert.equal(raidBossStep2.question.bossStep, 2);
+  assert.equal(raidBossStep2.question.raidRole, "boss-phrase");
+  assert.ok((raidBossStep2.question.phraseChars?.length ?? 0) >= 2);
+  const rbFirst = resolveArenaAnswer(
+    { ...createArenaState({ track: "raid" }), bossActive: true, bossHp: 2, bossMaxHp: 3 },
+    raidBossStep2.question,
+    raidBossStep2.question.codes[0],
+    1000,
+  );
+  assert.equal(rbFirst.phraseCompleted, false);
+  assert.equal(rbFirst.state.bossHp, 2, "mid-phrase boss step should charge before breaking shield");
+  const rbSecond = resolveArenaAnswer(
+    rbFirst.state,
+    rbFirst.nextQuestion,
+    rbFirst.nextQuestion.codes[0],
+    1000,
+  );
+  assert.equal(rbSecond.bossHit?.remainingHp, 1);
+
+  // 22b. Knight passive: 8 combo shield blocks heart loss & preserves half combo
+  let kn = createArenaState({ skin: "fantasy", heroClass: "knight", track: "chars", ruleMode: "arcade" });
+  for (let i = 0; i < 8; i++) {
+    kn = resolveArenaAnswer(kn, charDraw.question, charDraw.question.codes[0], 1000).state;
+  }
+  assert.equal(kn.shieldCharges, 1);
+  const knBlocked = resolveArenaAnswer(kn, charDraw.question, "bad", 1000);
+  assert.equal(knBlocked.shieldBlocked, true);
+  assert.equal(knBlocked.state.hearts, 3);
+  assert.equal(knBlocked.state.shieldCharges, 0);
+  assert.equal(knBlocked.state.combo, 4);
+
+  // 22c. Mage passive: every 2nd crit triggers Arcane Double Burst (+35% kills, +1 ult charge)
+  let mg = createArenaState({ skin: "fantasy", heroClass: "mage", track: "chars", ruleMode: "arcade" });
+  const mg1 = resolveArenaAnswer(mg, charDraw.question, charDraw.question.codes[0], 1000);
+  assert.equal(mg1.extraBurst, false);
+  assert.equal(mg1.state.classCounter, 1);
+  const mg2 = resolveArenaAnswer(mg1.state, charDraw.question, charDraw.question.codes[0], 1000);
+  assert.equal(mg2.extraBurst, true);
+  assert.equal(mg2.state.classCounter, 0);
+  assert.ok(mg2.killsGained > mg1.killsGained, "mage double burst should deal bonus kills");
+  assert.equal(mg2.state.ultCharge, 3, "mage double burst should grant +1 extra ult charge");
+
+  // 22d. Barbarian passive: combo ramp + low-HP enrage multiplier
+  const bbLow = { ...createArenaState({ skin: "fantasy", heroClass: "barbarian", track: "chars", ruleMode: "arcade" }), hearts: 1, combo: 10 };
+  const bbRes = resolveArenaAnswer(bbLow, charDraw.question, charDraw.question.codes[0], 1000);
+  assert.ok(bbRes.killsGained >= 34, `expected barbarian enraged kills >=34, got ${bbRes.killsGained}`);
+  assert.match(bbRes.passiveTriggered ?? "", /血怒狂擊/);
+
+  // 22e. Rogue passive: +35% crit window and 3rd crit shadow strike
+  const rogueCritWin = getEffectiveCritWindowMs(2000, 5000, { skin: "fantasy", heroClass: "rogue" });
+  assert.equal(rogueCritWin, 2700);
+  let rg = createArenaState({ skin: "fantasy", heroClass: "rogue", track: "chars", ruleMode: "arcade" });
+  const rg1 = resolveArenaAnswer(rg, charDraw.question, charDraw.question.codes[0], 1000);
+  const rg2 = resolveArenaAnswer(rg1.state, charDraw.question, charDraw.question.codes[0], 1000);
+  const rg3 = resolveArenaAnswer(rg2.state, charDraw.question, charDraw.question.codes[0], 1000);
+  assert.equal(rg3.extraBurst, true);
+  assert.match(rg3.passiveTriggered ?? "", /影襲追擊/);
+
+  // 22f. Fever Awakening at 15 combo (×1.35 kills) and clears on unshielded miss
+  let fv = { ...createArenaState({ skin: "mecha", track: "chars", ruleMode: "arcade" }), combo: 14 };
+  const fvRes = resolveArenaAnswer(fv, charDraw.question, charDraw.question.codes[0], 1000);
+  assert.equal(fvRes.feverTriggered, true);
+  assert.equal(fvRes.state.feverActive, true);
+  assert.equal(fvRes.killsGained, Math.round(24 * ARENA_TUNING.FEVER_KILL_MULT));
+  const fvMiss = resolveArenaAnswer(fvRes.state, charDraw.question, "bad", 1000);
+  assert.equal(fvMiss.state.feverActive, false);
+
+  // 22g. Relics: draw 3 unique, claim boss_breaker (crit deals 2 boss dmg), aegis_shield, life_chalice, crit_window
+  assert.equal(ARENA_RELICS.length, 8);
+  const draft = drawRelicChoices({}, () => 0.2);
+  assert.equal(draft.length, 3);
+  assert.equal(new Set(draft).size, 3);
+  let relState = { ...createArenaState({ skin: "fantasy", track: "chars" }), bossActive: true, bossHp: 3, bossMaxHp: 3, ultCharge: 10 };
+  relState = claimArenaRelic(relState, "boss_breaker").state;
+  const hammerHit = resolveArenaAnswer(relState, bossDraw.question, bossDraw.question.codes[0], 1000);
+  assert.deepEqual(hammerHit.bossHit, { remainingHp: 1, maxHp: 3, damage: 2 });
+
+  relState = claimArenaRelic(relState, "aegis_shield").state;
+  assert.equal(relState.shieldCharges, 1);
+  relState = claimArenaRelic(relState, "life_chalice").state;
+  assert.equal(relState.maxHearts, 4);
+  assert.equal(relState.hearts, 4);
+  relState = claimArenaRelic(relState, "crit_window").state;
+  assert.equal(
+    getEffectiveCritWindowMs(2000, 5500, { skin: "fantasy", heroClass: "knight", relics: relState.relics }),
+    2400,
+  );
+}
+console.log("22. raid waves, 4 class passives, fever awakening & relic stacking ok");
 
 console.log("ARENA LOGIC ALL OK");
