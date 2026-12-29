@@ -381,7 +381,14 @@ const prefs = loadArenaPrefs((k) => {
   if (k.includes("rule")) return "zen";
   return null;
 });
-assert.deepEqual(prefs, { skin: "mecha", heroClass: "mage", track: "chars", ruleMode: "zen" });
+assert.deepEqual(prefs, {
+  skin: "mecha",
+  heroClass: "mage",
+  track: "chars",
+  rootFocus: "all",
+  shortFocus: "all",
+  ruleMode: "zen",
+});
 
 const phrasePrefs = loadArenaPrefs((k) => (k.includes("track") ? "phrases" : null));
 assert.equal(phrasePrefs.track, "phrases");
@@ -390,7 +397,14 @@ const badHeroPrefs = loadArenaPrefs((k) => {
   if (k.includes("hero")) return "paladin";
   return null;
 });
-assert.deepEqual(badHeroPrefs, { skin: "fantasy", heroClass: "knight", track: "chars", ruleMode: "arcade" });
+assert.deepEqual(badHeroPrefs, {
+  skin: "fantasy",
+  heroClass: "knight",
+  track: "chars",
+  rootFocus: "all",
+  shortFocus: "all",
+  ruleMode: "arcade",
+});
 assert.equal(mod.FANTASY_HEROES.length, 4);
 assert.equal(mod.isFantasyHeroClass("rogue"), true);
 assert.equal(mod.isFantasyHeroClass("unknown"), false);
@@ -927,5 +941,62 @@ console.log("19. arena mistake review & revenge drill logic ok");
   assert.ok(missRootHits > 110, `missed root should dominate roots track (got ${missRootHits}/200)`);
 }
 console.log("20. arena weakness sync, out-of-top resolution & miss weighting ok");
+
+// 21. Issue 6E: rootFocus & shortFocus sub-filters and prefs persistence
+{
+  const realRootsMatch = appSrc.match(/const ROOTS: RootItem\[\] = (\[[\s\S]*?\]);/);
+  assert.ok(realRootsMatch, "Could not locate ROOTS in src/App.tsx");
+  const realRoots = new Function("return " + realRootsMatch[1])();
+
+  const jiansuPool = buildArenaPool({ roots: realRoots, chars, reps, track: "roots", rootFocus: "簡速" });
+  assert.equal(jiansuPool.roots.length, 24);
+  assert.ok(jiansuPool.roots.every((r) => r.cat === "簡速"));
+
+  const confPool = buildArenaPool({ roots: realRoots, chars, reps, track: "roots", rootFocus: "易混" });
+  assert.ok(confPool.roots.length >= 20);
+  const confDraw = drawNextArenaQuestion({
+    id: 2600,
+    data: { roots: realRoots, chars, reps, track: "roots", rootFocus: "易混" },
+    isMobile: false,
+    isBossUlt: false,
+    rng: () => 0.1,
+  });
+  assert.ok(confDraw.question.sourceRootKey);
+
+  const hardPool = buildArenaPool({ roots: realRoots, chars, reps, track: "roots", rootFocus: "硬背" });
+  assert.ok(hardPool.roots.length > 0 && hardPool.roots.every((r) => r.cat === "硬背"));
+
+  for (const sf of ["prefix", "firstLast", "memorize", "rootKnown"]) {
+    const sp = buildArenaPool({ roots: realRoots, chars, reps, track: "short", shortFocus: sf, ddaTier: 3 });
+    assert.ok(sp.chars.length > 0, `shortFocus ${sf} pool should be non-empty`);
+    if (sf === "rootKnown") {
+      assert.ok(sp.chars.every((c) => c.k.every((k) => k.length === 2)));
+    }
+  }
+  const rkDraw = drawNextArenaQuestion({
+    id: 2601,
+    data: { roots: realRoots, chars, reps, track: "short", shortFocus: "rootKnown", ddaTier: 3 },
+    isMobile: false,
+    isBossUlt: false,
+    rng: () => 0.0,
+  });
+  assert.equal(rkDraw.question.subLabel, "字根既會");
+
+  const focusPrefs = loadArenaPrefs((k) => {
+    if (k === mod.ARENA_ROOT_FOCUS_KEY) return "簡速";
+    if (k === mod.ARENA_SHORT_FOCUS_KEY) return "firstLast";
+    return null;
+  });
+  assert.equal(focusPrefs.rootFocus, "簡速");
+  assert.equal(focusPrefs.shortFocus, "firstLast");
+
+  const savedMap = new Map();
+  mod.saveArenaPref((k, v) => savedMap.set(k, v), mod.ARENA_ROOT_FOCUS_KEY, "易混");
+  mod.saveArenaPref((k, v) => savedMap.set(k, v), mod.ARENA_SHORT_FOCUS_KEY, "rootKnown");
+  const reloadedFocus = loadArenaPrefs((k) => savedMap.get(k) ?? null);
+  assert.equal(reloadedFocus.rootFocus, "易混");
+  assert.equal(reloadedFocus.shortFocus, "rootKnown");
+}
+console.log("21. rootFocus & shortFocus sub-filters & prefs ok");
 
 console.log("ARENA LOGIC ALL OK");

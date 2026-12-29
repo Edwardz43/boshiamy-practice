@@ -19,10 +19,17 @@ async function run(name, ctxOpts, scheme) {
   await p.waitForTimeout(500);
   const mobile = !!ctxOpts.isMobile;
   if (mobile) {
-    await p.click(".gear-btn");
-    await p.click('.settings-chip:has-text("查碼")');
-    await p.click(".sheet-close");
+    if (await p.locator('[data-testid="mobile-mode-chip-lookup"]').count()) {
+      await p.click('[data-testid="mobile-mode-chip-lookup"]');
+    } else {
+      await p.click(".gear-btn");
+      await p.click('.settings-chip:has-text("查碼")');
+      await p.click(".sheet-close");
+    }
   } else {
+    if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+      await p.click('[data-testid="arena3d-exit-classic"]');
+    }
     await p.click('[role=tab]:has-text("查碼")');
   }
   await p.waitForSelector('[data-testid="lookup-input"]');
@@ -54,6 +61,23 @@ async function run(name, ctxOpts, scheme) {
   const rev = await p.locator("li[data-code=ab]").innerText();
   assert.match(rev, /鎮/);
   await p.screenshot({ path: path.join(OUT, `lookup-${name}-reverse.png`) });
+  // wildcard reverse (*fb / a?c)
+  await inp.fill("*fb a?c");
+  await p.waitForSelector('li[data-code="*fb"] .lookup-wc-badge');
+  assert.ok((await p.locator('li[data-code="*fb"] .lookup-char-sub').count()) > 0, "wildcard hits should show matched code");
+  assert.ok((await p.locator('li[data-code="a?c"] .lookup-wc-badge').count()) === 1);
+  // collapsible punctuation symbol table
+  await p.click('[data-testid="lookup-symbols-toggle"]');
+  await p.waitForSelector('[data-testid="lookup-symbol-panel"]');
+  assert.equal(await p.locator('[data-testid="lookup-symbol-panel"] .symbol-card').count(), 22);
+  await p.click('[data-testid="symbol-cat-quotes"]');
+  const quoteCnt = await p.locator('[data-testid="lookup-symbol-panel"] .symbol-card').count();
+  assert.ok(quoteCnt > 0 && quoteCnt < 22, "quotes filter should narrow symbol cards");
+  await p.screenshot({ path: path.join(OUT, `lookup-${name}-wildcard-symbols.png`) });
+  await p.click('[data-testid="lookup-symbols-toggle"]');
+  // back to reverse click-to-lookup
+  await inp.fill("ab");
+  await p.waitForSelector("li[data-code=ab]");
   await p.locator("li[data-code=ab] .lookup-char-btn", { hasText: "鎮" }).click();
   await p.waitForSelector('li[data-char="鎮"]');
   // IME composition: while composing, query must not change; on end it does

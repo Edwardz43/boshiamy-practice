@@ -39,6 +39,7 @@ import {
   localDate,
   practiceStreakDays,
   recordArticleRun,
+  recordArenaProgress,
   recordAttempt,
   recordDailyRun,
   recordRainRun,
@@ -64,15 +65,19 @@ import {
 import { playComboBreakSound, playComboHitSound, playFeverTriggerSound } from "./comboAudio";
 import { ComboHud } from "./ComboHud";
 import {
+  SHORT_MEMORY_GROUPS,
   SHORT_TIERS,
   type ShortGradeResult,
+  type ShortMemoryGroup,
   type ShortTier,
+  filterShortByTierAndGroup,
   filterShortPool,
   fullCodesOf,
   gradeShortAnswer,
   isShortCodeChar,
   shortCodesOf,
   shortHintText,
+  shortMemoryRuleHint,
   shortTierTitle,
 } from "./shortLogic";
 import { getSimplifiedHints } from "./simplifiedLogic";
@@ -91,6 +96,7 @@ import {
 import {
   ROOT_FILTER_CATS,
   type RootFilterCat,
+  confusableTipForRoot,
   filterRootsByCategory,
   pickReverseChoices,
   rootFilterCatLabel,
@@ -419,6 +425,30 @@ const ROOTS: RootItem[] = [
   { key: "z", glyph: "舟", cat: "音", memo: "聲母 Z" },
   { key: "z", glyph: "止", cat: "音", memo: "聲母 Z" },
   { key: "z", glyph: "虍", cat: "音", memo: "諧音「據」，歸入 Z" },
+  { key: "a", glyph: "俞", cat: "簡速", memo: "簡速字根：輸(CAI)、愉(HAI)、愈(AHA)" },
+  { key: "a", glyph: "僉", cat: "簡速", memo: "簡速字根：險(BAC)、檢(TAC)、臉(UAE)" },
+  { key: "b", glyph: "舍", cat: "簡速", memo: "簡速字根：捨(JBO)、舒(BUI)" },
+  { key: "b", glyph: "曾", cat: "簡速", memo: "簡速字根：增(YBO)、層(CBO)、僧(PBO)" },
+  { key: "b", glyph: "並", cat: "簡速", memo: "簡速字根：並(BE)、普(BDO)、碰(LOBE)" },
+  { key: "e", glyph: "易", cat: "簡速", memo: "簡速字根：場(YEP)、陽(BEP)、湯(WEP)、楊(TEP)" },
+  { key: "f", glyph: "區", cat: "簡速", memo: "簡速字根：區(FV)、歐(FI)、樞(TFX)、軀(SFX)" },
+  { key: "g", glyph: "喬", cat: "簡速", memo: "簡速字根：橋(TGI)、嬌(GGO)、驕(MFG)、僑(PGI)" },
+  { key: "h", glyph: "者", cat: "簡速", memo: "簡速字根：都(HBI)、著(RHO)、暑(DHO)、署(FHO)" },
+  { key: "j", glyph: "祭", cat: "簡速", memo: "簡速字根：祭(JA)、際(BJA)、察(NJA)、蔡(RJA)" },
+  { key: "k", glyph: "咸", cat: "簡速", memo: "簡速字根：咸(KO)、感(KHA)、憾(HKH)、減(WKO)" },
+  { key: "n", glyph: "農", cat: "簡速", memo: "簡速字根：濃(WNK)、膿(UNK)、儂(PNK)" },
+  { key: "o", glyph: "單", cat: "簡速", memo: "簡速字根：單(OJ)、彈(QOJ)、戰(OAQ)、蟬(COJ)" },
+  { key: "p", glyph: "辟", cat: "簡速", memo: "簡速字根：避(PWN)、壁(PYE)、臂(PUE)、闢(MPJ)" },
+  { key: "r", glyph: "樂", cat: "簡速", memo: "簡速字根：樂(RN)、藥(RRN)、爍(FRN)" },
+  { key: "t", glyph: "頁", cat: "簡速", memo: "簡速字根：頁(TA)、頭(DTA)、題(JTA)、願(YTA)" },
+  { key: "v", glyph: "束", cat: "簡速", memo: "簡速字根：束(VSN)、速(VSW)、賴(VB)、辣(LVS)" },
+  { key: "v", glyph: "隹", cat: "簡速", memo: "簡速字根：推(JVE)、維(SVE)、誰(IVE)、進(VWN)" },
+  { key: "v", glyph: "無", cat: "簡速", memo: "簡速字根：無(VF)、舞(VS)、撫(JVFF)" },
+  { key: "w", glyph: "韋", cat: "簡速", memo: "簡速字根：圍(OWJ)、偉(PWJ)、違(WWN)、緯(SWJ)" },
+  { key: "w", glyph: "齊", cat: "簡速", memo: "簡速字根：濟(WWH)、劑(WHR)、擠(JWH)" },
+  { key: "x", glyph: "專", cat: "簡速", memo: "簡速字根：專(XA)、傳(PXA)、轉(CXA)、團(OXA)" },
+  { key: "y", glyph: "堯", cat: "簡速", memo: "簡速字根：曉(DYR)、燒(FYR)、繞(SYR)、澆(WYR)" },
+  { key: "z", glyph: "執", cat: "簡速", memo: "簡速字根：熱(YZF)、勢(YZD)、墊(YZY)、摯(YZH)" },
 ];
 
 const KEY_REPS: Record<string, string> = {
@@ -762,12 +792,16 @@ function ShortCodeChart(props: { items: CharItem[]; tier: ShortTier }): JSX.Elem
           {sorted.map((item) => {
             const sc = shortCodesOf(item).map(up).join("／");
             const fc = fullCodesOf(item).map(up).join("／");
+            const ruleTag = props.tier !== "one" ? shortMemoryRuleHint(item)?.split(" · ")[0] : null;
             return (
               <div key={item.c} className="short-table-card">
                 <div className="short-table-char">{item.c}</div>
                 <div className="short-table-code" style={{ color: theme.text.accent }}>{sc}</div>
                 {fc ? (
                   <div className="short-table-full" style={{ color: theme.text.secondary }}>{fc}</div>
+                ) : null}
+                {ruleTag ? (
+                  <div className="short-table-rule" style={{ color: theme.text.tertiary }}>{ruleTag}</div>
                 ) : null}
               </div>
             );
@@ -802,6 +836,7 @@ export default function App(): JSX.Element {
   const [rootCat, setRootCat] = useState<RootFilterCat>("all");
   const [diff, setDiff] = useState<Diff>(100);
   const [shortTier, setShortTier] = useState<ShortTier>("one");
+  const [shortGroup, setShortGroup] = useState<ShortMemoryGroup>("all");
   const [review, setReview] = useState<boolean>(false);
   const [showKb, setShowKb] = useState<boolean>(false);
   const [showShortTable, setShowShortTable] = useState<boolean>(false);
@@ -842,7 +877,7 @@ export default function App(): JSX.Element {
   if (!deviceIdRef.current) {
     deviceIdRef.current = getOrCreateDeviceId(safeGetItem, safeSetItem);
   }
-  const prevFilterRef = useRef({ rootCat, diff, shortTier, review, drawOrder });
+  const prevFilterRef = useRef({ rootCat, diff, shortTier, shortGroup, review, drawOrder });
 
   const [rootQ, setRootQ] = useState<RootItem | null>(null);
   const [choices, setChoices] = useState<RootItem[]>([]);
@@ -960,10 +995,30 @@ export default function App(): JSX.Element {
   );
 
   const allShortPool = useMemo(() => filterShortPool(CHARS, "all"), []);
-  const baseShortPool = useMemo(() => filterShortPool(CHARS, shortTier), [shortTier]);
+  const baseShortPool = useMemo(
+    () => filterShortByTierAndGroup(CHARS, shortTier, shortGroup),
+    [shortTier, shortGroup],
+  );
+  const shortGroupCounts = useMemo(() => {
+    const counts = {} as Record<ShortMemoryGroup, number>;
+    for (const g of SHORT_MEMORY_GROUPS) {
+      counts[g.v] = shortTier === "one" ? 0 : filterShortByTierAndGroup(CHARS, shortTier, g.v).length;
+    }
+    return counts;
+  }, [shortTier]);
   const shortPool = useMemo(
     () => selectShortPool(allShortPool, baseShortPool, review, missChars),
     [allShortPool, baseShortPool, review, missChars],
+  );
+  const handleArenaRecord = useCallback(
+    (update: Parameters<typeof recordArenaProgress>[1]) => {
+      setBests((prev) => {
+        const next = recordArenaProgress(prev, update);
+        bestsRef.current = next;
+        return next;
+      });
+    },
+    [],
   );
   const hasWeakShort = useMemo(
     () => allShortPool.some((x) => (missChars[x.c] ?? 0) > 0),
@@ -1037,7 +1092,7 @@ export default function App(): JSX.Element {
     setVerdict("idle");
     qStartedAt.current = Date.now();
     if (item && rootDir === "reverse") {
-      setChoices(pickReverseChoices(item, ROOTS, 4));
+      setChoices(pickReverseChoices(item, ROOTS, 4, Math.random, { preferConfusable: rootCat === "易混" }));
     } else {
       setChoices([]);
     }
@@ -1090,10 +1145,15 @@ export default function App(): JSX.Element {
     if (prev.diff !== diff || prev.review !== review || prev.drawOrder !== drawOrder) {
       charBag.current.ids = [];
     }
-    if (prev.shortTier !== shortTier || prev.review !== review || prev.drawOrder !== drawOrder) {
+    if (
+      prev.shortTier !== shortTier ||
+      prev.shortGroup !== shortGroup ||
+      prev.review !== review ||
+      prev.drawOrder !== drawOrder
+    ) {
       shortBag.current.ids = [];
     }
-    prevFilterRef.current = { rootCat, diff, shortTier, review, drawOrder };
+    prevFilterRef.current = { rootCat, diff, shortTier, shortGroup, review, drawOrder };
     if (mode === "roots") nextRoot();
     else if (mode === "chars") nextChar();
     else if (mode === "short") nextShort();
@@ -1105,7 +1165,7 @@ export default function App(): JSX.Element {
     }
     setHintOn(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, rootDir, rootCat, diff, shortTier, review, drawOrder]);
+  }, [mode, rootDir, rootCat, diff, shortTier, shortGroup, review, drawOrder]);
 
   useEffect(() => {
     if (isMobile || themeOpen || shortcutsOpen) return;
@@ -1113,7 +1173,7 @@ export default function App(): JSX.Element {
     if (mode === "timed" && phase !== "run") return;
     const t = window.setTimeout(() => focusInput(), 40);
     return () => window.clearTimeout(t);
-  }, [mode, rootQ, charQ, phase, rootDir, shortTier, verdict, isMobile, themeOpen, shortcutsOpen]);
+  }, [mode, rootQ, charQ, phase, rootDir, shortTier, shortGroup, verdict, isMobile, themeOpen, shortcutsOpen]);
 
   useEffect(() => {
     return () => {
@@ -2309,9 +2369,20 @@ export default function App(): JSX.Element {
           </div>
           {typedBox}
           {hintOn || verdict !== "idle" ? (
-            <p className="mobile-msg" style={{ color: theme.text.secondary }}>
-              {rootQ.memo}
-            </p>
+            <>
+              <p className="mobile-msg" style={{ color: theme.text.secondary }}>
+                {rootQ.memo}
+              </p>
+              {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                <p
+                  className="mobile-msg"
+                  data-testid="root-confusable-tip"
+                  style={{ color: theme.text.accent, fontSize: 12 }}
+                >
+                  ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                </p>
+              ) : null}
+            </>
           ) : (
             <p className="mobile-caption">打出對應的英文鍵，按送出才會判斷。</p>
           )}
@@ -2372,13 +2443,33 @@ export default function App(): JSX.Element {
               <p className="mobile-msg" style={{ color: theme.text.success, fontWeight: theme.weight.semibold }}>
                 答對了。
               </p>
+              {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                <p
+                  className="mobile-msg"
+                  data-testid="root-confusable-tip"
+                  style={{ color: theme.text.accent, fontSize: 12 }}
+                >
+                  ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                </p>
+              ) : null}
               {graduatedBadgeEl}
             </div>
           ) : null}
           {verdict === "bad" ? (
-            <p className="mobile-msg" style={{ color: theme.text.danger, fontWeight: theme.weight.semibold }}>
-              不對。{up(rootQ.key)} 鍵的字根是 {KEY_REPS[rootQ.key]} （此題正解 {rootQ.glyph}）。
-            </p>
+            <div style={{ textAlign: "center" }}>
+              <p className="mobile-msg" style={{ color: theme.text.danger, fontWeight: theme.weight.semibold }}>
+                不對。{up(rootQ.key)} 鍵的字根是 {KEY_REPS[rootQ.key]} （此題正解 {rootQ.glyph}）。
+              </p>
+              {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                <p
+                  className="mobile-msg"
+                  data-testid="root-confusable-tip"
+                  style={{ color: theme.text.accent, fontSize: 12 }}
+                >
+                  ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       );
@@ -2498,6 +2589,17 @@ export default function App(): JSX.Element {
                   簡碼字根：{breakdown(sc0)}
                   {!shortGrade.ok && fc0 ? " 　全碼字根：" + breakdown(fc0) : ""}
                 </span>
+                {shortMemoryRuleHint(charQ) ? (
+                  <>
+                    <br />
+                    <span
+                      data-testid="short-rule-hint"
+                      style={{ color: theme.text.accent, fontWeight: theme.weight.medium, fontSize: 12 }}
+                    >
+                      記憶法：{shortMemoryRuleHint(charQ)}
+                    </span>
+                  </>
+                ) : null}
               </p>
               {graduatedBadgeEl}
               <KeycapBreakdown
@@ -2702,7 +2804,10 @@ export default function App(): JSX.Element {
                     data-testid={"short-tier-" + t.v}
                     className={"settings-chip" + (shortTier === t.v ? " is-on" : "")}
                     disabled={review}
-                    onClick={() => setShortTier(t.v)}
+                    onClick={() => {
+                      setShortTier(t.v);
+                      if (t.v === "one") setShortGroup("all");
+                    }}
                   >
                     {t.label}
                   </button>
@@ -2741,6 +2846,27 @@ export default function App(): JSX.Element {
                 onClick={() => setRootCat(cat)}
               >
                 {rootFilterCatLabel(cat)} ({rootCatCounts[cat]})
+              </button>
+            ))}
+          </div>
+        </div>
+        ) : null}
+        {mode === "short" && shortTier !== "one" ? (
+        <div className="settings-block">
+          <p className="settings-label">二碼記憶分群</p>
+          <div className="settings-seg root-cat-mobile-seg" data-testid="short-group-bar">
+            {SHORT_MEMORY_GROUPS.map((g) => (
+              <button
+                key={g.v}
+                type="button"
+                data-testid={"short-group-" + g.v}
+                aria-pressed={shortGroup === g.v}
+                className={"settings-chip" + (shortGroup === g.v ? " is-on" : "")}
+                disabled={review}
+                title={g.desc}
+                onClick={() => setShortGroup(g.v)}
+              >
+                {g.label} ({shortGroupCounts[g.v]})
               </button>
             ))}
           </div>
@@ -2956,11 +3082,21 @@ export default function App(): JSX.Element {
             missRoots={missRoots}
             wordbook={wordbook}
             history={history}
+            stats={{ ok, tried, streak, missChars, missRoots }}
+            settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize, rpgCapsule: rpgCapsuleOn }}
+            bests={bests}
+            bestCombo={comboState.bestCombo}
+            dailyGoal={dailyGoal}
+            rpg={rpgState}
+            charPrimaryCode={charPrimaryCode}
             soundOn={soundOn}
             sheetOpen={showSettings || showKb || showShortTable || showRpg}
             onToggleSound={toggleSound}
             onOpenSettings={() => setShowSettings(true)}
             onExitToClassic={(m) => switchMode(m ?? "chars")}
+            onOpenClassicHistory={() => switchMode("history")}
+            onImportBackup={importBackup}
+            onArenaRecord={handleArenaRecord}
             onToggleWordbook={toggleWordbook}
             onAddWordbookMany={addWordbookMany}
             onLookupChar={openLookupFor}
@@ -3329,10 +3465,20 @@ export default function App(): JSX.Element {
           missRoots={missRoots}
           wordbook={wordbook}
           history={history}
+          stats={{ ok, tried, streak, missChars, missRoots }}
+          settings={{ autoNext, theme: themeId, colorMode, dailyGoal, sound: soundOn, comboFx, drawOrder, glyphFont, glyphSize, rpgCapsule: rpgCapsuleOn }}
+          bests={bests}
+          bestCombo={comboState.bestCombo}
+          dailyGoal={dailyGoal}
+          rpg={rpgState}
+          charPrimaryCode={charPrimaryCode}
           soundOn={soundOn}
           sheetOpen={showRpg || themeOpen || shortcutsOpen}
           onToggleSound={toggleSound}
           onExitToClassic={(m) => switchMode(m ?? "chars")}
+          onOpenClassicHistory={() => switchMode("history")}
+          onImportBackup={importBackup}
+          onArenaRecord={handleArenaRecord}
           onToggleWordbook={toggleWordbook}
           onAddWordbookMany={addWordbookMany}
           onLookupChar={openLookupFor}
@@ -3508,7 +3654,10 @@ export default function App(): JSX.Element {
                     kbd={"⌥" + t.key}
                     title={review ? "複習錯字涵蓋全部簡碼，關閉複習後可切換分級" : undefined}
                     on={shortTier === t.v}
-                    onClick={() => setShortTier(t.v)}
+                    onClick={() => {
+                      setShortTier(t.v);
+                      if (t.v === "one") setShortGroup("all");
+                    }}
                     disabled={review}
                   />
                 ))}
@@ -3624,6 +3773,25 @@ export default function App(): JSX.Element {
                 onClick={() => setRootCat(cat)}
               >
                 {rootFilterCatLabel(cat)} ({rootCatCounts[cat]})
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {mode === "short" && shortTier !== "one" ? (
+          <div className="short-group-bar" data-testid="short-group-bar" role="group" aria-label="二碼記憶分群篩選">
+            {SHORT_MEMORY_GROUPS.map((g) => (
+              <button
+                key={g.v}
+                type="button"
+                data-testid={"short-group-" + g.v}
+                aria-pressed={shortGroup === g.v}
+                className={"ui-pill root-cat-pill" + (shortGroup === g.v ? " is-on" : "")}
+                disabled={review}
+                title={g.desc}
+                onClick={() => setShortGroup(g.v)}
+              >
+                {g.label} ({shortGroupCounts[g.v]})
               </button>
             ))}
           </div>
@@ -3764,9 +3932,19 @@ export default function App(): JSX.Element {
                     <Action label="下一題" kbd="Esc" onClick={() => nextRoot()} />
                   </div>
                   {hintOn || verdict !== "idle" ? (
-                    <p style={{ ...theme.font.body1, color: theme.text.secondary, margin: 0, textAlign: "center" }}>
-                      {rootQ.memo}
-                    </p>
+                    <>
+                      <p style={{ ...theme.font.body1, color: theme.text.secondary, margin: 0, textAlign: "center" }}>
+                        {rootQ.memo}
+                      </p>
+                      {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                        <p
+                          data-testid="root-confusable-tip"
+                          style={{ ...theme.font.caption, color: theme.text.accent, margin: 0, textAlign: "center" }}
+                        >
+                          ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                        </p>
+                      ) : null}
+                    </>
                   ) : null}
                   {verdict === "ok" ? (
                     <div style={{ textAlign: "center" }}>
@@ -3831,13 +4009,31 @@ export default function App(): JSX.Element {
                       <p style={{ ...theme.font.body1, color: theme.text.success, margin: 0, fontWeight: theme.weight.semibold }}>
                         答對了。
                       </p>
+                      {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                        <p
+                          data-testid="root-confusable-tip"
+                          style={{ ...theme.font.caption, color: theme.text.accent, margin: "4px 0 0", textAlign: "center" }}
+                        >
+                          ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                        </p>
+                      ) : null}
                       {graduatedBadgeEl}
                     </div>
                   ) : null}
                   {verdict === "bad" ? (
-                    <p style={{ ...theme.font.body1, color: theme.text.danger, margin: 0, fontWeight: theme.weight.semibold, textAlign: "center" }}>
-                      不對。{up(rootQ.key)} 鍵的字根是 {KEY_REPS[rootQ.key]} （此題正解 {rootQ.glyph}）。
-                    </p>
+                    <div style={{ textAlign: "center" }}>
+                      <p style={{ ...theme.font.body1, color: theme.text.danger, margin: 0, fontWeight: theme.weight.semibold, textAlign: "center" }}>
+                        不對。{up(rootQ.key)} 鍵的字根是 {KEY_REPS[rootQ.key]} （此題正解 {rootQ.glyph}）。
+                      </p>
+                      {confusableTipForRoot(rootQ.key, rootQ.glyph) ? (
+                        <p
+                          data-testid="root-confusable-tip"
+                          style={{ ...theme.font.caption, color: theme.text.accent, margin: "4px 0 0", textAlign: "center" }}
+                        >
+                          ⚠️ {confusableTipForRoot(rootQ.key, rootQ.glyph)}
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               )
@@ -4012,6 +4208,14 @@ export default function App(): JSX.Element {
                         簡碼字根：{breakdown(sc0)}
                         {!shortGrade.ok && fc0 ? " 　全碼字根：" + breakdown(fc0) : ""}
                       </p>
+                      {shortMemoryRuleHint(charQ) ? (
+                        <p
+                          data-testid="short-rule-hint"
+                          style={{ ...theme.font.caption, color: theme.text.accent, margin: "4px 0 0", fontWeight: theme.weight.semibold }}
+                        >
+                          記憶法：{shortMemoryRuleHint(charQ)}
+                        </p>
+                      ) : null}
                       {graduatedBadgeEl}
                       <KeycapBreakdown
                         code={sc0}

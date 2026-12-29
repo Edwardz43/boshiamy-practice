@@ -66,4 +66,27 @@ assert.equal(F.rootFilterCatLabel("硬背"), "硬背");
   assert.equal(new Set(choices.map((c) => c.k)).size, 4);
 }
 
+// 4. Issue 6C: 簡速 (24 items) & 易混 focus filter + confusableTipForRoot + preferConfusable
+{
+  assert.ok(F.ROOT_FILTER_CATS.includes("簡速"));
+  assert.ok(F.ROOT_FILTER_CATS.includes("易混"));
+  assert.equal(F.rootFilterCatLabel("簡速"), "簡速字根");
+  assert.equal(F.rootFilterCatLabel("易混"), "易混淆");
+
+  const jiansu = F.filterRootsByCategory(ROOTS, "簡速");
+  assert.equal(jiansu.length, 24, `expected 24 簡速 roots, got ${jiansu.length}`);
+  assert.ok(jiansu.every((r) => r.cat === "簡速"));
+
+  const conf = F.filterRootsByCategory(ROOTS, "易混");
+  assert.ok(conf.length >= 20, `expected >=20 confusable roots, got ${conf.length}`);
+  for (const target of conf) {
+    const tip = F.confusableTipForRoot(target.key, target.glyph);
+    assert.ok(typeof tip === "string" && tip.length > 0, `expected confusable tip for ${target.key}:${target.glyph}`);
+    const choices = F.pickReverseChoices(target, ROOTS, 4, Math.random, { preferConfusable: true });
+    assert.equal(choices.length, 4);
+    assert.ok(choices.some((c) => c.key === target.key && c.glyph === target.glyph));
+    assert.equal(new Set(choices.map((c) => c.key)).size, 4);
+  }
+}
+
 console.log("test-root-filter: ALL PASSED");

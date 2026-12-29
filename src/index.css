@@ -9833,4 +9833,770 @@ dialog.arena3d-mistake-dialog::backdrop {
   }
 }
 
+/* ── Issue 2 & Issue 6: War Record Scroll, Sub-Filters, Classic Arena Card, Wildcard Lookup & Symbol Table ── */
+
+.arena3d-left-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.arena3d-history-pill {
+  border-color: rgba(56, 189, 248, 0.44);
+  color: #e0f2fe;
+}
+.arena3d-root.is-fantasy .arena3d-history-pill {
+  border-color: rgba(245, 184, 65, 0.48);
+  color: #fef3c7;
+}
+.arena3d-history-pill:hover {
+  border-color: rgba(125, 211, 252, 0.85);
+}
+.arena3d-root.is-fantasy .arena3d-history-pill:hover {
+  border-color: rgba(251, 191, 36, 0.85);
+}
+
+.arena3d-subfilter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 4px;
+  margin-top: -2px;
+}
+.arena3d-subfilter-row::-webkit-scrollbar {
+  display: none;
+}
+.arena3d-subfilter-pill {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.88);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.arena3d-root.is-fantasy .arena3d-subfilter-pill {
+  background: rgba(28, 18, 28, 0.9);
+  border-color: rgba(217, 169, 98, 0.34);
+  color: #e7d7bd;
+}
+.arena3d-subfilter-pill:hover {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #f8fafc;
+}
+.arena3d-root.is-fantasy .arena3d-subfilter-pill:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+}
+.arena3d-subfilter-pill.is-on {
+  border-color: rgba(56, 189, 248, 0.9);
+  background: rgba(14, 165, 233, 0.28);
+  color: #e0f2fe;
+}
+.arena3d-root.is-fantasy .arena3d-subfilter-pill.is-on {
+  border-color: rgba(251, 191, 36, 0.9);
+  background: rgba(217, 119, 6, 0.32);
+  color: #fef3c7;
+}
+
+@media (max-height: 640px) {
+  .arena3d-overlay-card {
+    padding: 14px 16px;
+  }
+  .arena3d-overlay-card h2 {
+    margin: 0 0 4px;
+    font-size: 17px;
+  }
+  .arena3d-overlay-card p {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+  }
+  .arena3d-summary-grid {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .arena3d-summary-grid div {
+    padding: 6px 5px;
+  }
+  .arena3d-overlay-actions {
+    gap: 6px;
+  }
+  .arena3d-overlay-actions .arena3d-primary-btn,
+  .arena3d-overlay-actions .arena3d-ghost-btn {
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+}
+
+/* ── Native <dialog> War Record Scroll (戰績卷軸) ── */
+dialog.arena3d-history-dialog {
+  width: min(780px, calc(100vw - 20px));
+  max-height: min(88dvh, 800px);
+  padding: 0;
+  border-radius: 20px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: linear-gradient(180deg, #0e1628 0%, #090f1d 100%);
+  color: #f1f5f9;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  --bg-base: #131e33;
+  --bg-elevated: #17233a;
+  --border-default: rgba(148, 163, 184, 0.34);
+  --border-strong: rgba(148, 163, 184, 0.5);
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-accent: #7dd3fc;
+  --text-success: #4ade80;
+  --text-danger: #fda4af;
+  --fill-secondary: rgba(51, 65, 85, 0.68);
+  --fill-primary-soft: rgba(14, 165, 233, 0.2);
+}
+dialog.arena3d-history-dialog.is-fantasy {
+  border-color: rgba(245, 184, 65, 0.52);
+  background: linear-gradient(180deg, #1b1220 0%, #100a14 100%);
+  --bg-base: #231829;
+  --bg-elevated: #2b1d30;
+  --border-default: rgba(217, 169, 98, 0.32);
+  --border-strong: rgba(217, 169, 98, 0.52);
+  --text-secondary: #e2d5be;
+  --text-accent: #fde047;
+  --text-success: #6ee7b7;
+  --text-danger: #fda4af;
+  --fill-secondary: rgba(68, 45, 62, 0.66);
+  --fill-primary-soft: rgba(245, 158, 11, 0.2);
+}
+dialog.arena3d-history-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.arena3d-history-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.arena3d-history-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(4, 6, 16, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+dialog.arena3d-history-dialog.is-fantasy .arena3d-scroll-head {
+  border-bottom-color: rgba(245, 184, 65, 0.24);
+}
+dialog.arena3d-history-dialog.is-fantasy .arena3d-scroll-chip-btn {
+  background: rgba(46, 30, 44, 0.8);
+  border-color: rgba(217, 169, 98, 0.36);
+  color: #f5ebd6;
+}
+dialog.arena3d-history-dialog .arena3d-scroll-chip-btn.is-on {
+  border-color: var(--text-accent);
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
+}
+.arena3d-h-inner {
+  max-height: min(88dvh, 800px);
+}
+.arena-h-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.arena3d-h-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 20px;
+}
+.arena-h-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.arena-h-war-card,
+.arena-h-card,
+.arena-h-goal {
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(19, 30, 51, 0.82);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+dialog.arena3d-history-dialog.is-fantasy .arena-h-war-card,
+dialog.arena3d-history-dialog.is-fantasy .arena-h-card,
+dialog.arena3d-history-dialog.is-fantasy .arena-h-goal {
+  border-color: rgba(217, 169, 98, 0.28);
+  background: rgba(33, 22, 38, 0.86);
+}
+.arena-h-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.arena-h-sec-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef3c7;
+}
+.arena-h-sec-head > span {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.arena-h-war-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.arena-h-war-grid div {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(8, 12, 24, 0.54);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.arena-h-war-grid span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.arena-h-war-grid strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+.arena-h-goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.arena-h-goal-head strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.arena-h-goal-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.arena-h-goal-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transform-origin: left center;
+  transition: transform 0.25s ease;
+}
+dialog.arena3d-history-dialog.is-fantasy .arena-h-goal-fill {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+.arena-h-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.arena-h-seg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.arena-h-seg.is-scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.arena-h-seg.is-scroll::-webkit-scrollbar {
+  display: none;
+}
+.arena-h-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.arena-h-stat {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+dialog.arena3d-history-dialog.is-fantasy .arena-h-stat {
+  border-color: rgba(217, 169, 98, 0.22);
+  background: rgba(26, 17, 30, 0.76);
+}
+.arena-h-stat span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.arena-h-stat strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.arena-h-stat em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+.arena-h-stat em.is-up {
+  color: #4ade80;
+}
+.arena-h-stat em.is-down {
+  color: #fda4af;
+}
+.arena-h-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.arena-h-chart-card {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(8, 12, 24, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.arena-h-chart-cap {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.arena-h-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.arena-h-chart-empty {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(203, 213, 225, 0.65);
+  text-align: center;
+}
+.arena-h-bests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.arena-h-bests-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+}
+.arena-h-best-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  color: #fef3c7;
+}
+.arena-h-muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.arena-h-kb-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.24);
+}
+.arena-h-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.arena-h-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.arena-h-inline-btn,
+.arena-h-inline-star {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0 3px;
+  color: var(--text-accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.arena-h-inline-star {
+  color: #fbbf24;
+  font-size: 13px;
+}
+.arena-h-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.arena-h-cta {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
+.arena-h-weak-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 7px;
+}
+.arena-h-weak-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(8, 12, 24, 0.56);
+}
+.arena-h-weak-glyph {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fef3c7;
+  line-height: 1.15;
+}
+.arena-h-weak-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.arena-h-weak-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.arena-sync-code-box {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(8, 12, 24, 0.72);
+  color: #fef08a;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  word-break: break-all;
+  user-select: all;
+  max-height: 110px;
+  overflow-y: auto;
+}
+.arena-h-paste-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.arena-h-status {
+  min-height: 18px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.arena-h-status.is-ok {
+  color: var(--text-success);
+}
+.arena-h-status.is-err {
+  color: var(--text-danger);
+}
+.arena-h-import-confirm {
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+dialog.arena3d-history-dialog .hm-cell.is-lv0 {
+  background: rgba(148, 163, 184, 0.14);
+}
+dialog.arena3d-history-dialog .hm-cell.is-lv1 {
+  background: rgba(56, 189, 248, 0.28);
+}
+dialog.arena3d-history-dialog .hm-cell.is-lv2 {
+  background: rgba(56, 189, 248, 0.52);
+}
+dialog.arena3d-history-dialog .hm-cell.is-lv3 {
+  background: rgba(56, 189, 248, 0.76);
+}
+dialog.arena3d-history-dialog .hm-cell.is-lv4 {
+  background: #fbbf24;
+}
+dialog.arena3d-history-dialog .kb-hm-key.is-lv0 {
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+dialog.arena3d-history-dialog .kb-hm-key.is-lv1 {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fef3c7;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+dialog.arena3d-history-dialog .kb-hm-key.is-lv2 {
+  background: rgba(249, 115, 22, 0.38);
+  color: #ffedd5;
+  border-color: rgba(251, 146, 60, 0.58);
+}
+dialog.arena3d-history-dialog .kb-hm-key.is-lv3 {
+  background: rgba(244, 63, 94, 0.44);
+  color: #ffe4e6;
+  border-color: rgba(251, 113, 133, 0.65);
+}
+dialog.arena3d-history-dialog .kb-hm-key.is-lv4 {
+  background: rgba(225, 29, 72, 0.72);
+  color: #fff1f2;
+  border-color: rgba(253, 164, 175, 0.85);
+}
+
+@media (max-width: 520px) {
+  dialog.arena3d-history-dialog {
+    width: calc(100vw - 12px);
+    max-height: 90dvh;
+    border-radius: 16px;
+  }
+  .arena3d-h-inner {
+    max-height: 90dvh;
+  }
+  .arena3d-h-body {
+    padding: 10px 12px 16px;
+  }
+  .arena-h-war-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .arena-h-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .arena-h-weak-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Classic HistoryMode Arena War Card ── */
+.history-arena-card {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card, 14px);
+  background: var(--bg-elevated, var(--bg-base));
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.history-arena-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.history-arena-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.history-arena-grid div {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, var(--border-default));
+  background: var(--bg-base);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.history-arena-grid span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.history-arena-grid strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .history-arena-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Short-Code Memory Group Bar & Chart Tag ── */
+.short-group-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.short-table-rule {
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.2;
+  opacity: 0.78;
+}
+
+/* ── Lookup Wildcard & Punctuation Quick-Reference Panel ── */
+.lookup-wc-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--fill-primary-soft);
+  color: var(--text-accent);
+}
+.lookup-char-btn.is-wildcard {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 50px;
+  padding: 6px 8px;
+}
+.lookup-char-sub {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  line-height: 1;
+  letter-spacing: 0.05em;
+}
+
+.symbol-panel {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card, 14px);
+  background: var(--bg-elevated, var(--bg-base));
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.symbol-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.symbol-toggle-btn {
+  min-height: 32px;
+  font-weight: 700;
+}
+.symbol-status {
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 16px;
+}
+.symbol-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.symbol-cat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+.symbol-card {
+  border: 1px solid var(--border-subtle, var(--border-default));
+  border-radius: 10px;
+  background: var(--bg-base);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.symbol-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.symbol-glyph {
+  flex: 0 0 auto;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 700;
+}
+.symbol-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.symbol-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.symbol-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-accent);
+  overflow-wrap: anywhere;
+}
+.symbol-note {
+  font-size: 10.5px;
+  color: var(--text-tertiary, var(--text-secondary));
+  line-height: 1.3;
+}
+.symbol-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.symbol-footnote {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+
 

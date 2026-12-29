@@ -599,4 +599,96 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.equal(parsedDaily.data.bests.dailyChallenge.bestStreak, 4);
 }
 
+// Arena DrillMode & ArenaBestStats (Issue 2)
+{
+  assert.ok(H.DRILL_MODES.includes("arena"));
+  assert.equal(H.MODE_LABEL.arena, "無雙");
+
+  let hArena = H.emptyHistory();
+  hArena = H.recordAttempt(hArena, "arena", { tried: 10, ok: 8, ms: 18000 }, "2026-12-29", "dev_aaaa1111");
+  assert.equal(hArena.days["2026-12-29"].arena.tried, 10);
+  assert.equal(hArena.days["2026-12-29"].arena.ok, 8);
+  assert.equal(H.dayTotals(hArena.days["2026-12-29"], "all").tried, 10);
+  assert.equal(H.dayTotals(hArena.days["2026-12-29"], "arena").ok, 8);
+  assert.equal(H.seriesFor(hArena, "2026-12-29", 7, "arena")[6].stats.tried, 10);
+
+  let ab = H.emptyBests();
+  ab = H.recordArenaProgress(ab, { sessionStart: true, ddaTier: 2, date: "2026-12-29" });
+  ab = H.recordArenaProgress(ab, { killsDelta: 24, runKills: 24, combo: 5, ddaTier: 3, date: "2026-12-29" });
+  ab = H.recordArenaProgress(ab, { killsDelta: 75, runKills: 99, combo: 10, bossDelta: 1, flags: 1, ddaTier: 4, date: "2026-12-29" });
+  assert.equal(ab.arena.sessions, 1);
+  assert.equal(ab.arena.totalKills, 99);
+  assert.equal(ab.arena.bestKills, 99);
+  assert.equal(ab.arena.bestCombo, 10);
+  assert.equal(ab.arena.bossKills, 1);
+  assert.equal(ab.arena.bestFlags, 1);
+  assert.equal(ab.arena.bestDdaTier, 4);
+  assert.equal(ab.arena.lastPlayedDate, "2026-12-29");
+
+  // Preserved across timed/article/rain/daily recorders
+  const tRes = H.recordTimedRun(ab, { score: 20, tried: 22, diff: 100, date: "2026-12-29" }).bests;
+  const aRes = H.recordArticleRun(tRes, { cpm: 60, accuracy: 95, date: "2026-12-29" }).bests;
+  const rRes = H.recordRainRun(aRes, { score: 150, wave: 4, hits: 12, date: "2026-12-29" }).bests;
+  const dRes = H.recordDailyRun(rRes, {
+    date: "2026-12-29",
+    ok: 10,
+    total: 10,
+    ms: 15000,
+    maxCombo: 10,
+    tiles: ["fast"],
+    bossOk: true,
+  }).bests;
+  assert.deepEqual(dRes.arena, ab.arena);
+
+  // sanitizeArenaBests clamps invalid values
+  const san = H.sanitizeArenaBests({
+    sessions: -5,
+    totalKills: 9e15,
+    bestKills: 50,
+    bestCombo: 12,
+    bossKills: 2,
+    bestFlags: 3,
+    bestDdaTier: 99,
+    lastPlayedDate: "bad-date",
+  });
+  assert.equal(san.sessions, 0);
+  assert.equal(san.totalKills, H.MAX_INT);
+  assert.equal(san.bestDdaTier, 5);
+  assert.equal(san.lastPlayedDate, undefined);
+
+  // mergeArenaBests is strictly idempotent (Math.max)
+  const other = H.recordArenaProgress(H.emptyBests(), {
+    sessionStart: true,
+    killsDelta: 120,
+    runKills: 60,
+    combo: 15,
+    bossDelta: 1,
+    flags: 2,
+    ddaTier: 5,
+    date: "2026-12-28",
+  });
+  const m1 = H.mergeBests(ab, other);
+  assert.equal(m1.arena.totalKills, 120);
+  assert.equal(m1.arena.bestKills, 99);
+  assert.equal(m1.arena.bestCombo, 15);
+  assert.equal(m1.arena.bestFlags, 2);
+  assert.equal(m1.arena.bestDdaTier, 5);
+  assert.equal(m1.arena.lastPlayedDate, "2026-12-29");
+  const m2 = H.mergeBests(m1, other);
+  assert.deepEqual(m2.arena, m1.arena);
+
+  // Backup round-trip
+  const backupA = H.makeBackup({
+    stats: statsA,
+    history: hArena,
+    settings: { autoNext: false },
+    bests: m1,
+    exportedAt: "2026-12-29T00:00:00.000Z",
+  });
+  const parsedA = H.parseBackup(H.backupToJson(backupA));
+  assert.equal(parsedA.ok, true);
+  assert.equal(parsedA.data.history.days["2026-12-29"].arena.tried, 10);
+  assert.deepEqual(parsedA.data.bests.arena, m1.arena);
+}
+
 console.log("ALL OK");

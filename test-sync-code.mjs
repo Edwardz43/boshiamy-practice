@@ -406,6 +406,61 @@ async function compressRawText(text) {
   assert.ok(h.byDevice["dev_test0020"]);
 }
 
+// 8) BSM1 sync round-trip & idempotency with arena history and bests.arena
+{
+  const d = "2026-12-29";
+  let hA = H.recordAttempt(H.emptyHistory(), "arena", { tried: 12, ok: 10, ms: 20000 }, d, "dev_aaaa1111");
+  let bA = H.recordArenaProgress(H.emptyBests(), {
+    sessionStart: true,
+    killsDelta: 150,
+    runKills: 88,
+    combo: 12,
+    bossDelta: 1,
+    flags: 1,
+    ddaTier: 4,
+    date: d,
+  });
+  const srcBackup = H.makeBackup({
+    stats: { ok: 10, tried: 12, streak: 3, missChars: {}, missRoots: {} },
+    history: hA,
+    settings: { autoNext: false },
+    bests: bA,
+    exportedAt: "2026-12-29T00:00:00.000Z",
+  });
+  const code = await S.encodeSyncCode(srcBackup);
+  const decoded = await S.decodeSyncCode(code);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.data.history.days[d].arena.tried, 12);
+  assert.equal(decoded.data.bests.arena.totalKills, 150);
+
+  let dst = {
+    stats: { ok: 5, tried: 6, streak: 1, missChars: {}, missRoots: {} },
+    history: H.recordAttempt(H.emptyHistory(), "arena", { tried: 6, ok: 5, ms: 9000 }, d, "dev_bbbb2222"),
+    settings: { autoNext: false },
+    bests: H.recordArenaProgress(H.emptyBests(), {
+      sessionStart: true,
+      killsDelta: 60,
+      runKills: 60,
+      combo: 20,
+      bossDelta: 1,
+      flags: 2,
+      ddaTier: 5,
+      date: d,
+    }),
+  };
+  dst = H.applyBackup(dst, decoded.data, "sync");
+  assert.equal(dst.history.days[d].arena.tried, 18);
+  assert.equal(dst.bests.arena.totalKills, 150);
+  assert.equal(dst.bests.arena.bestKills, 88);
+  assert.equal(dst.bests.arena.bestCombo, 20);
+  assert.equal(dst.bests.arena.bestFlags, 2);
+  assert.equal(dst.bests.arena.bestDdaTier, 5);
+  // Repeating sync must not double-count
+  const dst2 = H.applyBackup(dst, decoded.data, "sync");
+  assert.equal(dst2.history.days[d].arena.tried, 18);
+  assert.deepEqual(dst2.bests.arena, dst.bests.arena);
+}
+
 await new Promise((r) => setTimeout(r, 20));
 assert.equal(unhandled, null, "no unhandled rejections during stream/zip-bomb tests");
 console.log("ALL OK");

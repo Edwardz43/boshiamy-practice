@@ -48,10 +48,17 @@ async function runView(name, ctxOpts, scheme) {
   const mobile = !!ctxOpts.isMobile;
 
   if (mobile) {
-    await p.click(".gear-btn");
-    await p.click('.settings-chip:has-text("簡碼練習")');
-    await p.click(".sheet-close");
+    if (await p.locator('[data-testid="mobile-mode-chip-short"]').count()) {
+      await p.click('[data-testid="mobile-mode-chip-short"]');
+    } else {
+      await p.click(".gear-btn");
+      await p.click('.settings-chip:has-text("簡碼練習")');
+      await p.click(".sheet-close");
+    }
   } else {
+    if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+      await p.click('[data-testid="arena3d-exit-classic"]');
+    }
     await p.keyboard.press("Alt+Digit7");
   }
 
@@ -59,6 +66,9 @@ async function runView(name, ctxOpts, scheme) {
   await p.waitForSelector('[data-testid="short-glyph"]');
   const sw0 = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(sw0 <= 2, name + " initial horizontal overflow: " + sw0);
+
+  // Verify short-group-bar hidden on one-key tier
+  assert.equal(await p.locator('[data-testid="short-group-bar"]').count(), 0, name + " short-group-bar should hide on one-key tier");
 
   // 1) Full code submitted -> coaching message, marked wrong
   const g1 = (await p.locator('[data-testid="short-glyph"]').textContent()).trim();
@@ -139,14 +149,26 @@ async function runView(name, ctxOpts, scheme) {
   }
   await p.waitForFunction(() => !document.querySelector('[data-testid="short-table"]'));
 
-  // 5) Switch across tiers cleanly
+  // 5) Switch across tiers cleanly (and verify short-group-bar on two100)
   for (const tier of ["two100", "two300", "all"]) {
     if (mobile) {
       await p.click(".gear-btn");
       await p.click(`[data-testid="short-tier-${tier}"]`);
+      if (tier === "two100") {
+        await p.waitForSelector('[data-testid="short-group-bar"]');
+        await p.click('[data-testid="short-group-firstLast"]');
+        await p.click('[data-testid="short-group-rootKnown"]');
+        await p.click('[data-testid="short-group-all"]');
+      }
       await p.click(".sheet-close");
     } else {
       await p.click(`[data-testid="short-tier-${tier}"]`);
+      if (tier === "two100") {
+        await p.waitForSelector('[data-testid="short-group-bar"]');
+        await p.click('[data-testid="short-group-firstLast"]');
+        await p.click('[data-testid="short-group-rootKnown"]');
+        await p.click('[data-testid="short-group-all"]');
+      }
     }
     await p.waitForSelector('[data-testid="short-glyph"]');
   }

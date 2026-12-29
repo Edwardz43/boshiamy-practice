@@ -68,4 +68,27 @@ assert.ok(hintDe.includes("日 大 刀 的"), "1-key hint missing roots: " + hin
 const hintShi = S.shortHintText(shi, reps);
 assert.ok(hintShi.includes("J"), "2-key hint missing first letter: " + hintShi);
 
+// Issue 6D: 2-code short-code memory groups
+assert.equal(S.classifyShortMemoryGroup(de), "one");
+assert.equal(S.classifyShortMemoryGroup(shi), "memorize");
+const zai = byChar.get("在"); // xiy -> xy
+assert.equal(S.classifyShortMemoryGroup(zai), "firstLast");
+assert.match(S.shortMemoryRuleHint(zai), /首尾規律/);
+const ke = byChar.get("可"); // too -> to
+assert.equal(S.classifyShortMemoryGroup(ke), "prefix");
+assert.match(S.shortMemoryRuleHint(ke), /兩根免補根/);
+const bu = byChar.get("不"); // ba
+assert.equal(S.isRootKnownTwoCodeChar(bu), true);
+assert.equal(S.classifyShortMemoryGroup(bu), "rootKnown");
+assert.match(S.shortMemoryRuleHint(bu), /字根既會/);
+
+assert.equal(S.filterShortByTierAndGroup(CHARS, "one", "firstLast").length, 15, "one-key tier ignores 2-code group");
+assert.equal(S.filterShortByTierAndGroup(CHARS, "all", "all").length, 325);
+const rkAll = S.filterShortByTierAndGroup(CHARS, "all", "rootKnown");
+assert.ok(rkAll.length > 0 && rkAll.every((x) => S.isRootKnownTwoCodeChar(x)));
+const flAll = S.filterShortByTierAndGroup(CHARS, "all", "firstLast");
+const pxAll = S.filterShortByTierAndGroup(CHARS, "all", "prefix");
+const mmAll = S.filterShortByTierAndGroup(CHARS, "all", "memorize");
+assert.equal(flAll.length + pxAll.length + mmAll.length + one.length, all.length);
+
 console.log("ALL OK");

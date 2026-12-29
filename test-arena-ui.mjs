@@ -117,6 +117,7 @@ const hudPerfMetrics = await p.evaluate(() => {
     ".arena3d-chip-btn",
     ".arena3d-class-pill",
     ".arena3d-mistake-pill",
+    ".arena3d-history-pill",
   ];
   const blurs = {};
   for (const sel of selectors) {
@@ -167,6 +168,47 @@ console.log("answered real question:", q1.prompt, q1.codes[0], "kills:", stateAf
 // Switch to Zen mode (護心不扣血) after real Arcade answer so SwiftShader capture latency doesn't trigger Game Over
 await p.click('[data-testid="arena3d-rule-toggle"]');
 await p.waitForTimeout(150);
+
+// 21. Desktop War Record Scroll mid-battle (pauses engine/timer, 3D preserved, 3 tabs, arena filter)
+const killsBeforeScroll = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().totalKills);
+await p.click('[data-testid="arena3d-history-btn"]');
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-history-dialog"]')?.open), { timeout: 5000 });
+await p.waitForTimeout(150);
+const timerT0 = await p.evaluate(() => document.querySelector(".arena3d-timer-fill")?.style.transform ?? "");
+await p.waitForTimeout(300);
+const timerT1 = await p.evaluate(() => document.querySelector(".arena3d-timer-fill")?.style.transform ?? "");
+assert.equal(timerT1, timerT0, "countdown timer must freeze while War Record Scroll is open");
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "playing", "state.phase should stay preserved while dialog overlays");
+assert.ok(await p.locator('[data-testid="arena3d-canvas"]').isVisible(), "3D canvas must stay mounted behind dialog");
+assert.ok(await p.locator('[data-testid="arena3d-war-record"]').isVisible(), "war record card must be visible");
+await p.click('[data-testid="arena-h-filter-arena"]');
+await p.waitForTimeout(120);
+await p.screenshot({ path: path.join(SHOT_DIR, "21-desktop-history-scroll.png") });
+await p.click('[data-testid="arena3d-history-tab-weakness"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-history-tab-sync"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-history-close-btn"]');
+await p.waitForFunction(() => !document.querySelector('[data-testid="arena3d-history-dialog"]')?.open, { timeout: 5000 });
+await p.waitForTimeout(120);
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "playing", "closing War Record Scroll must resume battle");
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().totalKills), killsBeforeScroll, "kills must stay preserved after War Record Scroll");
+// Sub-filter row visibility (roots & short only)
+assert.equal(await p.locator('[data-testid="arena3d-subfilter-row"]').count(), 0, "sub-filter row must be hidden on chars track");
+await p.click('[data-testid="arena3d-track-roots"]');
+await p.waitForSelector('[data-testid="arena3d-root-focus-簡速"]', { timeout: 5000 });
+await p.click('[data-testid="arena3d-root-focus-簡速"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-root-focus-易混"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-track-short"]');
+await p.waitForSelector('[data-testid="arena3d-short-focus-firstLast"]', { timeout: 5000 });
+await p.click('[data-testid="arena3d-short-focus-rootKnown"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-short-focus-all"]');
+await p.click('[data-testid="arena3d-track-chars"]');
+assert.equal(await p.locator('[data-testid="arena3d-subfilter-row"]').count(), 0, "sub-filter row must hide back on chars track");
+console.log("desktop War Record Scroll & sub-filters ok");
 
 // 2. Desktop Knight 2s Crit golden crescent slash + floating impact callout
 await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
@@ -700,6 +742,40 @@ await mp.screenshot({ path: path.join(SHOT_DIR, "17-mobile-mistake-scroll.png") 
 await mp.locator('[data-testid="arena3d-mistake-close-btn"]').tap();
 await mp.waitForTimeout(120);
 
+// 22. Mobile War Record Scroll (zero <input>/<textarea> across all 3 tabs, zero overflow, draw calls < 130)
+await mp.locator('[data-testid="arena3d-history-btn"]').tap();
+await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-history-dialog"]')?.open), { timeout: 5000 });
+await mp.waitForTimeout(200);
+for (const tab of ["overview", "weakness", "sync"]) {
+  await mp.locator(`[data-testid="arena3d-history-tab-${tab}"]`).tap();
+  await mp.waitForTimeout(120);
+  const mm = await mp.evaluate(() => {
+    const dlg = document.querySelector('[data-testid="arena3d-history-dialog"]');
+    return {
+      open: Boolean(dlg?.open),
+      inputs: document.querySelectorAll("input, textarea").length,
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+      dlgScrollW: dlg ? dlg.scrollWidth : 0,
+      dlgClientW: dlg ? dlg.clientWidth : 0,
+    };
+  });
+  assert.equal(mm.open, true, `mobile history scroll must stay open on ${tab}`);
+  assert.equal(mm.inputs, 0, `mobile history scroll (${tab}) MUST have zero <input>/<textarea>`);
+  assert.ok(mm.scrollW <= mm.innerW + 1, `mobile history scroll (${tab}) page overflow: ` + JSON.stringify(mm));
+  assert.ok(mm.dlgScrollW <= mm.dlgClientW + 1, `mobile history scroll (${tab}) dialog overflow: ` + JSON.stringify(mm));
+}
+await mp.locator('[data-testid="arena3d-history-tab-overview"]').tap();
+await mp.waitForTimeout(120);
+const mobileHistoryDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+console.log("mobile history scroll diag:", JSON.stringify(mobileHistoryDiag));
+if (mobileHistoryDiag.backend === "webgl2") {
+  assert.ok(mobileHistoryDiag.calls < 130, "mobile history scroll draw calls out of budget: " + mobileHistoryDiag.calls);
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "22-mobile-history-scroll.png") });
+await mp.locator('[data-testid="arena3d-history-close-btn"]').tap();
+await mp.waitForTimeout(120);
+
 const mobileCsp = await mp.evaluate(() => window.__cspViolations || []);
 await mCtx.close();
 
@@ -870,11 +946,12 @@ const cornerGoBounds = await cp.evaluate(() => {
     reviewBtn: pick('[data-testid="arena3d-gameover-review-btn"]'),
     revengeBtn: pick('[data-testid="arena3d-gameover-revenge-btn"]'),
     restartBtn: pick('[data-testid="arena3d-restart-btn"]'),
+    historyBtn: pick('[data-testid="arena3d-gameover-history-btn"]'),
   };
 });
 console.log("corner desktop gameover bounds:", JSON.stringify(cornerGoBounds));
 assert.ok(cornerGoBounds.scrollW <= cornerGoBounds.iw + 1, "corner gameover horizontal overflow");
-for (const key of ["overlay", "card", "mistakes", "reviewBtn", "revengeBtn", "restartBtn"]) {
+for (const key of ["overlay", "card", "mistakes", "reviewBtn", "revengeBtn", "restartBtn", "historyBtn"]) {
   const b = cornerGoBounds[key];
   assert.ok(b && b.top >= -1 && b.bottom <= cornerGoBounds.ih + 1, `corner gameover ${key} clipped: ${JSON.stringify(b)} ih=${cornerGoBounds.ih}`);
 }

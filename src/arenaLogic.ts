@@ -6,12 +6,15 @@ import { BOSS_CHARS } from "./dailyChallengeLogic";
 import type { HistoryStore } from "./historyLogic";
 import { OFFLINE_ARTICLES } from "./offlineArticles";
 import { PHRASE_BANK, buildPhrasePool, phraseCategoryLabel, type ResolvedPhrase } from "./phraseLogic";
-import { filterShortPool, isShortCodeChar, shortCodesOf, type ShortCharItem } from "./shortLogic";
+import { filterShortByTierAndGroup, filterShortPool, isShortCodeChar, shortCodesOf, shortMemoryRuleHint, type ShortCharItem, type ShortMemoryGroup } from "./shortLogic";
+import { confusableTipForRoot, filterRootsByCategory } from "./rootFilterLogic";
 import { formatCodeRoots } from "./simplifiedLogic";
 
 export type ArenaSkin = "mecha" | "fantasy";
 export type FantasyHeroClass = "knight" | "mage" | "barbarian" | "rogue";
 export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak";
+export type ArenaRootFocus = "all" | "硬背" | "簡速" | "易混";
+export type ArenaShortFocus = ShortMemoryGroup;
 export type ArenaRuleMode = "arcade" | "zen";
 export type ArenaSkillTier = "basic" | "heavy" | "purify" | "iaido" | "arcane" | "ult";
 export type ArenaAttackKind =
@@ -115,6 +118,8 @@ export type ArenaState = {
   skin: ArenaSkin;
   heroClass: FantasyHeroClass;
   track: ArenaTrack;
+  rootFocus?: ArenaRootFocus;
+  shortFocus?: ArenaShortFocus;
   ruleMode: ArenaRuleMode;
   dda: ArenaDdaState;
   hearts: number;
@@ -161,8 +166,25 @@ export type ArenaResolution = {
 export const ARENA_SKIN_KEY = "boshiamy-arena-skin-v1";
 export const ARENA_HERO_KEY = "boshiamy-arena-hero-v1";
 export const ARENA_TRACK_KEY = "boshiamy-arena-track-v1";
+export const ARENA_ROOT_FOCUS_KEY = "boshiamy-arena-root-focus-v1";
+export const ARENA_SHORT_FOCUS_KEY = "boshiamy-arena-short-focus-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
 export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
+
+export const ARENA_ROOT_FOCUSES: readonly { id: ArenaRootFocus; label: string }[] = [
+  { id: "all", label: "全部字根" },
+  { id: "簡速", label: "簡速字根" },
+  { id: "易混", label: "易混淆" },
+  { id: "硬背", label: "硬背" },
+];
+
+export const ARENA_SHORT_FOCUSES: readonly { id: ArenaShortFocus; label: string }[] = [
+  { id: "all", label: "全部簡碼" },
+  { id: "firstLast", label: "首尾規律" },
+  { id: "prefix", label: "兩根免補" },
+  { id: "memorize", label: "需背簡碼" },
+  { id: "rootKnown", label: "字根既會" },
+];
 
 export const ARENA_DIFF_CYCLE: readonly ArenaDiffMode[] = ["auto", "t1", "t3", "t5"];
 
@@ -457,6 +479,8 @@ export function createArenaState(opts?: {
   skin?: ArenaSkin;
   heroClass?: FantasyHeroClass;
   track?: ArenaTrack;
+  rootFocus?: ArenaRootFocus;
+  shortFocus?: ArenaShortFocus;
   ruleMode?: ArenaRuleMode;
   dda?: ArenaDdaState;
 }): ArenaState {
@@ -464,6 +488,8 @@ export function createArenaState(opts?: {
   const skin = opts?.skin ?? "fantasy";
   const heroClass = opts?.heroClass ?? "knight";
   const track = opts?.track ?? "chars";
+  const rootFocus = opts?.rootFocus ?? "all";
+  const shortFocus = opts?.shortFocus ?? "all";
   const ruleMode = opts?.ruleMode ?? "arcade";
   const dda = opts?.dda
     ? { ...opts.dda, slowChars: { ...opts.dda.slowChars } }
@@ -473,6 +499,8 @@ export function createArenaState(opts?: {
     skin,
     heroClass,
     track,
+    rootFocus,
+    shortFocus,
     ruleMode,
     dda,
     hearts: ARENA_TUNING.MAX_HEARTS,
@@ -633,10 +661,13 @@ function makeCharQuestion(
       ? tierSpec.timeMobileMs
       : tierSpec.timeDesktopMs;
   const critWindowMs = opts.isMobile ? tierSpec.critMobileMs : tierSpec.critDesktopMs;
-  const hintText = makeCharHint(primary, reps, {
-    isShort: isShortTrack,
-    isBossUlt: opts.isBossUlt,
-  });
+  const ruleHint = opts.track === "short" ? shortMemoryRuleHint(item) : null;
+  const hintText = ruleHint
+    ? `${ruleHint} · ${makeCharHint(primary, reps, { isShort: isShortTrack, isBossUlt: opts.isBossUlt })}`
+    : makeCharHint(primary, reps, {
+        isShort: isShortTrack,
+        isBossUlt: opts.isBossUlt,
+      });
   const baseSkillTier: ArenaSkillTier = opts.isBossUlt
     ? "ult"
     : opts.track === "short"
@@ -649,7 +680,7 @@ function makeCharQuestion(
     : opts.isDailyAdvanced
       ? "進階生活字"
       : opts.track === "short"
-        ? "簡碼居合"
+        ? (item.k.length > 0 && item.k.every((c) => c.length === 2) ? "字根既會" : "簡碼居合")
         : opts.track === "weak"
           ? "弱點淨化"
           : `常用第 ${item.r} 字`;
@@ -664,9 +695,9 @@ function makeCharQuestion(
     subLabel,
     codes: item.k.map((c) => c.toLowerCase()),
     selectCodes: (item.a ?? []).map((c) => c.toLowerCase()),
-    shortCodes: detectedShorts,
+    shortCodes: detectedShorts.length > 0 ? detectedShorts : (opts.track === "short" && item.k.every((c) => c.length === 2) ? item.k.map((c) => c.toLowerCase()) : detectedShorts),
     displayCode,
-    isShort: isShortTrack,
+    isShort: isShortTrack || (opts.track === "short" && item.k.every((c) => c.length === 2)),
     isBossUlt: opts.isBossUlt,
     hintText,
     timeLimitMs,
@@ -685,18 +716,20 @@ function makeRootQuestion(
   const tierSpec = ARENA_DDA_TIERS[ddaTier];
   const key = root.key.toLowerCase();
   const isWeak = Boolean(opts?.isWeak);
+  const confTip = confusableTipForRoot(key, root.glyph);
+  const catLabel = root.cat === "簡速" ? "簡速字根" : root.cat;
   return {
     id,
     track: isWeak ? "weak" : "roots",
     baseSkillTier: isWeak ? "purify" : "basic",
     ddaTier,
     prompt: root.glyph,
-    subLabel: isWeak ? `弱點字根・${root.cat}` : `字根・${root.cat}`,
+    subLabel: isWeak ? `弱點字根・${catLabel}` : `字根・${catLabel}`,
     codes: [key],
     displayCode: up(key),
     isShort: false,
     isBossUlt: false,
-    hintText: `${root.memo}`,
+    hintText: confTip ? `${root.memo}｜易混：${confTip}` : `${root.memo}`,
     timeLimitMs: isMobile ? tierSpec.timeMobileMs : tierSpec.timeDesktopMs,
     critWindowMs: isMobile ? tierSpec.critMobileMs : tierSpec.critDesktopMs,
     sourceRootKey: `${key}:${root.glyph}`,
@@ -798,6 +831,8 @@ export type ArenaPoolData = {
   phraseTable?: Table | null;
   ddaTier?: ArenaDdaTier;
   track: ArenaTrack;
+  rootFocus?: ArenaRootFocus;
+  shortFocus?: ArenaShortFocus;
 };
 
 export function buildArenaPool(data: ArenaPoolData): {
@@ -876,17 +911,26 @@ export function buildArenaPool(data: ArenaPoolData): {
   }
 
   if (data.track === "short") {
-    const twoPool =
-      ddaTier === 1
-        ? filterShortPool([...data.chars], "two100")
-        : ddaTier <= 3
-          ? filterShortPool([...data.chars], "two300")
-          : filterShortPool([...data.chars], "all");
-    const dedup = new Map<string, ShortCharItem>();
-    for (const item of [...filterShortPool([...data.chars], "one"), ...twoPool]) {
-      dedup.set(item.c, item);
+    const shortFocus = data.shortFocus ?? "all";
+    let list: ShortCharItem[];
+    if (shortFocus !== "all") {
+      const fullGroup = filterShortByTierAndGroup(data.chars, "all", shortFocus);
+      const rankedGroup = fullGroup.filter((c) => c.r <= spec.maxCharRank);
+      const chosen = rankedGroup.length >= 8 ? rankedGroup : fullGroup;
+      list = chosen.length > 0 ? chosen.slice() : safeTop300.slice();
+    } else {
+      const twoPool =
+        ddaTier === 1
+          ? filterShortPool([...data.chars], "two100")
+          : ddaTier <= 3
+            ? filterShortPool([...data.chars], "two300")
+            : filterShortPool([...data.chars], "all");
+      const dedup = new Map<string, ShortCharItem>();
+      for (const item of [...filterShortPool([...data.chars], "one"), ...twoPool]) {
+        dedup.set(item.c, item);
+      }
+      list = dedup.size > 0 ? [...dedup.values()] : safeTop300.slice();
     }
-    const list = dedup.size > 0 ? [...dedup.values()] : safeTop300;
     return {
       track: "short",
       ddaTier,
@@ -933,10 +977,13 @@ export function buildArenaPool(data: ArenaPoolData): {
   }
 
   if (data.track === "roots") {
+    const rootFocus = data.rootFocus ?? "all";
+    const focusedRoots =
+      rootFocus !== "all" ? filterRootsByCategory(data.roots, rootFocus) : data.roots;
     return {
       track: "roots",
       ddaTier,
-      roots: data.roots,
+      roots: focusedRoots.length > 0 ? focusedRoots : data.roots,
       chars: safeRanked,
       weakChars,
       weakRoots,
@@ -1169,7 +1216,9 @@ export function drawNextArenaQuestion(opts: {
           )
         : pickFromList(built.chars, (c) => c.c, recent, rng);
 
-  const isShort = effectiveTrack === "short" && trueShortCodes(item).length > 0;
+  const isShort =
+    effectiveTrack === "short" &&
+    (trueShortCodes(item).length > 0 || (item.k.length > 0 && item.k.every((c) => c.length === 2)));
   return {
     question: makeCharQuestion(opts.id, item, opts.data.reps, {
       track: effectiveTrack,
@@ -1912,27 +1961,42 @@ export function saveArenaDda(setItem: (k: string, v: string) => void, dda: Arena
   setItem(ARENA_DDA_KEY, JSON.stringify(payload));
 }
 
+const VALID_ROOT_FOCUSES = new Set<ArenaRootFocus>(["all", "硬背", "簡速", "易混"]);
+const VALID_SHORT_FOCUSES = new Set<ArenaShortFocus>(["all", "firstLast", "prefix", "memorize", "rootKnown"]);
+
 export function loadArenaPrefs(getItem: (k: string) => string | null): {
   skin: ArenaSkin;
   heroClass: FantasyHeroClass;
   track: ArenaTrack;
+  rootFocus: ArenaRootFocus;
+  shortFocus: ArenaShortFocus;
   ruleMode: ArenaRuleMode;
 } {
   const s = getItem(ARENA_SKIN_KEY);
   const h = getItem(ARENA_HERO_KEY);
   const t = getItem(ARENA_TRACK_KEY);
+  const rf = getItem(ARENA_ROOT_FOCUS_KEY);
+  const sf = getItem(ARENA_SHORT_FOCUS_KEY);
   const r = getItem(ARENA_RULE_KEY);
   return {
     skin: isArenaSkin(s) ? s : "fantasy",
     heroClass: isFantasyHeroClass(h) ? h : "knight",
     track: isArenaTrack(t) ? t : "chars",
+    rootFocus: rf && VALID_ROOT_FOCUSES.has(rf as ArenaRootFocus) ? (rf as ArenaRootFocus) : "all",
+    shortFocus: sf && VALID_SHORT_FOCUSES.has(sf as ArenaShortFocus) ? (sf as ArenaShortFocus) : "all",
     ruleMode: isArenaRuleMode(r) ? r : "arcade",
   };
 }
 
 export function saveArenaPref(
   setItem: (k: string, v: string) => void,
-  key: typeof ARENA_SKIN_KEY | typeof ARENA_HERO_KEY | typeof ARENA_TRACK_KEY | typeof ARENA_RULE_KEY,
+  key:
+    | typeof ARENA_SKIN_KEY
+    | typeof ARENA_HERO_KEY
+    | typeof ARENA_TRACK_KEY
+    | typeof ARENA_ROOT_FOCUS_KEY
+    | typeof ARENA_SHORT_FOCUS_KEY
+    | typeof ARENA_RULE_KEY,
   value: string,
 ): void {
   setItem(key, value);

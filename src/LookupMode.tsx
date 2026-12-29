@@ -16,6 +16,11 @@ import {
   type Table,
   type Variants,
 } from "./lookupLogic";
+import {
+  SYMBOL_CATEGORIES,
+  filterSymbols,
+  type SymbolCategory,
+} from "./symbolTable";
 
 type Status = "loading" | "error" | "ready";
 
@@ -59,6 +64,10 @@ export default function LookupMode(props: {
   const [viewMode, setViewMode] = useState<"list" | "ruby">("list");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [practicing, setPracticing] = useState<boolean>(false);
+  const [symbolsOpen, setSymbolsOpen] = useState<boolean>(false);
+  const [symbolCat, setSymbolCat] = useState<SymbolCategory>("all");
+  const [symbolMsg, setSymbolMsg] = useState<string>("");
+  const lastSymbolMsgRef = useRef<string>("");
   const copyTimer = useRef<number | null>(null);
   const composing = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -151,7 +160,7 @@ export default function LookupMode(props: {
       className="code-textarea"
       value={value}
       rows={isMobile ? 3 : 4}
-      placeholder={"輸入或貼上中文字，例如：嘸蝦米\n也可以輸入英文字碼反查，例如：ab"}
+      placeholder={"輸入或貼上中文字，例如：嘸蝦米\n也可以輸入英文字碼或萬用字元反查，例如：ab、*fb、a?c"}
       aria-label="查碼輸入"
       autoCapitalize="none"
       autoCorrect="off"
@@ -417,15 +426,24 @@ export default function LookupMode(props: {
       <ul className="lookup-list" data-testid="lookup-results">
         {reverseRes.map((r) => (
           <li key={r.code} className="lookup-row is-reverse" data-code={r.code}>
-            <span className="lookup-glyph lookup-glyph-code">{up(r.code)}</span>
+            <span className="lookup-glyph lookup-glyph-code">
+              {up(r.code)}
+              {r.isWildcard ? <span className="lookup-wc-badge">萬用字元</span> : null}
+            </span>
             {r.chars.length ? (
               <span className="lookup-chars">
                 {r.chars.map((x, i) => (
                   <button
-                    key={x.c + i}
+                    key={x.c + (x.matchedCode ?? "") + i}
                     type="button"
-                    className="lookup-char-btn"
-                    title={x.pick ? "要選字" : undefined}
+                    className={"lookup-char-btn" + (r.isWildcard ? " is-wildcard" : "")}
+                    title={
+                      r.isWildcard && x.matchedCode
+                        ? `${up(x.matchedCode)}${x.pick ? "（要選字）" : ""}`
+                        : x.pick
+                          ? "要選字"
+                          : undefined
+                    }
                     onClick={() => {
                       setValue(x.c);
                       setQuery(x.c);
@@ -436,11 +454,18 @@ export default function LookupMode(props: {
                       background: x.pick ? theme.fill.secondary : "transparent",
                     }}
                   >
-                    {x.c}
+                    <span>{x.c}</span>
+                    {r.isWildcard && x.matchedCode ? (
+                      <span className="lookup-char-sub" style={{ color: theme.text.tertiary }}>
+                        {up(x.matchedCode)}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
                 <span className="lookup-roots" style={{ color: theme.text.tertiary, flexBasis: "100%" }}>
-                  共 {r.chars.length} 個字
+                  {r.isWildcard
+                    ? `共符合 ${r.totalMatches ?? r.chars.length} 個字${r.truncated ? "（只顯示前 200 個，可加條件縮小範圍）" : ""}`
+                    : `共 ${r.chars.length} 個字`}
                   {r.chars.some((x) => x.pick) ? "；灰底的字要選字" : ""}。點一個字可查它的字碼。
                 </span>
               </span>
@@ -454,6 +479,106 @@ export default function LookupMode(props: {
       </ul>
     );
   }
+
+  const filteredSymbols = useMemo(() => filterSymbols(symbolCat), [symbolCat]);
+
+  const copySymbolText = (text: string, label: string, key: string): void => {
+    const notify = (raw: string) => {
+      const next = raw === lastSymbolMsgRef.current ? raw + "\u00A0" : raw;
+      lastSymbolMsgRef.current = next;
+      setSymbolMsg(next);
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(
+        () => {
+          setCopiedKey(key);
+          if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+          copyTimer.current = window.setTimeout(() => setCopiedKey(null), 1600);
+          notify(`已複製${label}`);
+        },
+        () => notify(`複製失敗，請手動選取 ${text}`),
+      );
+    } else {
+      notify(`瀏覽器不支援自動複製，請手動選取 ${text}`);
+    }
+  };
+
+  const symbolsPanel = (
+    <div className="symbol-panel" data-testid="lookup-symbol-section">
+      <div className="symbol-panel-head">
+        <button
+          type="button"
+          className={"ui-pill symbol-toggle-btn" + (symbolsOpen ? " is-on" : "")}
+          data-testid="lookup-symbols-toggle"
+          aria-expanded={symbolsOpen}
+          onClick={() => setSymbolsOpen((o) => !o)}
+        >
+          {symbolsOpen ? "▾ 收合常用標點符號碼" : "▸ 常用標點符號碼速查表"}
+        </button>
+        <span role="status" aria-live="polite" className="symbol-status" style={{ color: theme.text.success }}>
+          {symbolMsg}
+        </span>
+      </div>
+      {symbolsOpen ? (
+        <div className="symbol-panel-body" data-testid="lookup-symbol-panel">
+          <div className="symbol-cat-row" role="group" aria-label="符號分類">
+            {SYMBOL_CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                data-testid={"symbol-cat-" + c.id}
+                aria-pressed={symbolCat === c.id}
+                className={"ui-pill" + (symbolCat === c.id ? " is-on" : "")}
+                onClick={() => setSymbolCat(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="symbol-grid">
+            {filteredSymbols.map((s) => {
+              const codeText = s.codes.join(" / ");
+              const gKey = "sym-g-" + s.glyph;
+              const cKey = "sym-c-" + s.glyph;
+              return (
+                <div key={s.glyph + s.name} className="symbol-card" data-symbol={s.glyph}>
+                  <div className="symbol-card-top">
+                    <span className="symbol-glyph">{s.glyph}</span>
+                    <div className="symbol-info">
+                      <span className="symbol-name">{s.name}</span>
+                      <code className="symbol-code">{codeText}</code>
+                      {s.note ? <span className="symbol-note">{s.note}</span> : null}
+                    </div>
+                  </div>
+                  <div className="symbol-card-actions">
+                    <button
+                      type="button"
+                      className="lookup-copy-btn"
+                      data-testid="symbol-copy-glyph"
+                      onClick={() => copySymbolText(s.glyph, `符號「${s.glyph}」`, gKey)}
+                    >
+                      {copiedKey === gKey ? "已複製 ✓" : "複製符號"}
+                    </button>
+                    <button
+                      type="button"
+                      className="lookup-copy-btn"
+                      data-testid="symbol-copy-code"
+                      onClick={() => copySymbolText(s.codes[0], `拆碼 ${s.codes[0]}`, cKey)}
+                    >
+                      {copiedKey === cKey ? "已複製 ✓" : "複製拆碼"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="symbol-footnote" style={{ color: theme.text.tertiary }}>
+            適用嘸蝦米 7.0／J 版。末碼含數字表示選字碼；其餘打完按空白鍵出符號。
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
 
   const wordbookPanel =
     props.onToggleWordbook ? (
@@ -557,7 +682,7 @@ export default function LookupMode(props: {
     );
   }
 
-  const help = "輸入中文字：逐字列出字碼，標出最短碼。輸入英文字碼：反查對應的字。";
+  const help = "輸入中文字：逐字列出字碼，標出最短碼。輸入英文字碼或 * / ?：反查字（如 *fb、a?c）。";
 
   if (isMobile) {
     const header = (
@@ -579,6 +704,7 @@ export default function LookupMode(props: {
       <div className="lookup-wrap" data-testid="lookup-mobile">
         {input}
         {body}
+        {symbolsPanel}
         {wordbookPanel}
       </div>
     );
@@ -659,6 +785,7 @@ export default function LookupMode(props: {
         <span style={{ ...theme.font.caption, color: theme.text.tertiary }}>{help}</span>
       </div>
       {body}
+      {symbolsPanel}
       {wordbookPanel}
       <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: 0 }}>
         字碼資料來自內建碼表，離線也能查。繁簡對照取自 OpenCC（Apache-2.0 授權）。「最短碼」是同一個字的多組碼裡最短的；「要選字」表示要從候選字裡再選。

@@ -27,10 +27,17 @@ async function collectCsp(p) {
 
 async function openHistory(p, mobile) {
   if (mobile) {
-    await p.click(".gear-btn");
-    await p.click('.settings-chip:has-text("紀錄")');
-    await p.click(".sheet-close");
+    if (await p.locator('[data-testid="mobile-mode-chip-history"]').count()) {
+      await p.click('[data-testid="mobile-mode-chip-history"]');
+    } else {
+      await p.click(".gear-btn");
+      await p.click('.settings-chip:has-text("紀錄")');
+      await p.click(".sheet-close");
+    }
   } else {
+    if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+      await p.click('[data-testid="arena3d-exit-classic"]');
+    }
     await p.click('[role=tab]:has-text("紀錄")');
   }
   await p.waitForSelector('[data-testid="history-sync-card"]');
@@ -294,6 +301,10 @@ await runCrossDeviceFlow(
   });
 
   // Answer a root question via on-screen keyboard to verify live byDevice recording
+  if (await page.locator('[data-testid="mobile-mode-chip-roots"]').count()) {
+    await page.click('[data-testid="mobile-mode-chip-roots"]');
+    await page.waitForTimeout(150);
+  }
   await page.locator('.os-key[aria-label="a"]').tap();
   await page.click(".os-action.is-primary");
   await page.waitForTimeout(120);

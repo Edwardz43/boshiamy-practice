@@ -38,6 +38,7 @@ import {
 import { buildKeyboardWeakness, QWERTY_ROWS, type HeatmapMode } from "./weaknessLogic";
 import { decodeSyncCode, encodeSyncCode, isSyncCodeSupported } from "./syncCodeLogic";
 import type { RpgState } from "./rpgLogic";
+import { ARENA_DDA_TIERS, type ArenaDdaTier } from "./arenaLogic";
 
 function formatByteSize(bytes: number): string {
   if (bytes < 1024) return bytes + " B";
@@ -55,6 +56,7 @@ type Filter = DrillMode | "all";
 
 const FILTERS: { v: Filter; label: string }[] = [
   { v: "all", label: "全部" },
+  { v: "arena", label: "無雙" },
   { v: "roots", label: "字根" },
   { v: "chars", label: "常用字" },
   { v: "short", label: "簡碼" },
@@ -377,14 +379,26 @@ export default function HistoryMode(props: {
 
   const bestCombo = props.bestCombo ?? 0;
 
+  const arenaBest = props.bests?.arena;
+  const arenaDdaBadge =
+    arenaBest && arenaBest.bestDdaTier >= 1 && arenaBest.bestDdaTier <= 5
+      ? ARENA_DDA_TIERS[arenaBest.bestDdaTier as ArenaDdaTier].badge
+      : "尚未挑戰";
+
   const bestsStrip =
     bestTimedList.length > 0 ||
     props.bests?.articleBestCpm ||
     props.bests?.rainBest ||
     (props.bests?.dailyChallenge?.bestStreak ?? 0) > 0 ||
+    arenaBest ||
     bestCombo > 0 ? (
       <div className="history-bests-strip" data-testid="history-bests">
         <span className="history-bests-label">🏆 個人最佳</span>
+        {arenaBest ? (
+          <span className="history-best-pill" data-testid="history-best-arena">
+            無雙最高：{arenaBest.bestKills} 體（{arenaBest.bestCombo} 連斬 · 討伐 {arenaBest.bossKills} 魔王）
+          </span>
+        ) : null}
         {bestTimedList.map((rec) => (
           <span key={rec.diff} className="history-best-pill">
             限時前 {rec.diff} 字：{rec.score} 字/分
@@ -408,6 +422,28 @@ export default function HistoryMode(props: {
         <span className="history-best-pill" data-testid="history-best-combo">
           最高連擊：{bestCombo} 連擊
         </span>
+      </div>
+    ) : null;
+
+  const arenaWarCard =
+    arenaBest || filter === "arena" ? (
+      <div className="history-arena-card" data-testid="history-arena-card">
+        <div className="history-arena-head">
+          <span style={{ ...theme.font.caption, color: theme.text.secondary, fontWeight: theme.weight.semibold }}>
+            ⚔️ 蝦米無雙 3D 戰功
+          </span>
+          <span style={{ ...theme.font.caption, color: theme.text.tertiary }}>
+            {arenaBest ? `累計參戰 ${arenaBest.sessions} 場` : "開戰後自動記錄"}
+          </span>
+        </div>
+        <div className="history-arena-grid">
+          <div><span>累計擊破</span><strong>{arenaBest?.totalKills ?? 0} 體</strong></div>
+          <div><span>單局最高</span><strong>{arenaBest?.bestKills ?? 0} 體</strong></div>
+          <div><span>最高連斬</span><strong>{arenaBest?.bestCombo ?? 0}</strong></div>
+          <div><span>魔王討伐</span><strong>{arenaBest?.bossKills ?? 0} 次</strong></div>
+          <div><span>最高奪旗</span><strong>{arenaBest?.bestFlags ?? 0} 面</strong></div>
+          <div><span>最高段位</span><strong>{arenaDdaBadge}</strong></div>
+        </div>
       </div>
     ) : null;
 
@@ -963,6 +999,7 @@ export default function HistoryMode(props: {
     <div className="history-wrap" data-testid="history-root">
       {controls}
       {bestsStrip}
+      {arenaWarCard}
       {summary}
       {heatmapBlock}
       {charts}

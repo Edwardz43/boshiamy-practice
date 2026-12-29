@@ -23,7 +23,8 @@ export type RpgDrillMode =
   | "article"
   | "puzzle"
   | "rain"
-  | "daily";
+  | "daily"
+  | "arena";
 
 export type ComboTierLike = "idle" | "warm" | "hot" | "fever";
 export type EquipSlot = "weapon" | "armor" | "accessory" | "grimoire";

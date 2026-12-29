@@ -167,13 +167,19 @@ async function runScenario(name, ctxOpts, colorScheme) {
     await p.goto(BASE, { waitUntil: "networkidle" });
 
     if (mobile) {
+      await p.click('[data-testid="mobile-mode-chip-roots"]');
       await p.getByRole("button", { name: "設定" }).tap();
       await p.waitForSelector('[data-testid="settings-sheet"]');
       await checkNoOverflow(p, name + " settings sheet");
+      await p.waitForSelector('[data-testid="root-cat-簡速"]');
+      await p.waitForSelector('[data-testid="root-cat-易混"]');
       await p.click('[data-testid="root-cat-硬背"]');
       await p.locator(".sheet-close").tap();
     } else {
+      await p.keyboard.press("Alt+Digit1");
       await p.waitForSelector('[data-testid="root-cat-bar"]');
+      await p.waitForSelector('[data-testid="root-cat-簡速"]');
+      await p.waitForSelector('[data-testid="root-cat-易混"]');
       await p.click('[data-testid="root-cat-硬背"]');
     }
     await p.waitForTimeout(80);

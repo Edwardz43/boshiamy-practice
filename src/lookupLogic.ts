@@ -6,20 +6,58 @@ export type Table = Record<string, string>;
 
 export type CodeItem = { code: string; pick: boolean; shortest: boolean };
 export type CharResult = { c: string; found: boolean; codes: CodeItem[] };
-export type ReverseResult = { code: string; chars: { c: string; pick: boolean }[] };
+export type ReverseHit = { c: string; pick: boolean; matchedCode?: string };
+export type ReverseResult = {
+  code: string;
+  chars: ReverseHit[];
+  isWildcard?: boolean;
+  totalMatches?: number;
+  truncated?: boolean;
+};
 
 const CJK = /^(?:[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]|[\ud840-\ud87f][\udc00-\udfff])$/;
 
 export const MAX_CHARS = 400;
+export const MAX_WILDCARD_HITS = 200;
 
 export function isCjk(ch: string): boolean {
   return CJK.test(ch);
 }
 
-/** Forward mode when the text has any Chinese char; otherwise reverse when it looks like codes. */
+export function hasWildcard(code: string): boolean {
+  return code.includes("*") || code.includes("?");
+}
+
+/** Iterative two-pointer glob matcher (* = 0+ chars, ? = 1 char); O(n+m) average, zero regex/ReDoS risk. */
+export function matchWildcardCode(pattern: string, candidate: string): boolean {
+  let pi = 0;
+  let ci = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (ci < candidate.length) {
+    if (pi < pattern.length && (pattern[pi] === "?" || pattern[pi] === candidate[ci])) {
+      pi += 1;
+      ci += 1;
+    } else if (pi < pattern.length && pattern[pi] === "*") {
+      starIdx = pi;
+      matchIdx = ci;
+      pi += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      ci = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === "*") pi += 1;
+  return pi === pattern.length;
+}
+
+/** Forward mode when the text has any Chinese char; otherwise reverse when it looks like codes or ASCII wildcards. */
 export function detectMode(text: string): "forward" | "reverse" | "empty" {
   if (Array.from(text).some((c) => isCjk(c))) return "forward";
-  if (/[a-zA-Z]/.test(text)) return "reverse";
+  if (/[a-zA-Z*?]/.test(text)) return "reverse";
   return "empty";
 }
 
@@ -77,12 +115,12 @@ export function buildReverse(table: Table): ReverseIndex {
   return idx;
 }
 
-/** Split input like "ab, cd" into codes; letters (and the table's . and ' keys) only, lower-cased, de-duplicated, at most 12. */
+/** Split input like "ab, cd" or "*fb a?c" into codes; letters, ., ', *, ? only, lower-cased, de-duplicated, at most 12. */
 export function parseCodes(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const t of text.toLowerCase().split(/[^a-z.']+/)) {
-    const code = t;
+  for (const t of text.toLowerCase().split(/[^a-z.'*?]+/)) {
+    const code = t.replace(/\*+/g, "*");
     if (!code || seen.has(code)) continue;
     seen.add(code);
     out.push(code);
@@ -91,11 +129,45 @@ export function parseCodes(text: string): string[] {
   return out;
 }
 
-export function lookupCode(idx: ReverseIndex, code: string): ReverseResult {
-  const list = idx.get(code) ?? [];
-  // Direct codes first, then the 要選字 ones.
-  const sorted = [...list].sort((x, y) => Number(x.pick) - Number(y.pick));
-  return { code, chars: sorted };
+export function lookupCode(idx: ReverseIndex, code: string, maxWildcardHits = MAX_WILDCARD_HITS): ReverseResult {
+  if (!hasWildcard(code)) {
+    const list = idx.get(code) ?? [];
+    // Direct codes first, then the 要選字 ones.
+    const sorted = [...list].sort((x, y) => Number(x.pick) - Number(y.pick));
+    return { code, chars: sorted };
+  }
+  const bestByChar = new Map<string, { c: string; pick: boolean; matchedCode: string }>();
+  for (const [candCode, list] of idx.entries()) {
+    if (!matchWildcardCode(code, candCode)) continue;
+    for (const item of list) {
+      const prev = bestByChar.get(item.c);
+      if (
+        !prev ||
+        (prev.pick && !item.pick) ||
+        (prev.pick === item.pick && candCode.length < prev.matchedCode.length) ||
+        (prev.pick === item.pick && candCode.length === prev.matchedCode.length && candCode < prev.matchedCode)
+      ) {
+        bestByChar.set(item.c, { c: item.c, pick: item.pick, matchedCode: candCode });
+      }
+    }
+  }
+  const allHits = [...bestByChar.values()].sort((x, y) => {
+    const pDiff = Number(x.pick) - Number(y.pick);
+    if (pDiff !== 0) return pDiff;
+    const lenDiff = x.matchedCode.length - y.matchedCode.length;
+    if (lenDiff !== 0) return lenDiff;
+    const codeDiff = x.matchedCode.localeCompare(y.matchedCode);
+    if (codeDiff !== 0) return codeDiff;
+    return x.c.localeCompare(y.c);
+  });
+  const limit = Math.max(1, maxWildcardHits);
+  return {
+    code,
+    chars: allHits.slice(0, limit),
+    isWildcard: true,
+    totalMatches: allHits.length,
+    truncated: allHits.length > limit,
+  };
 }
 
 // ---- 繁簡對照 (OpenCC TSCharacters / STCharacters, built into public/opencc-chars.json) ----

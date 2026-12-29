@@ -5,7 +5,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import type { GrokTheme } from "./theme";
 import type { Table } from "./articleText";
-import type { DrillMode, HistoryStore } from "./historyLogic";
+import {
+  emptyBests,
+  emptyStats,
+  type BackupFile,
+  type BackupSettings,
+  type DrillMode,
+  type HistoryStore,
+  type ImportMode,
+  type PersonalBests,
+  type SavedStats,
+  type recordArenaProgress,
+} from "./historyLogic";
+import type { RpgState } from "./rpgLogic";
 import type { ShortCharItem } from "./shortLogic";
 import { loadTable } from "./tableLoader";
 import {
@@ -13,7 +25,11 @@ import {
   ARENA_DIFF_CYCLE,
   ARENA_FLAGS,
   ARENA_HERO_KEY,
+  ARENA_ROOT_FOCUSES,
+  ARENA_ROOT_FOCUS_KEY,
   ARENA_RULE_KEY,
+  ARENA_SHORT_FOCUSES,
+  ARENA_SHORT_FOCUS_KEY,
   ARENA_SKILL_TIERS,
   ARENA_SKIN_KEY,
   ARENA_TRACKS,
@@ -35,8 +51,10 @@ import {
   type ArenaDdaTier,
   type ArenaDiffMode,
   type ArenaQuestion,
+  type ArenaRootFocus,
   type ArenaRootSource,
   type ArenaRuleMode,
+  type ArenaShortFocus,
   type ArenaSkin,
   type ArenaState,
   type ArenaTrack,
@@ -53,6 +71,7 @@ import { createArena3DEngine, type ArenaDiagnostics, type ArenaEngineHandle } fr
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { useIsTouch } from "./useIsMobile";
 import { ArenaMistakeScroll, type MistakeScrollTab } from "./ArenaMistakeScroll";
+import { ArenaHistoryScroll, type ArenaHistoryTab } from "./ArenaHistoryScroll";
 import {
   advanceRevengeOnCorrect,
   clearResolvedArenaMistakes,
@@ -95,18 +114,8 @@ function safeSetItem(k: string, v: string): void {
 }
 
 const EMPTY_MISS_MAP: Record<string, number> = {};
-
-function trackToDrillMode(track: ArenaTrack): DrillMode {
-  if (track === "roots") return "roots";
-  if (track === "short") return "short";
-  if (track === "phrases") return "phrases";
-  return "chars";
-}
-
-function questionToDrillMode(q: ArenaQuestion, fallbackTrack: ArenaTrack): DrillMode {
-  if (q.sourceRootKey) return "roots";
-  return trackToDrillMode(fallbackTrack);
-}
+const EMPTY_HISTORY: HistoryStore = { days: {} };
+const FALLBACK_SETTINGS: BackupSettings = { autoNext: false };
 
 function isEditableTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -139,6 +148,7 @@ export interface ArenaDebugApi {
   getMistakes: () => { session: ArenaMistakeItem[]; recent: ArenaMistakeItem[] };
   getRevenge: () => ArenaRevengeSession | null;
   openMistakeScroll: (tab?: MistakeScrollTab) => void;
+  openHistoryScroll: (tab?: ArenaHistoryTab) => void;
 }
 
 declare global {
@@ -157,11 +167,21 @@ export default function BattleArena3D(props: {
   missRoots?: Record<string, number>;
   wordbook: string[];
   history?: HistoryStore;
+  stats?: SavedStats;
+  settings?: BackupSettings;
+  bests?: PersonalBests;
+  bestCombo?: number;
+  dailyGoal?: number;
+  rpg?: RpgState;
+  charPrimaryCode?: Record<string, string>;
   soundOn: boolean;
   sheetOpen?: boolean;
   onToggleSound: () => void;
   onOpenSettings?: () => void;
   onExitToClassic: (mode?: "roots" | "chars" | "short") => void;
+  onOpenClassicHistory?: () => void;
+  onImportBackup?: (data: BackupFile, mode: ImportMode) => void;
+  onArenaRecord?: (update: Parameters<typeof recordArenaProgress>[1]) => void;
   onToggleWordbook?: (ch: string) => void;
   onAddWordbookMany?: (chars: string[]) => void;
   onLookupChar?: (ch: string) => void;
@@ -254,8 +274,10 @@ export default function BattleArena3D(props: {
       phraseTable,
       ddaTier: state.dda.tier,
       track: state.track,
+      rootFocus: state.rootFocus ?? "all",
+      shortFocus: state.shortFocus ?? "all",
     }),
-    [roots, chars, reps, missChars, missRoots, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track],
+    [roots, chars, reps, missChars, missRoots, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track, state.rootFocus, state.shortFocus],
   );
   const poolDataRef = useRef(poolData);
   poolDataRef.current = poolData;
@@ -274,6 +296,8 @@ export default function BattleArena3D(props: {
         phraseTable: null,
         ddaTier: initialDda.tier,
         track: initialPrefs.track,
+        rootFocus: initialPrefs.rootFocus,
+        shortFocus: initialPrefs.shortFocus,
       },
       isMobile: isTouch,
       isBossUlt: false,
@@ -313,6 +337,8 @@ export default function BattleArena3D(props: {
 
   const [mistakeScrollOpen, setMistakeScrollOpen] = useState(false);
   const [mistakeScrollTab, setMistakeScrollTab] = useState<MistakeScrollTab>("session");
+  const [historyScrollOpen, setHistoryScrollOpen] = useState(false);
+  const [historyScrollTab, setHistoryScrollTab] = useState<ArenaHistoryTab>("overview");
 
   const [revenge, setRevenge] = useState<ArenaRevengeSession | null>(null);
   const revengeRef = useRef(revenge);
@@ -359,11 +385,25 @@ export default function BattleArena3D(props: {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    setHistoryScrollOpen(false);
     setMistakeScrollOpen(true);
   }, []);
 
   const handleCloseMistakeScroll = useCallback(() => {
     setMistakeScrollOpen(false);
+  }, []);
+
+  const openHistoryScroll = useCallback((preferredTab?: ArenaHistoryTab) => {
+    if (preferredTab) setHistoryScrollTab(preferredTab);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setMistakeScrollOpen(false);
+    setHistoryScrollOpen(true);
+  }, []);
+
+  const handleCloseHistoryScroll = useCallback(() => {
+    setHistoryScrollOpen(false);
   }, []);
 
   const handleRemoveMistake = useCallback((id: string, source: MistakeScrollTab) => {
@@ -425,6 +465,8 @@ export default function BattleArena3D(props: {
   const drawNext = useCallback(
     (opts?: {
       track?: ArenaTrack;
+      rootFocus?: ArenaRootFocus;
+      shortFocus?: ArenaShortFocus;
       isBossUlt?: boolean;
       ddaTier?: ArenaDdaTier;
       slowChars?: Record<string, number>;
@@ -439,6 +481,8 @@ export default function BattleArena3D(props: {
         data: {
           ...poolDataRef.current,
           track: nextTrack,
+          rootFocus: opts?.rootFocus ?? stateRef.current.rootFocus ?? "all",
+          shortFocus: opts?.shortFocus ?? stateRef.current.shortFocus ?? "all",
           ddaTier: nextTier,
           slowChars: nextSlowChars,
           missChars: opts?.missChars ?? poolDataRef.current.missChars,
@@ -546,9 +590,13 @@ export default function BattleArena3D(props: {
 
   useEffect(() => {
     engineRef.current?.setPaused(
-      state.phase === "paused" || state.phase === "gameover" || Boolean(props.sheetOpen) || mistakeScrollOpen,
+      state.phase === "paused" ||
+        state.phase === "gameover" ||
+        Boolean(props.sheetOpen) ||
+        mistakeScrollOpen ||
+        historyScrollOpen,
     );
-  }, [state.phase, props.sheetOpen, mistakeScrollOpen]);
+  }, [state.phase, props.sheetOpen, mistakeScrollOpen, historyScrollOpen]);
 
   useEffect(() => {
     engineRef.current?.setStandby(state.phase === "ready");
@@ -623,6 +671,7 @@ export default function BattleArena3D(props: {
     setRevenge(null);
     setSessionMistakes([]);
     setState((s) => startArenaBattle(s));
+    props.onArenaRecord?.({ sessionStart: true, ddaTier: cur.dda.tier });
     drawNext({
       track: cur.track,
       isBossUlt: false,
@@ -630,7 +679,7 @@ export default function BattleArena3D(props: {
       slowChars: cur.dda.slowChars,
     });
     showBanner("⚔️ 戰鬥開始！全速迎擊！", "ok", 1100);
-  }, [drawNext, showBanner, soundOn]);
+  }, [drawNext, props, showBanner, soundOn]);
 
   const handleTimeout = useCallback(() => {
     const cur = stateRef.current;
@@ -642,7 +691,7 @@ export default function BattleArena3D(props: {
     if (soundOn) playArenaMissSound();
     recordMistakeFor(q, "timeout");
     props.onAttempt?.({
-      mode: questionToDrillMode(q, cur.track),
+      mode: "arena",
       ch: q.sourceChar,
       rootKey: q.sourceRootKey,
       correct: false,
@@ -663,9 +712,9 @@ export default function BattleArena3D(props: {
     drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
   }, [drawNext, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
-  // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen)
+  // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen)
   useEffect(() => {
-    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen) return;
+    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen || historyScrollOpen) return;
     questionStartRef.current = Date.now() - elapsedMs;
     const id = window.setInterval(() => {
       if (document.hidden) return;
@@ -684,7 +733,7 @@ export default function BattleArena3D(props: {
     return () => window.clearInterval(id);
     // Intentionally re-arm when phase, question, phraseIndex, ruleMode, sheet, or scroll changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, handleTimeout]);
+  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, handleTimeout]);
 
   const submitAnswer = useCallback(
     (rawOverride?: string) => {
@@ -712,7 +761,7 @@ export default function BattleArena3D(props: {
           const weakSuffix = dec.weakNote ? ` · ${dec.weakNote}` : "";
           resolveMistakeId(adv.clearedItem.id);
           props.onAttempt?.({
-            mode: questionToDrillMode(q, q.track),
+            mode: "arena",
             ch: q.sourceChar,
             rootKey: q.sourceRootKey,
             correct: true,
@@ -805,11 +854,20 @@ export default function BattleArena3D(props: {
           if (res.usedShort) resolveMistakeId(`short:${q.sourceChar}`);
         }
         props.onAttempt?.({
-          mode: questionToDrillMode(q, cur.track),
+          mode: "arena",
           ch: q.sourceChar,
           rootKey: q.sourceRootKey,
           correct: true,
           ms,
+        });
+        props.onArenaRecord?.({
+          killsDelta: res.killsGained,
+          runKills: res.state.totalKills,
+          combo: res.state.combo,
+          bossDelta: res.isUlt ? 1 : 0,
+          flags: res.state.flags,
+          ddaTier: res.state.dda.tier,
+          level: res.state.level,
         });
         const nextDdaOpts = {
           ddaTier: res.state.dda.tier,
@@ -907,7 +965,7 @@ export default function BattleArena3D(props: {
         if (soundOn) playArenaMissSound();
         recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
-          mode: questionToDrillMode(q, cur.track),
+          mode: "arena",
           ch: q.sourceChar,
           rootKey: q.sourceRootKey,
           correct: false,
@@ -987,14 +1045,24 @@ export default function BattleArena3D(props: {
       skin: cur.skin,
       heroClass: cur.heroClass,
       track: cur.track,
+      rootFocus: cur.rootFocus,
+      shortFocus: cur.shortFocus,
       ruleMode: cur.ruleMode,
       dda: cur.dda,
     });
     setState(next);
+    props.onArenaRecord?.({ sessionStart: true, ddaTier: cur.dda.tier });
     engineRef.current?.setBossActive(false);
-    drawNext({ track: cur.track, isBossUlt: false, ddaTier: cur.dda.tier, slowChars: cur.dda.slowChars });
+    drawNext({
+      track: cur.track,
+      rootFocus: cur.rootFocus,
+      shortFocus: cur.shortFocus,
+      isBossUlt: false,
+      ddaTier: cur.dda.tier,
+      slowChars: cur.dda.slowChars,
+    });
     showBanner("🔥 戰場重啟！全速開轟！", "ok", 1100);
-  }, [drawNext, showBanner]);
+  }, [drawNext, props, showBanner]);
 
   const applyDiffMode = useCallback(
     (nextMode: ArenaDiffMode) => {
@@ -1046,6 +1114,26 @@ export default function BattleArena3D(props: {
       saveArenaPref(safeSetItem, ARENA_TRACK_KEY, nextTrack);
       setState((s) => ({ ...s, track: nextTrack }));
       drawNext({ track: nextTrack, isBossUlt: false });
+    },
+    [drawNext],
+  );
+
+  const handleSwitchRootFocus = useCallback(
+    (nextFocus: ArenaRootFocus) => {
+      if (revengeRef.current) setRevenge(null);
+      saveArenaPref(safeSetItem, ARENA_ROOT_FOCUS_KEY, nextFocus);
+      setState((s) => ({ ...s, rootFocus: nextFocus }));
+      drawNext({ track: "roots", rootFocus: nextFocus, isBossUlt: false });
+    },
+    [drawNext],
+  );
+
+  const handleSwitchShortFocus = useCallback(
+    (nextFocus: ArenaShortFocus) => {
+      if (revengeRef.current) setRevenge(null);
+      saveArenaPref(safeSetItem, ARENA_SHORT_FOCUS_KEY, nextFocus);
+      setState((s) => ({ ...s, shortFocus: nextFocus }));
+      drawNext({ track: "short", shortFocus: nextFocus, isBossUlt: false });
     },
     [drawNext],
   );
@@ -1106,7 +1194,7 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-      if (props.sheetOpen || mistakeScrollOpen || isEditableTarget(ev.target)) return;
+      if (props.sheetOpen || mistakeScrollOpen || historyScrollOpen || isEditableTarget(ev.target)) return;
 
       const cur = stateRef.current;
       if (cur.phase === "ready") {
@@ -1158,7 +1246,7 @@ export default function BattleArena3D(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+  }, [handleRestart, handleSkip, handleStartBattle, handleTogglePause, historyScrollOpen, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
 
   // Register safe QA debug hooks for Playwright visual inspection
   useEffect(() => {
@@ -1212,11 +1300,12 @@ export default function BattleArena3D(props: {
       }),
       getRevenge: () => revengeRef.current,
       openMistakeScroll: (tab) => openMistakeScroll(tab),
+      openHistoryScroll: (tab) => openHistoryScroll(tab),
     };
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openMistakeScroll, showBanner, showImpactCallout]);
+  }, [applyDiffMode, drawNext, flashKillText, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const isNoTimeout = Boolean(revenge) || state.ruleMode === "zen";
@@ -1357,17 +1446,27 @@ export default function BattleArena3D(props: {
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                className={
-                  "arena3d-mistake-pill" +
-                  (sessionUnresolved > 0 ? " has-unread" : recentUnresolved > 0 ? " has-recent" : "")
-                }
-                data-testid="arena3d-mistakes-btn"
-                onClick={() => openMistakeScroll()}
-              >
-                {mistakesBtnLabel}
-              </button>
+              <div className="arena3d-left-pills">
+                <button
+                  type="button"
+                  className={
+                    "arena3d-mistake-pill" +
+                    (sessionUnresolved > 0 ? " has-unread" : recentUnresolved > 0 ? " has-recent" : "")
+                  }
+                  data-testid="arena3d-mistakes-btn"
+                  onClick={() => openMistakeScroll()}
+                >
+                  {mistakesBtnLabel}
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-mistake-pill arena3d-history-pill"
+                  data-testid="arena3d-history-btn"
+                  onClick={() => openHistoryScroll("overview")}
+                >
+                  📊 紀錄
+                </button>
+              </div>
             )}
             {killFlash ? (
               <div className="arena3d-kill-feed" data-testid="arena3d-kill-feed" role="status">
@@ -1579,6 +1678,47 @@ export default function BattleArena3D(props: {
             </span>
           )}
         </div>
+
+        {(state.track === "roots" || state.track === "short") ? (
+          <div
+            className="arena3d-subfilter-row"
+            data-testid="arena3d-subfilter-row"
+            role="group"
+            aria-label={state.track === "roots" ? "字根專攻篩選" : "簡碼記憶分群"}
+          >
+            {state.track === "roots"
+              ? ARENA_ROOT_FOCUSES.map((f) => {
+                  const on = state.rootFocus === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      data-testid={"arena3d-root-focus-" + f.id}
+                      aria-pressed={on}
+                      className={"arena3d-subfilter-pill" + (on ? " is-on" : "")}
+                      onClick={() => handleSwitchRootFocus(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })
+              : ARENA_SHORT_FOCUSES.map((f) => {
+                  const on = state.shortFocus === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      data-testid={"arena3d-short-focus-" + f.id}
+                      aria-pressed={on}
+                      className={"arena3d-subfilter-pill" + (on ? " is-on" : "")}
+                      onClick={() => handleSwitchShortFocus(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+          </div>
+        ) : null}
 
         {/* Desktop horizontal 2-column command deck */}
         {!isMobile ? (
@@ -1891,6 +2031,14 @@ export default function BattleArena3D(props: {
                 >
                   {mistakesBtnLabel}
                 </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
+                  data-testid="arena3d-pause-history-btn"
+                  onClick={() => openHistoryScroll("overview")}
+                >
+                  📊 戰績
+                </button>
                 <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
                   重新開戰
                 </button>
@@ -1965,20 +2113,37 @@ export default function BattleArena3D(props: {
                 <button
                   type="button"
                   className="arena3d-ghost-btn"
+                  data-testid="arena3d-gameover-history-btn"
+                  onClick={() => openHistoryScroll("overview")}
+                >
+                  📊 戰績
+                </button>
+                <button
+                  type="button"
+                  className="arena3d-ghost-btn"
                   onClick={() => {
                     saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
                     setRevenge(null);
                     setSessionMistakes([]);
+                    props.onArenaRecord?.({ sessionStart: true, ddaTier: stateRef.current.dda.tier });
                     setState((s) => ({
                       ...createArenaState({
                         skin: s.skin,
                         heroClass: s.heroClass,
                         track: s.track,
+                        rootFocus: s.rootFocus,
+                        shortFocus: s.shortFocus,
                         ruleMode: "zen",
                         dda: s.dda,
                       }),
                     }));
-                    drawNext({ isBossUlt: false, ddaTier: stateRef.current.dda.tier, slowChars: stateRef.current.dda.slowChars });
+                    drawNext({
+                      rootFocus: stateRef.current.rootFocus,
+                      shortFocus: stateRef.current.shortFocus,
+                      isBossUlt: false,
+                      ddaTier: stateRef.current.dda.tier,
+                      slowChars: stateRef.current.dda.slowChars,
+                    });
                   }}
                 >
                   切護心模式續戰
@@ -2006,6 +2171,37 @@ export default function BattleArena3D(props: {
         onToggleWordbook={props.onToggleWordbook}
         onAddWordbookMany={props.onAddWordbookMany}
         onLookupChar={props.onLookupChar}
+      />
+
+      <ArenaHistoryScroll
+        open={historyScrollOpen}
+        skin={state.skin}
+        isMobile={isMobile}
+        activeTab={historyScrollTab}
+        onTabChange={setHistoryScrollTab}
+        history={history ?? EMPTY_HISTORY}
+        stats={props.stats ?? emptyStats()}
+        settings={props.settings ?? FALLBACK_SETTINGS}
+        bests={props.bests ?? emptyBests()}
+        bestCombo={props.bestCombo ?? 0}
+        dailyGoal={props.dailyGoal ?? 50}
+        wordbook={wordbook}
+        rpg={props.rpg}
+        reps={reps}
+        charPrimaryCode={props.charPrimaryCode}
+        onClose={handleCloseHistoryScroll}
+        onStartWeakTrack={() => {
+          setHistoryScrollOpen(false);
+          handleSwitchTrack("weak");
+          if (stateRef.current.phase === "paused") {
+            setState((s) => ({ ...s, phase: "playing" }));
+          }
+        }}
+        onOpenClassicHistory={props.onOpenClassicHistory}
+        onLookupChar={props.onLookupChar}
+        onToggleWordbook={props.onToggleWordbook}
+        onAddWordbookMany={props.onAddWordbookMany}
+        onImportBackup={props.onImportBackup}
       />
 
       {isMobile ? props.mobileSheets : null}

@@ -63,4 +63,41 @@ assert.deepEqual(
   rt.tokens.map((x) => (x.isBreak ? "\\n" : x.isCjk ? x.c + ":" + (x.found ? x.code : "?") : x.c)),
   ["我:ix", "的:d", "，", "\\n", "発:?", "!"],
 );
+
+// Issue 6A: wildcard reverse lookup (* and ?)
+assert.equal(L.hasWildcard("*fb"), true);
+assert.equal(L.hasWildcard("a?c"), true);
+assert.equal(L.hasWildcard("ab"), false);
+assert.equal(L.matchWildcardCode("*fb", "afgb"), false);
+assert.equal(L.matchWildcardCode("*fb", "xyzfb"), true);
+assert.equal(L.matchWildcardCode("a?c", "abc"), true);
+assert.equal(L.matchWildcardCode("a?c", "abbc"), false);
+assert.equal(L.detectMode("*fb"), "reverse");
+assert.equal(L.detectMode("a?c"), "reverse");
+assert.equal(L.detectMode("，。 "), "empty");
+assert.deepEqual(L.parseCodes("*fb a?c  ***x"), ["*fb", "a?c", "*x"]);
+const wc1 = L.lookupCode(idx, "a?d");
+assert.equal(wc1.isWildcard, true);
+assert.ok(wc1.chars.length > 0);
+assert.ok(wc1.chars.every((x) => x.matchedCode && x.matchedCode.length === 3 && x.matchedCode[0] === "a" && x.matchedCode[2] === "d"));
+const seenWc = new Set(wc1.chars.map((x) => x.c));
+assert.equal(seenWc.size, wc1.chars.length, "wildcard results must dedupe characters");
+const wcCap = L.lookupCode(idx, "a*");
+assert.equal(wcCap.isWildcard, true);
+assert.ok(wcCap.totalMatches > L.MAX_WILDCARD_HITS);
+assert.equal(wcCap.chars.length, L.MAX_WILDCARD_HITS);
+assert.equal(wcCap.truncated, true);
+
+// Issue 6B: symbolTable.ts quick-reference table
+await build({ entryPoints: ["src/symbolTable.ts"], bundle: true, format: "esm", outfile: "/tmp/symbolTable.mjs", logLevel: "error" });
+const ST = await import("/tmp/symbolTable.mjs");
+assert.equal(ST.BOSHIAMY_SYMBOLS.length, 22);
+assert.equal(ST.filterSymbols("all").length, 22);
+assert.ok(ST.filterSymbols("basic").length > 0);
+assert.ok(ST.filterSymbols("quotes").length > 0);
+assert.ok(ST.filterSymbols("brackets").length > 0);
+assert.ok(ST.searchSymbols("逗號").some((s) => s.glyph === "，"));
+assert.ok(ST.searchSymbols("..").some((s) => s.glyph === "："));
+assert.ok(ST.searchSymbols("句號").some((s) => s.glyph === "。"));
+
 console.log("ALL OK");

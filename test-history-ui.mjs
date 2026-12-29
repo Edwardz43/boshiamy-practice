@@ -68,10 +68,17 @@ async function seed(p, history = SEEDED_HISTORY, stats = SEEDED_STATS, autoNext 
 
 async function openHistory(p, mobile) {
   if (mobile) {
-    await p.click(".gear-btn");
-    await p.click('.settings-chip:has-text("紀錄")');
-    await p.click(".sheet-close");
+    if (await p.locator('[data-testid="mobile-mode-chip-history"]').count()) {
+      await p.click('[data-testid="mobile-mode-chip-history"]');
+    } else {
+      await p.click(".gear-btn");
+      await p.click('.settings-chip:has-text("紀錄")');
+      await p.click(".sheet-close");
+    }
   } else {
+    if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+      await p.click('[data-testid="arena3d-exit-classic"]');
+    }
     await p.click('[role=tab]:has-text("紀錄")');
   }
   await p.waitForSelector('[data-testid="history-root"]');
@@ -92,6 +99,11 @@ async function readStorage(p) {
   hook(p);
   await p.goto(BASE);
   await p.waitForTimeout(400);
+  if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+    await p.click('[data-testid="arena3d-exit-classic"]');
+    await p.keyboard.press("Alt+Digit1");
+    await p.waitForTimeout(200);
+  }
   const before = await readStorage(p);
   const tried0 = before.stats?.tried ?? 0;
   const today = await p.evaluate(() => {
@@ -126,6 +138,17 @@ async function runView(name, ctxOpts, scheme) {
   await p.goto(BASE);
   await p.waitForTimeout(400);
   const mobile = !!ctxOpts.isMobile;
+  if (mobile) {
+    if (await p.locator('[data-testid="mobile-mode-chip-roots"]').count()) {
+      await p.click('[data-testid="mobile-mode-chip-roots"]');
+      await p.waitForTimeout(150);
+    }
+  } else {
+    if (await p.locator('[data-testid="arena3d-exit-classic"]').count()) {
+      await p.click('[data-testid="arena3d-exit-classic"]');
+      await p.waitForTimeout(150);
+    }
+  }
   const statsText = await p.locator("body").innerText();
   assert.match(statsText, /292\s*\/\s*350|連對 4/);
   await openHistory(p, mobile);
@@ -253,6 +276,51 @@ await runView("mobile-dark", { viewport: { width: 390, height: 780 }, isMobile: 
   const sw = fs.readFileSync("dist/sw.js", "utf8");
   assert.match(sw, /url:"HistoryMode-[^"]+\.js"/);
   console.log("precache manifest has HistoryMode chunk");
+}
+
+// 3) Seeded Arena war record card, bests pill, and "無雙" filter
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "zh-TW", colorScheme: "dark" });
+  const p = await ctx.newPage();
+  hook(p);
+  const arenaHist = {
+    days: {
+      [D6]: { date: D6, arena: { tried: 20, ok: 18, ms: 30000 } },
+    },
+  };
+  const arenaBests = {
+    timedBestByDiff: {},
+    timedRecent: [],
+    arena: {
+      sessions: 3,
+      totalKills: 320,
+      bestKills: 150,
+      bestCombo: 18,
+      bossKills: 2,
+      bestFlags: 2,
+      bestDdaTier: 4,
+      lastPlayedDate: D6,
+    },
+  };
+  await p.addInitScript(
+    ({ history, bests }) => {
+      localStorage.setItem("boshiamy-practice-history-v1", JSON.stringify(history));
+      localStorage.setItem("boshiamy-bests-v1", JSON.stringify(bests));
+    },
+    { history: arenaHist, bests: arenaBests },
+  );
+  await p.goto(BASE);
+  await p.waitForTimeout(400);
+  await openHistory(p, false);
+  await p.waitForSelector('[data-testid="history-filter-arena"]');
+  await p.click('[data-testid="history-filter-arena"]');
+  await p.waitForSelector('[data-testid="history-arena-card"]');
+  await p.waitForSelector('[data-testid="history-best-arena"]');
+  assert.match(await p.locator('[data-testid="history-arena-card"]').innerText(), /320/);
+  assert.match(await p.locator('[data-testid="history-best-arena"]').innerText(), /150/);
+  assert.match(await p.locator('[data-testid="history-summary"]').innerText(), /90%/);
+  console.log("arena history card & filter ok");
+  await ctx.close();
 }
 
 await browser.close();

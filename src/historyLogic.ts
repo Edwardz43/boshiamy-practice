@@ -65,8 +65,8 @@ export function getOrCreateDeviceId(
   return id;
 }
 
-export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle" | "rain" | "daily";
-export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle", "rain", "daily"];
+export type DrillMode = "roots" | "chars" | "short" | "phrases" | "timed" | "article" | "puzzle" | "rain" | "daily" | "arena";
+export const DRILL_MODES: DrillMode[] = ["roots", "chars", "short", "phrases", "timed", "article", "puzzle", "rain", "daily", "arena"];
 export const MODE_LABEL: Record<DrillMode, string> = {
   roots: "字根",
   chars: "常用字",
@@ -77,6 +77,7 @@ export const MODE_LABEL: Record<DrillMode, string> = {
   puzzle: "猜字",
   rain: "落字雨",
   daily: "日報",
+  arena: "無雙",
 };
 
 export type ModeStats = {
@@ -96,6 +97,7 @@ export type DayRecord = {
   puzzle?: ModeStats;
   rain?: ModeStats;
   daily?: ModeStats;
+  arena?: ModeStats;
 };
 
 export type HistoryStore = {
@@ -161,12 +163,25 @@ export type DailyChallengeStore = {
   bestStreak: number;
 };
 
+export type ArenaBestStats = {
+  bestKills: number;
+  totalKills: number;
+  bestCombo: number;
+  bossKills: number;
+  bestFlags: number;
+  bestDdaTier: number; // 0..5 (0 = unset, 1..5 = DDA tier)
+  bestLevel: number;
+  sessions: number;
+  lastPlayedDate?: string;
+};
+
 export type PersonalBests = {
   timedBestByDiff: Record<string, TimedRecord>;
   timedRecent: TimedRecord[];
   articleBestCpm?: ArticleBest;
   rainBest?: RainBest;
   dailyChallenge?: DailyChallengeStore;
+  arena?: ArenaBestStats;
 };
 
 const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
@@ -775,7 +790,8 @@ export function makeBackup(input: {
       cleanBests.timedRecent.length > 0 ||
       cleanBests.articleBestCpm != null ||
       cleanBests.rainBest != null ||
-      cleanBests.dailyChallenge != null
+      cleanBests.dailyChallenge != null ||
+      cleanBests.arena != null
     ) {
       out.bests = cleanBests;
     }
@@ -1167,6 +1183,69 @@ function isBetterDailyRun(a: DailyRunRecord, b: DailyRunRecord): boolean {
   return a.ms < b.ms;
 }
 
+export function sanitizeArenaBests(raw: unknown): ArenaBestStats | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Partial<ArenaBestStats>;
+  const bestKills = clampInt(r.bestKills);
+  const totalKills = clampInt(r.totalKills);
+  const bestCombo = clampInt(r.bestCombo);
+  const bossKills = clampInt(r.bossKills);
+  const bestFlags = clampInt(r.bestFlags);
+  const rawTier = typeof r.bestDdaTier === "number" && Number.isFinite(r.bestDdaTier) ? Math.floor(r.bestDdaTier) : 0;
+  const bestDdaTier = Math.max(0, Math.min(5, rawTier));
+  const bestLevel = clampInt(r.bestLevel);
+  const sessions = clampInt(r.sessions);
+  const lastPlayedDate =
+    typeof r.lastPlayedDate === "string" && isDateKey(r.lastPlayedDate) ? r.lastPlayedDate : undefined;
+  if (
+    bestKills === 0 &&
+    totalKills === 0 &&
+    bestCombo === 0 &&
+    bossKills === 0 &&
+    bestFlags === 0 &&
+    bestDdaTier === 0 &&
+    bestLevel === 0 &&
+    sessions === 0
+  ) {
+    return undefined;
+  }
+  const out: ArenaBestStats = {
+    bestKills,
+    totalKills,
+    bestCombo,
+    bossKills,
+    bestFlags,
+    bestDdaTier,
+    bestLevel,
+    sessions,
+  };
+  if (lastPlayedDate) out.lastPlayedDate = lastPlayedDate;
+  return out;
+}
+
+export function mergeArenaBests(a?: ArenaBestStats, b?: ArenaBestStats): ArenaBestStats | undefined {
+  const ca = sanitizeArenaBests(a);
+  const cb = sanitizeArenaBests(b);
+  if (!ca) return cb;
+  if (!cb) return ca;
+  const out: ArenaBestStats = {
+    bestKills: Math.max(ca.bestKills, cb.bestKills),
+    totalKills: Math.max(ca.totalKills, cb.totalKills),
+    bestCombo: Math.max(ca.bestCombo, cb.bestCombo),
+    bossKills: Math.max(ca.bossKills, cb.bossKills),
+    bestFlags: Math.max(ca.bestFlags, cb.bestFlags),
+    bestDdaTier: Math.max(ca.bestDdaTier, cb.bestDdaTier),
+    bestLevel: Math.max(ca.bestLevel, cb.bestLevel),
+    sessions: Math.max(ca.sessions, cb.sessions),
+  };
+  if (ca.lastPlayedDate && cb.lastPlayedDate) {
+    out.lastPlayedDate = ca.lastPlayedDate >= cb.lastPlayedDate ? ca.lastPlayedDate : cb.lastPlayedDate;
+  } else if (ca.lastPlayedDate || cb.lastPlayedDate) {
+    out.lastPlayedDate = ca.lastPlayedDate ?? cb.lastPlayedDate;
+  }
+  return out;
+}
+
 export function sanitizeBests(raw: unknown): PersonalBests {
   const out = emptyBests();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -1191,6 +1270,8 @@ export function sanitizeBests(raw: unknown): PersonalBests {
   if (rain) out.rainBest = rain;
   const daily = sanitizeDailyChallenge(r.dailyChallenge);
   if (daily) out.dailyChallenge = daily;
+  const arena = sanitizeArenaBests(r.arena);
+  if (arena) out.arena = arena;
   return out;
 }
 
@@ -1241,10 +1322,65 @@ export function mergeBests(a: PersonalBests, b: PersonalBests): PersonalBests {
       dailyChallenge = { runs, bestStreak };
     }
   }
+  const arena = mergeArenaBests(cleanA.arena, cleanB.arena);
   const next: PersonalBests = { timedBestByDiff, timedRecent };
   if (articleBestCpm) next.articleBestCpm = articleBestCpm;
   if (rainBest) next.rainBest = rainBest;
   if (dailyChallenge) next.dailyChallenge = dailyChallenge;
+  if (arena) next.arena = arena;
+  return next;
+}
+
+export function recordArenaProgress(
+  bests: PersonalBests,
+  update: {
+    sessionStart?: boolean;
+    killsDelta?: number;
+    runKills?: number;
+    combo?: number;
+    bossDelta?: number;
+    flags?: number;
+    ddaTier?: number;
+    level?: number;
+    date?: string;
+  },
+): PersonalBests {
+  const clean = sanitizeBests(bests);
+  const prev = clean.arena ?? {
+    bestKills: 0,
+    totalKills: 0,
+    bestCombo: 0,
+    bossKills: 0,
+    bestFlags: 0,
+    bestDdaTier: 0,
+    bestLevel: 0,
+    sessions: 0,
+  };
+  const date = update.date && isDateKey(update.date) ? update.date : localDate();
+  const rawTier =
+    typeof update.ddaTier === "number" && Number.isFinite(update.ddaTier)
+      ? Math.max(0, Math.min(5, Math.floor(update.ddaTier)))
+      : 0;
+  const nextArenaRaw: ArenaBestStats = {
+    bestKills: Math.max(prev.bestKills, clampInt(update.runKills)),
+    totalKills: clampInt(prev.totalKills + clampInt(update.killsDelta)),
+    bestCombo: Math.max(prev.bestCombo, clampInt(update.combo)),
+    bossKills: clampInt(prev.bossKills + clampInt(update.bossDelta)),
+    bestFlags: Math.max(prev.bestFlags, clampInt(update.flags)),
+    bestDdaTier: Math.max(prev.bestDdaTier, rawTier),
+    bestLevel: Math.max(prev.bestLevel, clampInt(update.level)),
+    sessions: clampInt(prev.sessions + (update.sessionStart ? 1 : 0)),
+    lastPlayedDate: date,
+  };
+  const nextArena = sanitizeArenaBests(nextArenaRaw);
+  const next: PersonalBests = {
+    timedBestByDiff: clean.timedBestByDiff,
+    timedRecent: clean.timedRecent,
+  };
+  if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
+  if (clean.rainBest) next.rainBest = clean.rainBest;
+  if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
+  if (nextArena) next.arena = nextArena;
   return next;
 }
 
@@ -1273,6 +1409,7 @@ export function recordTimedRun(
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
+  if (clean.arena) next.arena = clean.arena;
   return { bests: next, isNewBest, prevBest };
 }
 
@@ -1295,6 +1432,7 @@ export function recordArticleRun(
   };
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
+  if (clean.arena) next.arena = clean.arena;
   return { bests: next, isNewBest: true, prevBest };
 }
 
@@ -1319,6 +1457,7 @@ export function recordRainRun(
   };
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
+  if (clean.arena) next.arena = clean.arena;
   return { bests: next, isNewBest: true, prevBest };
 }
 
@@ -1375,6 +1514,7 @@ export function recordDailyRun(
   };
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.rainBest) next.rainBest = clean.rainBest;
+  if (clean.arena) next.arena = clean.arena;
   return { bests: next, recorded: true, alreadyDone: false, streak, bestStreak, isNewBestStreak };
 }
 
