@@ -3,15 +3,17 @@
 let audioCtx: AudioContext | null = null;
 let audioUnlocked = false;
 let audioEnabled = true;
+let bgmAudioActive = false;
 
 export function __resetAudioForTest(): void {
   audioCtx = null;
   audioUnlocked = false;
   audioEnabled = true;
+  bgmAudioActive = false;
 }
 
 function ensurePlaybackAudioSession(): void {
-  if (!audioEnabled) return;
+  if (!audioEnabled && !bgmAudioActive) return;
   try {
     if (typeof navigator === "undefined") return;
     const nav = navigator as unknown as { audioSession?: { type?: string } };
@@ -35,9 +37,8 @@ function releaseAudioSession(): void {
   }
 }
 
-export function setAudioEnabled(enabled: boolean): void {
-  audioEnabled = enabled;
-  if (!enabled) {
+function syncAudioSessionAndContext(): void {
+  if (!audioEnabled && !bgmAudioActive) {
     releaseAudioSession();
     try {
       if (audioCtx && (audioCtx.state as string) !== "closed" && typeof audioCtx.suspend === "function") {
@@ -47,6 +48,16 @@ export function setAudioEnabled(enabled: boolean): void {
       /* ignore suspend failures */
     }
   }
+}
+
+export function setAudioEnabled(enabled: boolean): void {
+  audioEnabled = enabled;
+  syncAudioSessionAndContext();
+}
+
+export function setBgmAudioActive(active: boolean): void {
+  bgmAudioActive = active;
+  syncAudioSessionAndContext();
 }
 
 export function getSharedAudioContext(): AudioContext | null {
@@ -70,12 +81,32 @@ export function getSharedAudioContext(): AudioContext | null {
   }
 }
 
-export function unlockAudio(): void {
-  if (!audioEnabled) return;
+export function unlockAudio(force = false): void {
+  if (!audioEnabled && !bgmAudioActive && !force) return;
   if (audioCtx && audioCtx.state === "running" && audioUnlocked) return;
   try {
-    ensurePlaybackAudioSession();
-    const ac = getSharedAudioContext();
+    if (force && typeof navigator !== "undefined") {
+      const nav = navigator as unknown as { audioSession?: { type?: string } };
+      if (nav.audioSession && nav.audioSession.type !== "playback") {
+        nav.audioSession.type = "playback";
+      }
+    } else {
+      ensurePlaybackAudioSession();
+    }
+    const ac = (() => {
+      if (audioCtx && (audioCtx.state as string) === "closed") {
+        audioCtx = null;
+        audioUnlocked = false;
+      }
+      const Ctor =
+        typeof window !== "undefined"
+          ? window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          : null;
+      if (!Ctor) return null;
+      if (!audioCtx) audioCtx = new Ctor();
+      return audioCtx;
+    })();
     if (!ac) return;
     if (ac.state !== "running") {
       void ac.resume().catch(() => undefined);
@@ -102,8 +133,8 @@ export function unlockAudio(): void {
   }
 }
 
-export function withAudioContext(play: (ac: AudioContext) => void): void {
-  if (!audioEnabled) return;
+function runWithContext(isEnabled: () => boolean, play: (ac: AudioContext) => void): void {
+  if (!isEnabled()) return;
   try {
     ensurePlaybackAudioSession();
     const ac = getSharedAudioContext();
@@ -120,7 +151,7 @@ export function withAudioContext(play: (ac: AudioContext) => void): void {
     void ac
       .resume()
       .then(() => {
-        if (!audioEnabled) return;
+        if (!isEnabled()) return;
         if (ac.state === "running") {
           audioUnlocked = true;
           try {
@@ -134,6 +165,14 @@ export function withAudioContext(play: (ac: AudioContext) => void): void {
   } catch {
     /* ignore audio failures */
   }
+}
+
+export function withAudioContext(play: (ac: AudioContext) => void): void {
+  runWithContext(() => audioEnabled, play);
+}
+
+export function withBgmAudioContext(play: (ac: AudioContext) => void): void {
+  runWithContext(() => bgmAudioActive, play);
 }
 
 function tone(

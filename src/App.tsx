@@ -51,6 +51,7 @@ import {
   todaySummary,
 } from "./historyLogic";
 import { playBadSound, playFanfareSound, playKeySound, playOkSound, setAudioEnabled, unlockAudio } from "./sound";
+import { loadHapticOn, setHapticEnabled } from "./haptics";
 import {
   BEST_COMBO_KEY,
   type ComboState,
@@ -849,6 +850,7 @@ export default function App(): JSX.Element {
   );
   const [dailyGoal, setDailyGoal] = useState<number>(() => loadDailyGoal());
   const [soundOn, setSoundOn] = useState<boolean>(() => loadSoundOn());
+  const [hapticOn, setHapticOn] = useState<boolean>(() => loadHapticOn());
   const [comboFx, setComboFx] = useState<boolean>(() => loadComboFx());
   const [comboState, setComboState] = useState<ComboState>(() => createComboState(loadBestCombo()));
   const comboStateRef = useRef<ComboState>(comboState);
@@ -1208,6 +1210,10 @@ export default function App(): JSX.Element {
       /* ignore quota / private mode */
     }
   }, [soundOn]);
+
+  useEffect(() => {
+    setHapticEnabled(hapticOn);
+  }, [hapticOn]);
 
   useEffect(() => {
     if (!soundOn) return;
@@ -2932,6 +2938,21 @@ export default function App(): JSX.Element {
           ) : null}
           <button
             type="button"
+            className={"settings-chip" + (hapticOn ? " is-on" : "")}
+            data-testid="mobile-haptic-toggle"
+            aria-pressed={hapticOn}
+            style={{ width: "100%" }}
+            onClick={() => setHapticOn((v) => !v)}
+          >
+            {hapticOn ? "📳 觸覺震動回饋：開啟" : "📴 觸覺震動回饋：關閉"}
+          </button>
+          {hapticOn ? (
+            <p style={{ ...theme.font.caption, color: theme.text.tertiary, margin: "4px 2px 0" }}>
+              Android 支援按鍵與無雙打擊震動；iOS 瀏覽器將自動靜默略過。
+            </p>
+          ) : null}
+          <button
+            type="button"
             className={"settings-chip" + (comboFx ? " is-on" : "")}
             data-testid="mobile-combo-fx-toggle"
             aria-pressed={comboFx}
@@ -3090,8 +3111,10 @@ export default function App(): JSX.Element {
             rpg={rpgState}
             charPrimaryCode={charPrimaryCode}
             soundOn={soundOn}
+            hapticOn={hapticOn}
             sheetOpen={showSettings || showKb || showShortTable || showRpg}
             onToggleSound={toggleSound}
+            onToggleHaptic={() => setHapticOn((v) => !v)}
             onOpenSettings={() => setShowSettings(true)}
             onExitToClassic={(m) => switchMode(m ?? "chars")}
             onOpenClassicHistory={() => switchMode("history")}
@@ -3473,8 +3496,10 @@ export default function App(): JSX.Element {
           rpg={rpgState}
           charPrimaryCode={charPrimaryCode}
           soundOn={soundOn}
+          hapticOn={hapticOn}
           sheetOpen={showRpg || themeOpen || shortcutsOpen}
           onToggleSound={toggleSound}
+          onToggleHaptic={() => setHapticOn((v) => !v)}
           onExitToClassic={(m) => switchMode(m ?? "chars")}
           onOpenClassicHistory={() => switchMode("history")}
           onImportBackup={importBackup}

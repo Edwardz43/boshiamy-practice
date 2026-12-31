@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type JSX, type PointerEvent } from "react";
 import type { GrokTheme } from "./theme";
+import { triggerHaptic } from "./haptics";
 
 const ROWS: string[][] = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
@@ -11,21 +12,12 @@ function up(code: string): string {
   return code.toUpperCase();
 }
 
-function vibrate(): void {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(10);
-    }
-  } catch {
-    /* some browsers throw if vibration is blocked */
-  }
-}
-
 type KeyProps = {
   letter: string;
   roots?: string;
   showRoots: boolean;
   disabled?: boolean;
+  hapticOn?: boolean;
   onPress: (letter: string) => void;
 };
 
@@ -49,7 +41,7 @@ function LetterKey(props: KeyProps): JSX.Element {
     e.currentTarget.setPointerCapture(e.pointerId);
     armed.current = true;
     setPressed(true);
-    vibrate();
+    triggerHaptic("key", props.hapticOn);
   }
 
   function onPointerUp(e: PointerEvent<HTMLButtonElement>): void {
@@ -92,6 +84,7 @@ export function OnScreenKeyboard(props: {
   showRoots: boolean;
   collapsible?: boolean;
   disabled?: boolean;
+  hapticOn?: boolean;
   submitLabel: string;
   skipLabel?: string;
   submitDisabled?: boolean;
@@ -123,6 +116,7 @@ export function OnScreenKeyboard(props: {
                   roots={(props.reps[k] ?? "").replace(/\s+/g, "")}
                   showRoots={props.showRoots}
                   disabled={props.disabled}
+                  hapticOn={props.hapticOn}
                   onPress={props.onLetter}
                 />
               ))}
@@ -143,13 +137,16 @@ export function OnScreenKeyboard(props: {
             {expanded ? "⌨ 收起" : "⌨ 鍵盤"}
           </button>
         ) : null}
-        {showKeys ? <ActionKey label="刪除" onPress={props.onDelete} disabled={props.disabled} /> : null}
-        <ActionKey label="提示" onPress={props.onHint} disabled={props.hintDisabled} />
-        <ActionKey label={props.skipLabel ?? "跳過"} onPress={props.onSkip} />
+        {showKeys ? (
+          <ActionKey label="刪除" onPress={props.onDelete} disabled={props.disabled} hapticOn={props.hapticOn} />
+        ) : null}
+        <ActionKey label="提示" onPress={props.onHint} disabled={props.hintDisabled} hapticOn={props.hapticOn} />
+        <ActionKey label={props.skipLabel ?? "跳過"} onPress={props.onSkip} hapticOn={props.hapticOn} />
         <ActionKey
           label={props.submitLabel}
           onPress={props.onSubmit}
           disabled={props.submitDisabled}
+          hapticOn={props.hapticOn}
           primary
         />
       </div>
@@ -161,19 +158,26 @@ function ActionKey(props: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  hapticOn?: boolean;
   primary?: boolean;
 }): JSX.Element {
+  const [pressed, setPressed] = useState(false);
+
   function onPointerDown(e: PointerEvent<HTMLButtonElement>): void {
     if (props.disabled) return;
     e.preventDefault();
-    vibrate();
+    setPressed(true);
+    triggerHaptic("key", props.hapticOn);
   }
   return (
     <button
       type="button"
-      className={"os-action" + (props.primary ? " is-primary" : "")}
+      className={"os-action" + (props.primary ? " is-primary" : "") + (pressed ? " is-pressed" : "")}
       disabled={props.disabled}
       onPointerDown={onPointerDown}
+      onPointerUp={() => setPressed(false)}
+      onPointerCancel={() => setPressed(false)}
+      onPointerLeave={() => setPressed(false)}
       onClick={() => {
         if (!props.disabled) props.onPress();
       }}

@@ -193,7 +193,7 @@ function ArenaMiniChart(props: {
 
 export function ArenaHistoryScroll(props: {
   open: boolean;
-  skin: ArenaSkin;
+  skin?: ArenaSkin;
   isMobile: boolean;
   activeTab: ArenaHistoryTab;
   onTabChange: (tab: ArenaHistoryTab) => void;
@@ -217,7 +217,6 @@ export function ArenaHistoryScroll(props: {
 }): JSX.Element {
   const {
     open,
-    skin,
     isMobile,
     activeTab,
     onTabChange,
@@ -361,8 +360,8 @@ export function ArenaHistoryScroll(props: {
     arenaStats && arenaStats.bestDdaTier >= 1 && arenaStats.bestDdaTier <= 5
       ? ARENA_DDA_TIERS[arenaStats.bestDdaTier as ArenaDdaTier].badge
       : "尚未挑戰";
-  const accent = skin === "fantasy" ? "#fbbf24" : "#38bdf8";
-  const accentSoft = skin === "fantasy" ? "#d97706" : "#0284c7";
+  const accent = "#fbbf24";
+  const accentSoft = "#d97706";
 
   const makeCurrentBackup = (): BackupFile =>
     makeBackup({
@@ -528,7 +527,7 @@ export function ArenaHistoryScroll(props: {
       ref={dialogRef}
       {...dialogClosedByAttr}
       aria-labelledby={titleId}
-      className={`arena3d-history-dialog ${skin === "fantasy" ? "is-fantasy" : "is-mecha"}`}
+      className="arena3d-history-dialog is-fantasy"
       data-testid="arena3d-history-dialog"
     >
       {open ? (

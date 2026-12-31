@@ -10,10 +10,6 @@ Sources:
   - https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
   - https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0
   - https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0
-- Mecha / Sci-Fi character, drones, boss, and arena props: Quaternius
-  - Ultimate Cyberpunk Pack (CC0-1.0)
-  - Ultimate Modular Sci-Fi Pack (CC0-1.0)
-  - Mirrored via https://github.com/trebeljahr/quaternius-showcase (LICENSES.md)
 
 --- KayKit Character Pack: Adventures 1.0 LICENSE.txt ---
 KayKit : Adventurers Character Pack (1.0)

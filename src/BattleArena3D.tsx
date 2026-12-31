@@ -31,22 +31,22 @@ import {
   ARENA_SHORT_FOCUSES,
   ARENA_SHORT_FOCUS_KEY,
   ARENA_SKILL_TIERS,
-  ARENA_SKIN_KEY,
   ARENA_TRACKS,
   ARENA_TRACK_KEY,
   ARENA_TUNING,
   FANTASY_HEROES,
-  bossNameForCycle,
   claimArenaRelic,
   createArenaState,
   drawNextArenaQuestion,
   drawRelicChoices,
   getRelicSpec,
+  loadArenaBgmOn,
   loadArenaDda,
   loadArenaPrefs,
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
+  saveArenaBgmOn,
   saveArenaDda,
   saveArenaPref,
   setArenaDiffMode,
@@ -61,7 +61,6 @@ import {
   type ArenaRootSource,
   type ArenaRuleMode,
   type ArenaShortFocus,
-  type ArenaSkin,
   type ArenaState,
   type ArenaTrack,
   type FantasyHeroClass,
@@ -75,8 +74,12 @@ import {
   playArenaRelicSound,
   playArenaShieldBlockSound,
   playArenaUltimateSound,
+  startArenaBgm,
+  stopArenaBgm,
+  updateArenaBgm,
 } from "./arenaAudio";
 import { playKeySound, unlockAudio } from "./sound";
+import { triggerHaptic } from "./haptics";
 import { createArena3DEngine, type ArenaDiagnostics, type ArenaEngineHandle } from "./arena3dEngine";
 import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { useIsTouch } from "./useIsMobile";
@@ -145,7 +148,7 @@ export interface ArenaDebugApi {
   getDiagnostics: () => ArenaDiagnostics | null;
   getState: () => ArenaState;
   getQuestion: () => ArenaQuestion;
-  setSkin: (skin: ArenaSkin) => void;
+  getAudioState: () => { soundOn: boolean; bgmOn: boolean };
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setDiffMode: (mode: ArenaDiffMode) => void;
   setBossActive: (active: boolean) => void;
@@ -190,8 +193,10 @@ export default function BattleArena3D(props: {
   rpg?: RpgState;
   charPrimaryCode?: Record<string, string>;
   soundOn: boolean;
+  hapticOn?: boolean;
   sheetOpen?: boolean;
   onToggleSound: () => void;
+  onToggleHaptic?: () => void;
   onOpenSettings?: () => void;
   onExitToClassic: (mode?: "roots" | "chars" | "short") => void;
   onOpenClassicHistory?: () => void;
@@ -212,7 +217,7 @@ export default function BattleArena3D(props: {
   mobileRpgCapsule?: ReactNode;
   mobileSheets?: ReactNode;
 }): JSX.Element {
-  const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn } = props;
+  const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn, hapticOn } = props;
   const isTouch = useIsTouch();
   const missRoots = props.missRoots ?? EMPTY_MISS_MAP;
 
@@ -334,9 +339,14 @@ export default function BattleArena3D(props: {
   const [killFlash, setKillFlash] = useState<string | null>(null);
   const [impactCallout, setImpactCallout] = useState<{
     id: number;
-    text: string;
+    label: string;
+    value?: string;
     tone: ImpactTone;
   } | null>(null);
+  const [bgmOn, setBgmOn] = useState<boolean>(() => loadArenaBgmOn(safeGetItem));
+  const [docHidden, setDocHidden] = useState<boolean>(() =>
+    typeof document !== "undefined" ? Boolean(document.hidden) : false,
+  );
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [modelsReady, setModelsReady] = useState(false);
 
@@ -465,13 +475,13 @@ export default function BattleArena3D(props: {
     }, 1300);
   }, []);
 
-  const showImpactCallout = useCallback((text: string, tone: ImpactTone) => {
+  const showImpactCallout = useCallback((label: string, tone: ImpactTone, value?: string) => {
     if (impactTimerRef.current != null) window.clearTimeout(impactTimerRef.current);
-    setImpactCallout({ id: impactSeqRef.current++, text, tone });
+    setImpactCallout({ id: impactSeqRef.current++, label, value, tone });
     impactTimerRef.current = window.setTimeout(() => {
       setImpactCallout(null);
       impactTimerRef.current = null;
-    }, tone === "ult" || tone === "arcane" ? 1350 : 950);
+    }, tone === "ult" || tone === "arcane" ? 1360 : 1060);
   }, []);
 
   const pushRecent = useCallback((key: string) => {
@@ -493,7 +503,6 @@ export default function BattleArena3D(props: {
       raidStep?: number;
       heroClass?: FantasyHeroClass;
       relics?: Partial<Record<ArenaRelicId, number>>;
-      skin?: ArenaSkin;
     }) => {
       const cur = stateRef.current;
       const nextTrack = opts?.track ?? cur.track;
@@ -514,7 +523,7 @@ export default function BattleArena3D(props: {
         isMobile: isTouch,
         isBossUlt: Boolean(opts?.isBossUlt),
         recentKeys: recentKeysRef.current,
-        skin: opts?.skin ?? cur.skin,
+        skin: "fantasy",
         heroClass: opts?.heroClass ?? cur.heroClass,
         relics: opts?.relics ?? cur.relics,
         bossHp: opts?.bossHp ?? cur.bossHp,
@@ -608,8 +617,49 @@ export default function BattleArena3D(props: {
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setSkin(state.skin);
-  }, [state.skin]);
+    const onVis = () => setDocHidden(Boolean(document.hidden));
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  useEffect(() => {
+    const shouldPlay =
+      bgmOn &&
+      !docHidden &&
+      !props.sheetOpen &&
+      !mistakeScrollOpen &&
+      !historyScrollOpen &&
+      state.phase !== "paused" &&
+      state.phase !== "gameover";
+    if (!shouldPlay) {
+      stopArenaBgm();
+      return;
+    }
+    const intensity =
+      state.phase === "ready"
+        ? "standby"
+        : state.bossActive || state.feverActive
+          ? "high"
+          : "normal";
+    startArenaBgm({ zoneIndex: state.zoneIndex, intensity });
+    updateArenaBgm({ zoneIndex: state.zoneIndex, intensity });
+  }, [
+    bgmOn,
+    docHidden,
+    props.sheetOpen,
+    mistakeScrollOpen,
+    historyScrollOpen,
+    state.phase,
+    state.bossActive,
+    state.feverActive,
+    state.zoneIndex,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      stopArenaBgm();
+    };
+  }, []);
 
   useEffect(() => {
     engineRef.current?.setHeroClass(state.heroClass);
@@ -733,9 +783,11 @@ export default function BattleArena3D(props: {
     if (res.shieldBlocked) {
       engineRef.current?.triggerShieldBlock();
       if (soundOn) playArenaShieldBlockSound();
+      if (isTouch) triggerHaptic("hit", hapticOn);
     } else {
       engineRef.current?.triggerMiss();
       if (soundOn) playArenaMissSound();
+      if (isTouch) triggerHaptic("miss", hapticOn);
     }
     recordMistakeFor(q, "timeout");
     props.onAttempt?.({
@@ -765,7 +817,7 @@ export default function BattleArena3D(props: {
       slowChars: res.state.dda.slowChars,
       bossHp: q.isBossUlt ? 0 : res.state.bossHp,
     });
-  }, [drawNext, isTouch, props, recordMistakeFor, showBanner, soundOn]);
+  }, [drawNext, hapticOn, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen)
   useEffect(() => {
@@ -825,9 +877,10 @@ export default function BattleArena3D(props: {
           if (adv.completed) {
             setRevenge(null);
             engineRef.current?.triggerAttack("ult", Math.max(10, cur.combo + 1), { isCrit: true });
-            if (soundOn) playArenaUltimateSound(cur.skin);
+            if (soundOn) playArenaUltimateSound("fantasy");
+            if (isTouch) triggerHaptic("ult", hapticOn);
             flashKillText(`🏆 復仇全清！淨化 ${rev.total} 題${weakSuffix}`);
-            showImpactCallout(`🏆 淨化全清 ${rev.total}/${rev.total}`, "ult");
+            showImpactCallout("🏆 淨化全清", "ult", `${rev.total}/${rev.total}`);
             showBanner(`🏆 復仇全清！已淨化全部 ${rev.total} 道錯題`, "ult", 2200);
             const backPhase = rev.returnPhase;
             setState((s) => ({
@@ -848,11 +901,13 @@ export default function BattleArena3D(props: {
           } else {
             setRevenge(adv.next);
             engineRef.current?.triggerAttack(attackKind, cur.combo + 1, { isCrit });
-            if (soundOn) playArenaAttackSound(cur.skin, attackKind, isCrit);
+            if (soundOn) playArenaAttackSound("fantasy", attackKind, isCrit);
+            if (isTouch) triggerHaptic(isCrit || hitShort ? "crit" : "hit", hapticOn);
             flashKillText(`✓ 已復仇「${q.prompt}」（${adv.next.cleared}/${adv.next.total}）${weakSuffix}`);
             showImpactCallout(
-              hitShort ? `⚡ 居合復仇 ${adv.next.cleared}/${adv.next.total}` : `✨ 復仇淨化 ${adv.next.cleared}/${adv.next.total}`,
+              hitShort ? "⚡ 居合復仇" : "✨ 復仇淨化",
               hitShort ? "iaido" : "purify",
+              `${adv.next.cleared}/${adv.next.total}`,
             );
             if (dec.weakGraduatedBanner) {
               showBanner(dec.weakGraduatedBanner, "level", 1450);
@@ -867,6 +922,7 @@ export default function BattleArena3D(props: {
         } else {
           engineRef.current?.triggerMiss();
           if (soundOn) playArenaMissSound();
+          if (isTouch) triggerHaptic("miss", hapticOn);
           const curItem = rev.queue[0];
           if (curItem) updateMistakeTyped(curItem.id, raw);
           const rotated = rotateRevengeOnMissOrSkip(rev);
@@ -943,9 +999,10 @@ export default function BattleArena3D(props: {
             isCrit: res.isCrit,
             extraBurst: res.extraBurst,
           });
-          if (soundOn) playArenaUltimateSound(cur.skin);
+          if (soundOn) playArenaUltimateSound("fantasy");
+          if (isTouch) triggerHaptic("ult", hapticOn);
           flashKillText(`💥 必殺爆發！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
-          showImpactCallout(`💥 奧義討伐 +${res.killsGained}`, "ult");
+          showImpactCallout("💥 奧義討伐", "ult", `+${res.killsGained}`);
           const zoneText = res.zoneChanged ? ` · 進入 ${res.zoneChanged.icon}${res.zoneChanged.name}` : "";
           showBanner(`🏆 討伐 ${cur.bossName}！奪旗 ${res.state.flags}/${res.state.maxFlags}${zoneText}`, "ult", 2400);
           if (res.relicDraft && res.relicDraft.length > 0) {
@@ -955,9 +1012,10 @@ export default function BattleArena3D(props: {
         } else if (res.bossHit) {
           engineRef.current?.triggerBossHit(res.bossHit.remainingHp, res.bossHit.maxHp, res.isCrit);
           if (soundOn) playArenaBossBreakSound(res.bossHit.remainingHp);
+          if (isTouch) triggerHaptic("crit", hapticOn);
           const dmgText = res.bossHit.damage >= 2 ? `重錘破盾 -${res.bossHit.damage}` : `破盾 -${res.bossHit.damage}`;
           flashKillText(`⚔️ ${dmgText}！${cur.bossName} 剩 ${res.bossHit.remainingHp}/${res.bossHit.maxHp}${passiveTag}`);
-          showImpactCallout(`⚔️ ${dmgText} +${res.killsGained}`, "crit");
+          showImpactCallout(`⚔️ ${dmgText}`, "crit", `+${res.killsGained}`);
           showBanner(
             res.bossHit.remainingHp === 1
               ? `🔥 魔王破綻全開！下一擊必殺終結（免扣心）`
@@ -973,8 +1031,9 @@ export default function BattleArena3D(props: {
             chargeRatio,
             extraBurst: res.extraBurst,
           });
-          if (soundOn) playArenaAttackSound(cur.skin, "phrase-step", res.isCrit, chargeRatio, cur.heroClass);
-          showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total} +${res.killsGained}`, "step");
+          if (soundOn) playArenaAttackSound("fantasy", "phrase-step", res.isCrit, chargeRatio, cur.heroClass);
+          if (isTouch) triggerHaptic(res.isCrit ? "crit" : "hit", hapticOn);
+          showImpactCallout(`✦ 蓄力 ${res.phraseStep.index}/${res.phraseStep.total}`, "step", `+${res.killsGained}`);
           flashKillText(`${res.event.label}${weakSuffix}`);
           if (res.feverTriggered) {
             showBanner(`🔥 無雙覺醒！全擊破 ×${ARENA_TUNING.FEVER_KILL_MULT}！`, "crit", 1500);
@@ -1014,14 +1073,24 @@ export default function BattleArena3D(props: {
             isCrit: res.isCrit,
             extraBurst: res.extraBurst,
           });
-          showImpactCallout(`${tierSpec.icon} ${res.skillName} +${res.killsGained}`, tone);
+          if (isTouch) {
+            triggerHaptic(
+              res.attackKind === "arcane"
+                ? "ult"
+                : res.isCrit || res.attackKind === "iaido"
+                  ? "crit"
+                  : "hit",
+              hapticOn,
+            );
+          }
+          showImpactCallout(`${tierSpec.icon} ${res.skillName}`, tone, `+${res.killsGained}`);
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
             showBanner(`👑 ${cur.bossName} 現身！3 段破盾免扣心戰`, "boss", 2100);
             drawNext({ isBossUlt: true, ...nextDdaOpts });
           } else {
-            if (soundOn) playArenaAttackSound(cur.skin, res.attackKind, res.isCrit, 0.5, cur.heroClass);
+            if (soundOn) playArenaAttackSound("fantasy", res.attackKind, res.isCrit, 0.5, cur.heroClass);
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
             if (res.feverTriggered) {
               showBanner(`🔥 無雙覺醒！全擊破 ×${ARENA_TUNING.FEVER_KILL_MULT}！`, "crit", 1500);
@@ -1058,9 +1127,11 @@ export default function BattleArena3D(props: {
         if (res.shieldBlocked) {
           engineRef.current?.triggerShieldBlock();
           if (soundOn) playArenaShieldBlockSound();
+          if (isTouch) triggerHaptic("hit", hapticOn);
         } else {
           engineRef.current?.triggerMiss();
           if (soundOn) playArenaMissSound();
+          if (isTouch) triggerHaptic("miss", hapticOn);
         }
         recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
@@ -1101,6 +1172,7 @@ export default function BattleArena3D(props: {
     [
       drawNext,
       flashKillText,
+      hapticOn,
       isTouch,
       loadRevengeItem,
       previewWeakDecay,
@@ -1200,14 +1272,18 @@ export default function BattleArena3D(props: {
     applyDiffMode(nextMode);
   }, [applyDiffMode]);
 
-  const handleSwitchSkin = useCallback((nextSkin: ArenaSkin) => {
-    saveArenaPref(safeSetItem, ARENA_SKIN_KEY, nextSkin);
-    setState((s) => ({
-      ...s,
-      skin: nextSkin,
-      bossName: bossNameForCycle(nextSkin, s.flags),
-    }));
-    showBanner(nextSkin === "mecha" ? "🦾 已切換：科幻機甲戰場" : "⚔️ 已切換：奇幻地城戰場", "ok", 1100);
+  const handleToggleBgm = useCallback(() => {
+    setBgmOn((prev) => {
+      const next = !prev;
+      saveArenaBgmOn(safeSetItem, next);
+      if (next) {
+        unlockAudio(true);
+        showBanner("🎵 背景氛圍音：開啟", "ok", 1100);
+      } else {
+        showBanner("🔇 背景氛圍音：關閉", "ok", 1100);
+      }
+      return next;
+    });
   }, [showBanner]);
 
   const handleSwitchHeroClass = useCallback((nextClass: FantasyHeroClass) => {
@@ -1431,7 +1507,7 @@ export default function BattleArena3D(props: {
       getDiagnostics: () => engineRef.current?.getDiagnostics() ?? null,
       getState: () => stateRef.current,
       getQuestion: () => questionRef.current,
-      setSkin: (s) => handleSwitchSkin(s),
+      getAudioState: () => ({ soundOn, bgmOn }),
       setHeroClass: (c) => handleSwitchHeroClass(c),
       setDiffMode: (m) => applyDiffMode(m),
       setBossActive: (active) =>
@@ -1453,20 +1529,21 @@ export default function BattleArena3D(props: {
       triggerAttackDemo: (kind) => engineRef.current?.triggerAttack(kind, 10, { isCrit: kind === "crit" }),
       triggerSkillDemo: (kind) => {
         engineRef.current?.triggerAttack(kind, 10, { isCrit: true, chargeRatio: 0.75 });
-        const labelMap: Partial<Record<ArenaAttackKind, { text: string; tone: ImpactTone }>> = {
-          basic: { text: "⚔️ 疾風普攻 +14", tone: "hit" },
-          heavy: { text: "🔥 重擊劍氣 +24", tone: "crit" },
-          purify: { text: "✨ 破邪淨化 +30", tone: "purify" },
-          iaido: { text: "⚡ 居合瞬斬 +36", tone: "iaido" },
-          "phrase-step": { text: "✦ 奧義蓄力 +10", tone: "step" },
-          arcane: { text: "🌟 絕世奧義 +72", tone: "arcane" },
-          "boss-break": { text: "⚔️ 破盾斬 -1", tone: "crit" },
-          ult: { text: "💥 奧義討伐 +75", tone: "ult" },
+        const labelMap: Partial<Record<ArenaAttackKind, { label: string; value: string; tone: ImpactTone }>> = {
+          basic: { label: "⚔️ 疾風普攻", value: "+14", tone: "hit" },
+          heavy: { label: "🔥 重擊劍氣", value: "+24", tone: "crit" },
+          purify: { label: "✨ 破邪淨化", value: "+30", tone: "purify" },
+          iaido: { label: "⚡ 居合瞬斬", value: "+36", tone: "iaido" },
+          "phrase-step": { label: "✦ 奧義蓄力", value: "+10", tone: "step" },
+          arcane: { label: "🌟 絕世奧義", value: "+72", tone: "arcane" },
+          "boss-break": { label: "⚔️ 破盾斬", value: "-1", tone: "crit" },
+          ult: { label: "💥 奧義討伐", value: "+75", tone: "ult" },
         };
-        const chosen = labelMap[kind] ?? { text: "⚡ 暴擊斬 +24", tone: "crit" };
-        flashKillText(chosen.text);
-        showImpactCallout(chosen.text, chosen.tone);
-        showBanner(chosen.text, kind === "ult" ? "ult" : "crit", 1800);
+        const chosen = labelMap[kind] ?? { label: "⚡ 暴擊斬", value: "+24", tone: "crit" };
+        const fullText = `${chosen.label} ${chosen.value}`;
+        flashKillText(fullText);
+        showImpactCallout(chosen.label, chosen.tone, chosen.value);
+        showBanner(fullText, kind === "ult" ? "ult" : "crit", 1800);
       },
       triggerBossHitDemo: (remainingHp) => {
         const maxHp = stateRef.current.bossMaxHp || ARENA_TUNING.BOSS_MAX_HP;
@@ -1480,7 +1557,7 @@ export default function BattleArena3D(props: {
         }));
         engineRef.current?.triggerBossHit(clamped, maxHp, true);
         flashKillText(`⚔️ 破盾斬！剩餘 ${clamped}/${maxHp} 護盾`);
-        showImpactCallout(`⚔️ 破盾 -1`, "crit");
+        showImpactCallout("⚔️ 破盾", "crit", "-1");
         showBanner(`⚔️ 魔王護盾剩餘 ${clamped}/${maxHp}！`, "boss", 1800);
       },
       triggerRelicDraftDemo: () => {
@@ -1505,13 +1582,13 @@ export default function BattleArena3D(props: {
       forceCritDemo: () => {
         engineRef.current?.triggerAttack("crit", 5, { isCrit: true });
         flashKillText("⚡ 爆擊！擊破 24 體");
-        showImpactCallout("⚡ 暴擊斬 +24", "crit");
+        showImpactCallout("⚡ 暴擊斬", "crit", "+24");
         showBanner("⚡ 爆擊橫掃！", "crit", 1800);
       },
       triggerUltimateDemo: () => {
         const cur = stateRef.current;
         const nextFlags = Math.max(1, cur.flags + 1);
-        const nextZone = zoneForIndex(cur.skin, nextFlags);
+        const nextZone = zoneForIndex("fantasy", nextFlags);
         const choices = drawRelicChoices(cur.relics);
         setRelicDraftElapsedMs(0);
         setState((prev) => ({
@@ -1526,7 +1603,7 @@ export default function BattleArena3D(props: {
         }));
         engineRef.current?.triggerAttack("ult", 10, { isCrit: true });
         flashKillText(`💥 必殺爆發！擊破 75 體 · ${nextZone.icon}${nextZone.name}`);
-        showImpactCallout("💥 奧義討伐 +75", "ult");
+        showImpactCallout("💥 奧義討伐", "ult", "+75");
         showBanner(`💥 討伐 ${cur.bossName}！進入 ${nextZone.icon} ${nextZone.name}`, "ult", 2600);
       },
       getMistakes: () => ({
@@ -1540,7 +1617,7 @@ export default function BattleArena3D(props: {
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, drawNext, flashKillText, handleClaimRelic, handleStartBattle, handleSwitchHeroClass, handleSwitchSkin, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout]);
+  }, [applyDiffMode, bgmOn, drawNext, flashKillText, handleClaimRelic, handleStartBattle, handleSwitchHeroClass, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout, soundOn]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const isNoTimeout = Boolean(revenge) || state.ruleMode === "zen";
@@ -1563,7 +1640,7 @@ export default function BattleArena3D(props: {
     : 1;
   const ultPct = Math.max(0, Math.min(100, (state.ultCharge / Math.max(1, state.ultTarget)) * 100));
   const accuracyPct = state.answered > 0 ? Math.round((state.correct / state.answered) * 100) : 100;
-  const flagNames = ARENA_FLAGS[state.skin];
+  const flagNames = ARENA_FLAGS.fantasy;
   const collectedSlotCount = state.flags % state.maxFlags === 0 && state.flags > 0 ? state.maxFlags : state.flags % state.maxFlags;
   const codeSlotCount = Math.max(1, typed.length, Math.min(4, question.displayCode.length || 1));
   const activeSkillTier = question.isBossUlt ? "ult" : question.baseSkillTier;
@@ -1588,7 +1665,7 @@ export default function BattleArena3D(props: {
         ? `📜 近期錯題 ${recentUnresolved}`
         : "📜 錯題";
 
-  const currentZone = zoneForIndex(state.skin, state.zoneIndex);
+  const currentZone = zoneForIndex("fantasy", state.zoneIndex);
   const activeHeroMeta =
     FANTASY_HEROES.find((h) => h.id === state.heroClass) ?? FANTASY_HEROES[0];
   const relicDraftPct = Math.max(
@@ -1596,24 +1673,20 @@ export default function BattleArena3D(props: {
     Math.min(1, 1 - relicDraftElapsedMs / Math.max(1, ARENA_TUNING.RELIC_DRAFT_MS)),
   );
   const isReady = state.phase === "ready";
-  const readyHeroLabel =
-    state.skin === "fantasy"
-      ? activeHeroMeta.label
-      : "🦾 機甲戰士";
+  const readyHeroLabel = activeHeroMeta.label;
   const readyTrackLabel = ARENA_TRACKS.find((t) => t.id === state.track)?.label ?? "常用字";
   const readySec = ((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
 
   return (
     <div
       className={
-        "arena3d-root" +
+        "arena3d-root is-fantasy" +
         (isMobile ? " is-mobile" : "") +
         (isTouch ? " is-touch" : " is-fine") +
-        (state.skin === "fantasy" ? " is-fantasy" : " is-mecha") +
         (state.feverActive ? " is-fever" : "")
       }
       data-testid="arena3d-root"
-      data-skin={state.skin}
+      data-skin="fantasy"
       data-phase={state.phase}
       data-boss={state.bossActive ? "true" : "false"}
       data-zone={state.zoneIndex}
@@ -1641,10 +1714,14 @@ export default function BattleArena3D(props: {
         {impactCallout ? (
           <div
             key={impactCallout.id}
+            data-testid="arena3d-impact-pop"
             className={`arena3d-impact-pop is-${impactCallout.tone}`}
             aria-hidden="true"
           >
-            {impactCallout.text}
+            <span className="arena3d-impact-label">{impactCallout.label}</span>
+            {impactCallout.value ? (
+              <span className="arena3d-impact-val">{impactCallout.value}</span>
+            ) : null}
           </div>
         ) : null}
 
@@ -1764,7 +1841,7 @@ export default function BattleArena3D(props: {
             ) : null}
           </div>
 
-          {/* Top-Right: Ult Gauge + Skin/Mode/Audio/Classic Controls + Fantasy Class Bar */}
+          {/* Top-Right: Ult Gauge + Mode/Audio/BGM/Classic Controls + Fantasy Class Bar */}
           <div className="arena3d-hud-right">
             <div
               className={"arena3d-ult-card" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
@@ -1779,16 +1856,6 @@ export default function BattleArena3D(props: {
               </div>
             </div>
             <div className="arena3d-hud-btns">
-              <button
-                type="button"
-                className="arena3d-chip-btn"
-                data-testid="arena3d-skin-toggle"
-                onClick={() => handleSwitchSkin(state.skin === "mecha" ? "fantasy" : "mecha")}
-                aria-label="切換世界主題"
-                title="切換奇幻地城 / 科幻機甲"
-              >
-                {state.skin === "mecha" ? "🦾 機甲" : "⚔️ 奇幻"}
-              </button>
               <button
                 type="button"
                 className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
@@ -1817,6 +1884,32 @@ export default function BattleArena3D(props: {
                 onClick={props.onToggleSound}
               >
                 {soundOn ? "🔊" : "🔇"}
+              </button>
+              <button
+                type="button"
+                className={"arena3d-chip-btn is-icon is-bgm" + (bgmOn ? " is-on" : "")}
+                data-testid="arena3d-bgm-toggle"
+                aria-pressed={bgmOn}
+                aria-label={bgmOn ? "關閉背景戰鼓氛圍音" : "開啟背景戰鼓氛圍音"}
+                title={bgmOn ? "背景地城戰鼓：開啟（點擊關閉）" : "背景地城戰鼓：關閉（點擊開啟）"}
+                onClick={handleToggleBgm}
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                  {!bgmOn ? <line x1="3" y1="3" x2="21" y2="21" /> : null}
+                </svg>
               </button>
               {!isReady ? (
                 <button
@@ -1849,27 +1942,25 @@ export default function BattleArena3D(props: {
                 </button>
               ) : null}
             </div>
-            {state.skin === "fantasy" ? (
-              <div className="arena3d-class-bar" role="group" aria-label="切換奇幻職業">
-                {FANTASY_HEROES.map((h) => {
-                  const active = state.heroClass === h.id;
-                  return (
-                    <button
-                      key={h.id}
-                      type="button"
-                      className={"arena3d-class-pill" + (active ? " is-on" : "")}
-                      data-testid={`arena3d-hero-${h.id}`}
-                      aria-pressed={active}
-                      title={`${h.label}：${h.title} / 被動「${h.passiveName}」${h.passiveDesc}`}
-                      onClick={() => handleSwitchHeroClass(h.id)}
-                    >
-                      <span aria-hidden="true">{h.icon}</span>
-                      <span>{h.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
+            <div className="arena3d-class-bar" role="group" aria-label="切換奇幻職業">
+              {FANTASY_HEROES.map((h) => {
+                const active = state.heroClass === h.id;
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    className={"arena3d-class-pill" + (active ? " is-on" : "")}
+                    data-testid={`arena3d-hero-${h.id}`}
+                    aria-pressed={active}
+                    title={`${h.label}：${h.title} / 被動「${h.passiveName}」${h.passiveDesc}`}
+                    onClick={() => handleSwitchHeroClass(h.id)}
+                  >
+                    <span aria-hidden="true">{h.icon}</span>
+                    <span>{h.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Center-Top Floating Callout Banner */}
@@ -1999,11 +2090,9 @@ export default function BattleArena3D(props: {
                 {readyHeroLabel} · {readyTrackLabel} · {ddaSpec.badge} ·{" "}
                 {state.ruleMode === "arcade" ? `街機 ${readySec}s` : "護心不扣血"}
               </div>
-              {state.skin === "fantasy" ? (
-                <div className="arena3d-class-passive" data-testid="arena3d-class-passive">
-                  被動・<strong>{activeHeroMeta.passiveName}</strong>：{activeHeroMeta.passiveShort}
-                </div>
-              ) : null}
+              <div className="arena3d-class-passive" data-testid="arena3d-class-passive">
+                被動・<strong>{activeHeroMeta.passiveName}</strong>：{activeHeroMeta.passiveShort}
+              </div>
               <button
                 type="button"
                 className="arena3d-start-btn"
@@ -2111,7 +2200,7 @@ export default function BattleArena3D(props: {
                 </div>
                 <div className="arena3d-ready-deck-body">
                   <div className="arena3d-ready-emblem" aria-hidden="true">
-                    {state.skin === "fantasy" ? "⚔️" : "🦾"}
+                    ⚔️
                   </div>
                   <div className="arena3d-ready-copy">
                     <strong>準備好了再出擊</strong>
@@ -2392,6 +2481,7 @@ export default function BattleArena3D(props: {
               <OnScreenKeyboard
                 theme={theme}
                 reps={reps}
+                hapticOn={hapticOn}
                 showRoots={Boolean(question.sourceRootKey) || showHint}
                 collapsible={!isTouch}
                 submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
@@ -2435,6 +2525,17 @@ export default function BattleArena3D(props: {
                 >
                   📊 戰績
                 </button>
+                {isTouch && props.onToggleHaptic ? (
+                  <button
+                    type="button"
+                    className="arena3d-ghost-btn"
+                    data-testid="arena3d-pause-haptic-btn"
+                    aria-pressed={hapticOn !== false}
+                    onClick={props.onToggleHaptic}
+                  >
+                    {hapticOn !== false ? "📳 震動：開" : "📴 震動：關"}
+                  </button>
+                ) : null}
                 <button type="button" className="arena3d-ghost-btn" onClick={handleRestart}>
                   重新開戰
                 </button>
@@ -2543,7 +2644,7 @@ export default function BattleArena3D(props: {
                     props.onArenaRecord?.({ sessionStart: true, ddaTier: stateRef.current.dda.tier });
                     setState((s) => ({
                       ...createArenaState({
-                        skin: s.skin,
+                        skin: "fantasy",
                         heroClass: s.heroClass,
                         track: s.track,
                         rootFocus: s.rootFocus,
@@ -2571,7 +2672,6 @@ export default function BattleArena3D(props: {
 
       <ArenaMistakeScroll
         open={mistakeScrollOpen}
-        skin={state.skin}
         activeTab={mistakeScrollTab}
         onTabChange={setMistakeScrollTab}
         sessionMistakes={sessionMistakes}
@@ -2590,7 +2690,6 @@ export default function BattleArena3D(props: {
 
       <ArenaHistoryScroll
         open={historyScrollOpen}
-        skin={state.skin}
         isMobile={isMobile}
         activeTab={historyScrollTab}
         onTabChange={setHistoryScrollTab}

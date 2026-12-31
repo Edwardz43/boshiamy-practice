@@ -21,7 +21,7 @@ await build({
 // OR better yet, expose both via a tiny combined entry or import from /tmp/test-sound-all.mjs so they share module state!
 await build({
   stdin: {
-    contents: `export * from "./src/sound.ts"; export * from "./src/comboAudio.ts";`,
+    contents: `export * from "./src/sound.ts"; export * from "./src/comboAudio.ts"; export * from "./src/arenaAudio.ts"; export * from "./src/haptics.ts";`,
     resolveDir: process.cwd(),
     loader: "ts",
   },
@@ -33,7 +33,7 @@ await build({
 
 const AudioMod = await import("/tmp/test-sound-bundle.mjs");
 
-function makeMockEnv(initialState = "running") {
+function makeMockEnv(initialState = "running", opts = {}) {
   const instances = [];
   const audioSession = { type: "ambient" };
 
@@ -44,6 +44,7 @@ function makeMockEnv(initialState = "running") {
       this.destination = { id: "dest" };
       this.oscillators = [];
       this.bufferSources = [];
+      this.filters = [];
       this.resumeCalls = 0;
       this.suspendCalls = 0;
       this.pendingResolvers = [];
@@ -78,6 +79,9 @@ function makeMockEnv(initialState = "running") {
           exponentialRampToValueAtTime(v, t) {
             this.calls.push(["exp", v, t]);
           },
+          cancelScheduledValues(t) {
+            this.calls.push(["cancel", t]);
+          },
         },
         started: null,
         stopped: null,
@@ -110,6 +114,9 @@ function makeMockEnv(initialState = "running") {
           exponentialRampToValueAtTime(v, t) {
             this.calls.push(["exp", v, t]);
           },
+          cancelScheduledValues(t) {
+            this.calls.push(["cancel", t]);
+          },
         },
         connect() {},
         disconnect() {},
@@ -136,14 +143,29 @@ function makeMockEnv(initialState = "running") {
       return src;
     }
   }
+  if (opts.withBiquadFilter) {
+    MockAudioContext.prototype.createBiquadFilter = function () {
+      const f = {
+        type: "lowpass",
+        frequency: { calls: [], setValueAtTime(v, t) { this.calls.push(["set", v, t]); } },
+        Q: { calls: [], setValueAtTime(v, t) { this.calls.push(["set", v, t]); } },
+        connect() {},
+        disconnect() {},
+      };
+      this.filters.push(f);
+      return f;
+    };
+  }
 
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: { AudioContext: MockAudioContext },
   });
+  const nav = { audioSession };
+  if (opts.vibrate) nav.vibrate = opts.vibrate;
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { audioSession },
+    value: nav,
   });
 
   return { instances, audioSession, MockAudioContext };
@@ -289,6 +311,74 @@ function makeMockEnv(initialState = "running") {
   assert.equal(env2.instances.length, 1);
   assert.equal(env2.audioSession.type, "playback");
   assert.equal(env2.instances[0].oscillators.length, 2);
+}
+
+// 8) Independent BGM AudioSession refcount, procedural dungeon BGM lifecycle, and haptics
+{
+  // 8a. BGM works while SFX is muted, and releases audioSession immediately when stopped
+  AudioMod.stopArenaBgm();
+  AudioMod.__resetAudioForTest();
+  const env = makeMockEnv("running", { withBiquadFilter: false });
+  AudioMod.setAudioEnabled(false);
+  AudioMod.unlockAudio(true);
+  AudioMod.setBgmAudioActive(true);
+  let ran = false;
+  AudioMod.withBgmAudioContext((ac) => {
+    ran = true;
+    assert.ok(ac);
+  });
+  assert.equal(ran, true, "withBgmAudioContext must run when bgmAudioActive is true even if SFX is muted");
+  assert.equal(env.audioSession.type, "playback");
+  const ac = env.instances[0];
+  AudioMod.setBgmAudioActive(false);
+  assert.equal(env.audioSession.type, "ambient", "turning BGM off while SFX is muted must release audioSession");
+  assert.equal(ac.suspendCalls, 1, "turning BGM off while SFX is muted must suspend AudioContext");
+
+  // 8b. arenaAudio start/update/stop without createBiquadFilter
+  AudioMod.__resetAudioForTest();
+  const envNoFilter = makeMockEnv("running", { withBiquadFilter: false });
+  AudioMod.setAudioEnabled(false);
+  AudioMod.startArenaBgm({ zoneIndex: 0, intensity: "normal" });
+  assert.equal(AudioMod.isArenaBgmPlaying(), true);
+  assert.equal(envNoFilter.audioSession.type, "playback");
+  assert.equal(envNoFilter.instances[0].oscillators.length, 2); // droneRoot + droneFifth
+  AudioMod.updateArenaBgm({ zoneIndex: 2, intensity: "high" });
+  AudioMod.updateArenaBgm({ zoneIndex: 1, intensity: "standby" });
+  AudioMod.stopArenaBgm();
+  assert.equal(AudioMod.isArenaBgmPlaying(), false);
+  assert.equal(envNoFilter.audioSession.type, "ambient");
+  assert.equal(envNoFilter.instances[0].suspendCalls, 1);
+
+  // 8c. arenaAudio start/update/stop with createBiquadFilter
+  AudioMod.__resetAudioForTest();
+  const envFilter = makeMockEnv("running", { withBiquadFilter: true });
+  AudioMod.setAudioEnabled(false);
+  AudioMod.startArenaBgm({ zoneIndex: 1, intensity: "normal" });
+  assert.equal(AudioMod.isArenaBgmPlaying(), true);
+  assert.equal(envFilter.instances[0].filters.length, 1);
+  assert.equal(envFilter.instances[0].filters[0].type, "lowpass");
+  AudioMod.updateArenaBgm({ zoneIndex: 3, intensity: "high" });
+  AudioMod.stopArenaBgm();
+  assert.equal(AudioMod.isArenaBgmPlaying(), false);
+  assert.equal(envFilter.audioSession.type, "ambient");
+
+  // 8d. haptics patterns, toggle, override, and safe iOS no-op
+  const vibCalls = [];
+  AudioMod.__resetHapticsForTest();
+  makeMockEnv("running", { vibrate: (p) => vibCalls.push(p) });
+  AudioMod.triggerHaptic("key");
+  AudioMod.triggerHaptic("crit");
+  assert.deepEqual(vibCalls, [10, [16, 22, 26]]);
+  AudioMod.setHapticEnabled(false);
+  AudioMod.triggerHaptic("hit");
+  assert.equal(vibCalls.length, 2, "disabled haptics must suppress vibration");
+  AudioMod.triggerHaptic("hit", true);
+  assert.deepEqual(vibCalls[2], 14, "explicit overrideEnabled=true must trigger vibration");
+
+  // Missing navigator.vibrate (iOS Safari) does not throw
+  AudioMod.__resetHapticsForTest();
+  makeMockEnv("running", {});
+  AudioMod.triggerHaptic("ult");
 }
 
 console.log("SOUND ALL OK");

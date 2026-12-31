@@ -1764,7 +1764,7 @@ html.mobile-practice #root {
 }
 
 .os-key.is-pressed {
-  transform: translateY(1.5px);
+  transform: translateY(1.5px) scale(0.96);
   box-shadow: none;
   background: var(--bg-subtle);
 }
@@ -1860,6 +1860,13 @@ html.mobile-practice #root {
   -webkit-touch-callout: none;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
+  transition: transform 0.06s ease-out, filter 0.08s ease-out;
+}
+
+.os-action.is-pressed {
+  transform: translateY(1.5px) scale(0.96);
+  filter: brightness(1.08);
+  box-shadow: none;
 }
 
 .os-action.is-primary {
@@ -7666,7 +7673,7 @@ html.mobile-practice #root {
 }
 .arena3d-root.is-mobile .arena3d-stage {
   flex: 1 1 0;
-  min-block-size: 175px;
+  min-block-size: 196px;
 }
 
 .arena3d-canvas {
@@ -7892,6 +7899,17 @@ html.mobile-practice #root {
 .arena3d-chip-btn.is-on {
   border-color: rgba(56, 189, 248, 0.65);
   color: #7dd3fc;
+}
+.arena3d-chip-btn.is-bgm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbd5e1;
+}
+.arena3d-chip-btn.is-bgm.is-on {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.8);
+  background: rgba(120, 53, 15, 0.52);
 }
 .arena3d-chip-btn.is-zen {
   border-color: rgba(52, 211, 153, 0.65);
@@ -8753,33 +8771,67 @@ html.mobile-practice #root {
   color: #fde68a;
 }
 
+.arena3d-mobile-kb-wrap {
+  padding-bottom: max(2px, env(safe-area-inset-bottom, 0px));
+}
 .arena3d-mobile-kb-wrap .os-kb {
   gap: 5px;
 }
 .arena3d-mobile-kb-wrap .os-key {
-  background: rgba(30, 41, 59, 0.92);
-  color: #f1f5f9;
-  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(38, 24, 40, 0.92);
+  color: #f5ebd6;
+  border-color: rgba(217, 169, 98, 0.3);
 }
 .arena3d-mobile-kb-wrap .os-key-roots {
-  color: #93c5fd;
+  color: #e7c98e;
 }
 .arena3d-mobile-kb-wrap .os-key.is-pressed {
-  background: #0ea5e9;
-  color: #082f49;
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  color: #1c1008;
+  border-color: #fef08a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+  transform: translateY(1.5px) scale(0.95);
+}
+.arena3d-mobile-kb-wrap .os-key.is-pressed .os-key-roots {
+  color: #3d2104;
+}
+.arena3d-mobile-kb-wrap .os-key-pop {
+  background: rgba(34, 21, 38, 0.96);
+  border: 1.5px solid rgba(251, 191, 36, 0.85);
+  color: #fef08a;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+  transform-origin: bottom center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arena3d-mobile-kb-wrap .os-key-pop {
+    animation: arenaKeyPop 110ms linear(0, 0.55 25%, 1.08 60%, 1) both;
+  }
+}
+@keyframes arenaKeyPop {
+  from { opacity: 0.4; scale: 0.84; }
+  to { opacity: 1; scale: 1; }
+}
+.arena3d-mobile-kb-wrap .os-key-pop-roots {
+  color: #fde68a;
 }
 .arena3d-mobile-kb-wrap .os-action {
-  background: rgba(30, 41, 59, 0.92);
-  color: #e2e8f0;
-  border-color: rgba(148, 163, 184, 0.34);
+  background: rgba(38, 24, 40, 0.92);
+  color: #f5ebd6;
+  border-color: rgba(217, 169, 98, 0.3);
+}
+.arena3d-mobile-kb-wrap .os-action.is-pressed {
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.92), rgba(217, 119, 6, 0.92));
+  color: #1c1008;
+  border-color: #fef08a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
 }
 .arena3d-mobile-kb-wrap .os-kb-toggle {
-  color: #cbd5e1;
+  color: #f5ebd6;
 }
 .arena3d-mobile-kb-wrap .os-kb-toggle.is-on {
-  border-color: rgba(56, 189, 248, 0.72);
-  background: rgba(14, 116, 144, 0.38);
-  color: #bae6fd;
+  border-color: rgba(251, 191, 36, 0.78);
+  background: rgba(180, 83, 9, 0.42);
+  color: #fef08a;
 }
 .arena3d-root.is-fantasy .arena3d-mobile-kb-wrap .os-key,
 .arena3d-root.is-fantasy .arena3d-mobile-kb-wrap .os-action,
@@ -8787,6 +8839,19 @@ html.mobile-practice #root {
   background: rgba(38, 24, 40, 0.92);
   border-color: rgba(217, 169, 98, 0.3);
   color: #f5ebd6;
+}
+.arena3d-root.is-fantasy .arena3d-mobile-kb-wrap .os-key.is-pressed {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  color: #1c1008;
+  border-color: #fef08a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.55);
+  transform: translateY(1.5px) scale(0.95);
+}
+.arena3d-root.is-fantasy .arena3d-mobile-kb-wrap .os-action.is-pressed {
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.92), rgba(217, 119, 6, 0.92));
+  color: #1c1008;
+  border-color: #fef08a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
 }
 .arena3d-root.is-fantasy .arena3d-mobile-kb-wrap .os-kb-toggle.is-on {
   border-color: rgba(251, 191, 36, 0.78);
@@ -9037,46 +9102,86 @@ html.mobile-practice #root {
 .arena3d-impact-pop {
   position: absolute;
   left: 50%;
-  top: 42%;
+  top: 40%;
   transform: translate(-50%, -50%);
   pointer-events: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(12, 8, 18, 0.72) 0%,
+    rgba(12, 8, 18, 0.42) 64%,
+    transparent 100%
+  );
   font-size: clamp(1.1rem, 0.95rem + 0.9vw, 1.8rem);
   font-weight: 900;
   letter-spacing: 0.04em;
   color: #fef3c7;
-  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(245, 158, 11, 0.7);
+  -webkit-text-stroke: 1px rgba(10, 6, 16, 0.78);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.92), 0 0 14px rgba(245, 158, 11, 0.65);
   z-index: 5;
   white-space: nowrap;
+  animation: arenaImpactFade 900ms ease-out both;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arena3d-impact-pop {
+    animation: arenaImpactPop 1050ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .arena3d-impact-pop.is-ult,
+  .arena3d-impact-pop.is-arcane {
+    animation-duration: 1350ms;
+  }
+}
+@keyframes arenaImpactPop {
+  0% { opacity: 0; translate: 0 8px; scale: 0.76; }
+  14% { opacity: 1; translate: 0 -4px; scale: 1.08; }
+  52% { opacity: 1; translate: 0 -8px; scale: 1; }
+  100% { opacity: 0; translate: 0 -22px; scale: 0.98; }
+}
+@keyframes arenaImpactFade {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.arena3d-impact-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.16em;
+  color: #fde047;
 }
 .arena3d-impact-pop.is-crit {
   color: #fde047;
   font-size: clamp(1.3rem, 1.05rem + 1.1vw, 2.05rem);
-  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(250, 204, 21, 0.9);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.94), 0 0 18px rgba(250, 204, 21, 0.85);
 }
 .arena3d-impact-pop.is-ult {
   color: #fff7ed;
   font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.4rem);
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.92), 0 0 30px rgba(249, 115, 22, 0.95);
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.95), 0 0 24px rgba(249, 115, 22, 0.9);
 }
 .arena3d-impact-pop.is-iaido {
   color: #67e8f9;
   font-size: clamp(1.38rem, 1.08rem + 1.25vw, 2.2rem);
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.92), 0 0 24px rgba(56, 232, 255, 0.95);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.94), 0 0 20px rgba(56, 232, 255, 0.88);
 }
 .arena3d-impact-pop.is-arcane {
   color: #f5d0fe;
   font-size: clamp(1.5rem, 1.18rem + 1.4vw, 2.45rem);
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.94), 0 0 28px rgba(192, 132, 252, 0.95);
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.95), 0 0 24px rgba(192, 132, 252, 0.9);
 }
 .arena3d-impact-pop.is-purify {
   color: #fef9c3;
   font-size: clamp(1.3rem, 1.05rem + 1.05vw, 2.0rem);
-  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9), 0 0 22px rgba(254, 240, 138, 0.92);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.94), 0 0 18px rgba(254, 240, 138, 0.85);
 }
 .arena3d-impact-pop.is-step {
   color: #bae6fd;
   font-size: clamp(1.1rem, 0.95rem + 0.75vw, 1.65rem);
-  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(56, 189, 248, 0.85);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.9), 0 0 14px rgba(56, 189, 248, 0.78);
 }
 
 /* ── 5-Track Power Multiplier Badges & Skill Tier Pills ── */
@@ -9241,25 +9346,9 @@ html.mobile-practice #root {
   color: rgba(226, 232, 240, 0.52);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .arena3d-impact-pop {
-    animation: arenaImpactPop 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  }
-  .arena3d-impact-pop.is-ult,
-  .arena3d-impact-pop.is-arcane {
-    animation-duration: 1.25s;
-  }
-}
-
 @keyframes arenaPulseGlow {
   from { box-shadow: 0 0 10px rgba(250, 204, 21, 0.4); }
   to { box-shadow: 0 0 24px rgba(250, 204, 21, 0.85); }
-}
-@keyframes arenaImpactPop {
-  0% { opacity: 0; transform: translate(-50%, -28%) scale(0.7); }
-  18% { opacity: 1; transform: translate(-50%, -56%) scale(1.12); }
-  72% { opacity: 1; transform: translate(-50%, -74%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -98%) scale(0.96); }
 }
 
 /* ── v2.0 Gameplay Deepening: Shield, Fever, Relics, 3-HP Boss, Zone, Elite ── */

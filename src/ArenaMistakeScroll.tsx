@@ -42,7 +42,7 @@ function contextTagOf(m: ArenaMistakeItem): string | null {
 
 export function ArenaMistakeScroll(props: {
   open: boolean;
-  skin: ArenaSkin;
+  skin?: ArenaSkin;
   activeTab: MistakeScrollTab;
   onTabChange: (tab: MistakeScrollTab) => void;
   sessionMistakes: readonly ArenaMistakeItem[];
@@ -60,7 +60,6 @@ export function ArenaMistakeScroll(props: {
 }): JSX.Element {
   const {
     open,
-    skin,
     activeTab,
     onTabChange,
     sessionMistakes,
@@ -208,7 +207,7 @@ export function ArenaMistakeScroll(props: {
       ref={dialogRef}
       {...dialogClosedByAttr}
       aria-labelledby={titleId}
-      className={`arena3d-mistake-dialog ${skin === "fantasy" ? "is-fantasy" : "is-mecha"}`}
+      className="arena3d-mistake-dialog is-fantasy"
       data-testid="arena3d-mistake-dialog"
     >
       <div className="arena3d-scroll-inner">

@@ -106,20 +106,21 @@ boshiamy-practice/
 │   ├── opencc-chars.json       # 繁簡字元對照表（t2s 4,148 / s2t 4,012，快照排除）
 │   ├── opencc-LICENSE.txt      # OpenCC Apache-2.0 授權聲明（不可刪除）
 │   ├── manifest.webmanifest    # PWA Manifest
-│   ├── models/                 # v2.0 3D CC0-1.0 雕刻模型資產（26 個 .glb＋6 個外部 .png＋LICENSE.txt，共 6.6 MB；.glb 不進 SW 預快取）
+│   ├── models/                 # v2.0 3D CC0-1.0 奇幻雕刻模型資產（18 個 .glb＋6 個外部 .png＋LICENSE.txt，共 4.4 MB；已移除機甲包；.glb 不進 SW 預快取）
 │   ├── rpg/                    # 正統 HD-2D CC0 離線資產（43 個動畫點陣精靈／背景／地板／寶箱／斬擊＋LICENSE.txt，191.3 KB，快照排除）
 │   └── icon-*.png / apple-touch-icon.png
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、奇幻／機甲雙主題＋4 職業快切、5 軌倍率徽章、字根／簡碼子篩選列、5 階 DDA 段位徽章與循環鈕、招式標籤、詞彙多字格、錯題卷軸／戰績卷軸入口與錯題復仇戰流程，手機零 <input>）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、純奇幻地城＋4 職業快切、獨立背景戰鼓 BGM 開關、5 軌倍率徽章、字根／簡碼子篩選列、5 階 DDA 段位徽章與循環鈕、招式標籤、高對比浮動打擊飄字、詞彙多字格、錯題卷軸／戰績卷軸入口與錯題復仇戰流程，手機零 <input>）
 │   ├── ArenaMistakeScroll.tsx  # v2.0 原生 <dialog> 錯題檢討卷軸（本局／近期雙分頁、KeycapBreakdown 錯鍵比對、SimpHintBar 簡體拆碼、生字本／查碼／單筆移出／批次收藏與啟動復仇戰，零 <input>）
 │   ├── ArenaHistoryScroll.tsx  # v2.0 原生 <dialog> 戰績卷軸（無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週熱圖、26 鍵弱點熱區圖與 BSM1: 跨裝置同步／JSON 備份，暫停戰鬥不卸載 3D 舞台，手機零 <input>）
 │   ├── arenaMistakeLogic.ts    # v2.0 錯題收錄、跨局持久化（上限 60 筆、防原型污染／長度截斷）、簡碼與別碼拆分、復仇題轉換與佇列推進／輪替純邏輯
-│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、setStandby 備戰低速巡邏待機、setDifficultyScale 敵軍逼近速度聯動、物件池、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、rootFocus/shortFocus 專攻篩選、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算與 Boss 必殺）
-│   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效（含拔刀居合、五聲音階詞彙蓄力、奧義大九和弦與必殺）
-│   ├── index.css               # 全域樣式、四套主題 CSS 變數與 RWD 佈局
+│   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（純奇幻 GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、卡肉頓幀 hit-stop、英雄前衝 lunge、擊飛落地彈跳、動態推鏡／傾角／雙正弦 trauma 震動、直式手機視角 FOV 52→62 自適應、物件池、Bloom 與 Canvas 2D 回退）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、rootFocus/shortFocus 專攻篩選、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算、BGM 偏好與 Boss 必殺）
+│   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效與獨立開關之程序化地城低頻氛圍＋戰鼓 BGM 引擎（支援 4 區音高與 standby／normal／high 強度切換、低通濾波回退與 iOS AudioSession 計數）
+│   ├── haptics.ts              # 觸覺震動共用模組（boshiamy-haptic-v1 持久化，支援 key／hit／crit／ult／miss 震動節奏，iOS Safari 安全 no-op）
+│   ├── index.css               # 全域樣式、四套主題 CSS 變數、黑曜金手機鍵盤按壓回饋與 RWD 佈局
 │   ├── tableLoader.ts          # liu-table.json 與 opencc-chars.json 的單例快取載入器
 │   ├── drawLogic.ts            # 洗牌袋（shuffle-bag）均勻／加權抽題、跨輪冷卻與持久化工具
 │   ├── shortLogic.ts           # 簡碼練習分級、計分、二碼記憶分群（首尾／兩根免補／需背／字根既會）與不劇透提示（純函式）
@@ -215,7 +216,9 @@ boshiamy-practice/
 | `boshiamy-combo-fx-v1` | `"1"` \| `"0"` | 連擊狂熱特效與五聲音階音效開關（預設 `"1"` 開啟） |
 | `boshiamy-rpg-v1` | `RpgState` JSON | 冒險者遠征完整狀態（`version: 2`，含等級、經驗、金幣、粉塵、即時 `heroHp`、弱點充能 `weakCharge`、鍛造爐等級、4 項訓練所等級、關卡與當前怪物血量、寶箱、4 格裝備、背包上限 24、技能等級與配置、日誌、本次戰報） |
 | `boshiamy-rpg-capsule-v1` | `"1"` \| `"0"` | 常駐冒險者小膠囊顯示開關（預設 `"1"` 顯示；桌機專注模式自動隱藏） |
-| `boshiamy-arena-skin-v1` | `"fantasy"` \| `"mecha"` | 3D 無雙戰場世界主題（預設 `"fantasy"` 奇幻地城） |
+| `boshiamy-arena-skin-v1` | `"fantasy"`（舊鍵相容） | 已移除機甲主題；若舊存檔含 `"mecha"` 載入時自動遷移為 `"fantasy"` 奇幻地城 |
+| `boshiamy-arena-bgm-v1` | `"1"` \| `"0"` | 3D 無雙程序化地城低頻氛圍＋戰鼓背景音開關（預設 `"0"` 關閉，獨立於音效靜音） |
+| `boshiamy-haptic-v1` | `"1"` \| `"0"` | 手機虛擬鍵盤與 3D 戰鬥觸覺震動開關（預設 `"1"` 開啟，不支援裝置安全靜音） |
 | `boshiamy-arena-hero-v1` | `"knight"` \| `"mage"` \| `"barbarian"` \| `"rogue"` | 奇幻無雙預設職業（預設 `"knight"` 聖騎士） |
 | `boshiamy-arena-track-v1` | `"roots"` \| `"chars"` \| `"short"` \| `"phrases"` \| `"weak"` \| `"raid"` | 3D 無雙目前練習軌道（預設 `"chars"`，含第 6 軌「副本混戰」） |
 | `boshiamy-arena-root-focus-v1` | `"all"` \| `"簡速"` \| `"易混"` \| `"硬背"` | 3D 無雙字根軌道專攻子篩選（預設 `"all"`） |
@@ -256,7 +259,7 @@ boshiamy-practice/
      - 單一自由冒險者＋雙軌戰鬥壓力（小怪每 2 擊反擊、零懲罰營地整補滿血、硬核魔王半血狂暴與回合遞增增傷）＋4 格裝備（五色稀有度、7 種詞綴、鐵匠重鑄詞綴、鍛造爐 Lv.1–10 推移掉率、`+15` 強化與一鍵分解）＋6 招自動循環技能（預設 2 槽，Lv.10 解鎖第 3 槽，技能等級鎖定於角色等級）＋冒險者訓練所（4 項永久金幣鍛鍊）＋5 大奇幻章節與無盡深淵（守關魔王支援 FF 風格左右對峙動畫、`2×` 加速與略過動畫，預留 `BossBattleMode = "auto" | "manual-typing"` 未來選項 C 接口）；舊 v1 存檔自動無痛遷移至 v2。
      - 常駐頂欄／手機標頭輕量小膠囊入口（`⌥A` 快速開啟、`Esc` 關閉、專注模式自動隱藏、桌機主題彈窗／手機設定抽屜可切換顯示），彈出面板 lazy load 且嚴守手機端零 `<input>`／零外部資源；進度完整納入 JSON 備份與 `BSM1:` 冪等智慧同步。
    - **蝦米無雙 3D 錯題檢討卷軸與錯題復仇戰（v2.0，`dev` 分支）**：
-     - 戰鬥中答錯／逾時／略過皆維持高速節奏不彈窗打斷，靜默收錄至「本局錯題」與跨局持久化「近期錯題」（上限 60 筆）；可於戰場左上角 `📜 錯題`、暫停／結算彈窗或備戰畫面隨時開啟原生 `<dialog>` 黑曜燙金／機甲雙配色「錯題卷軸」（開啟自動暫停不卸載 3D 舞台，關閉原地續戰，手機零 `<input>`）。
+     - 戰鬥中答錯／逾時／略過皆維持高速節奏不彈窗打斷，靜默收錄至「本局錯題」與跨局持久化「近期錯題」（上限 60 筆）；可於戰場左上角 `📜 錯題`、暫停／結算彈窗或備戰畫面隨時開啟原生 `<dialog>` 黑曜燙金奇幻配色「錯題卷軸」（開啟自動暫停不卸載 3D 舞台，關閉原地續戰，手機零 `<input>`）。
      - 內建 `KeycapBreakdown` 逐鍵錯鍵比對（你打的 vs 正解／簡碼／全碼＋逐鍵字根）、`SimpHintBar` 簡體輔助拆碼（延遲載入 `liu-table.json`／`opencc-chars.json` 涵蓋進階／魔王字）、選字碼／記憶提示、生字本收藏／查碼跳轉／單筆移出、批次加入生字本、清除已復仇與清空近期雙段式確認。
      - 一鍵「⚔️ 錯題復仇戰」於 3D 戰場原地專練待檢討錯題（免扣心、不降 DDA、保留爆擊窗與破邪淨化斬／居合瞬斬特效），答對標記 `✓ 已復仇` 並連動全站字元與字根弱點消退，答錯或 `Esc` 排回隊尾再戰（單題時展開提示），全清觸發必殺淨化慶祝並返回原畫面；一般戰鬥答對亦同步將對應錯題標記為已復仇。
    - **蝦米無雙 3D 頂部 HUD 除卡與弱點全面同步（v2.0，`dev` 分支）**：
@@ -266,14 +269,19 @@ boshiamy-practice/
      - 以 `.arena3d-workspace` 包覆 3D 舞台與底部指令區，將暫停／戰績結算 `.arena3d-overlay` 移至全工作區層級（保留頂部 `.arena3d-mobile-strip` 可隨時切換模式，補齊 `role="dialog"` / `aria-modal="true"` / `aria-labelledby`、`overscroll-behavior: contain`、黑曜燙金奇幻配色與矮視窗 `@media (max-height: 640px)` 緊湊排版），杜絕結算卡片與錯題按鈕遭截斷。
      - `BattleArena3D.tsx` 導入 `useIsTouch()`：窄桌面視窗（`<= 767px` 非觸控）改傳 `collapsible={!isTouch}` 預設收合虛擬鍵盤並沿用桌機限時節奏（保留真觸控手機 3 列預設展開與零 `<input>`）；補齊 `.arena3d-mobile-kb-wrap` 暗色與奇幻主題按鈕配色；桌機 `.arena3d-deck` 改為自適應 `flex: 0 0 auto; max-block-size: 46%` 並以 `@media (max-width: 960px)` 緊湊雙欄取代單欄折行，`@media (max-height: 700px)` 壓縮垂直間距免捲動。`test-arena-ui.mjs` 擴充 `1280×800`、`615×593`（角落 PWA 視窗）與 `800×640`（中寬雙欄無捲軸）邊界斷言。
    - **蝦米無雙 3D 戰場內「戰績卷軸」與字根／簡碼子篩選（v2.0，`dev` 分支）**：
-     - 新增獨立原生 `<dialog>` 元件 `ArenaHistoryScroll.tsx`（黑曜燙金／機甲雙配色，`closedby="any"`＋Safari light-dismiss 回退，手機零 `<input>`／`<textarea>`），由戰場左上角 `📊 紀錄`、暫停／結算彈窗隨時開啟，自動凍結計時與戰鬥引擎而不卸載 3D 舞台；提供「戰功趨勢／弱點熱區／跨裝置同步」三頁籤，含無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週日曆熱圖、26 鍵弱點熱區圖、`BSM1:` 同步碼與 JSON 備份匯出入。
+     - 新增獨立原生 `<dialog>` 元件 `ArenaHistoryScroll.tsx`（黑曜燙金奇幻配色，`closedby="any"`＋Safari light-dismiss 回退，手機零 `<input>`／`<textarea>`），由戰場左上角 `📊 紀錄`、暫停／結算彈窗隨時開啟，自動凍結計時與戰鬥引擎而不卸載 3D 舞台；提供「戰功趨勢／弱點熱區／跨裝置同步」三頁籤，含無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週日曆熱圖、26 鍵弱點熱區圖、`BSM1:` 同步碼與 JSON 備份匯出入。
      - `DrillMode` 與 `DayRecord` 新增 `"arena"`（「無雙」），`PersonalBests.arena`（`ArenaBestStats`）以 `Math.max` 冪等合併；經典 `HistoryMode.tsx` 同步呈現無雙篩選、個人最佳膠囊與戰功卡。
      - 戰場軌道列下方僅於 `roots` 與 `short` 軌道顯示單列精簡 `.arena3d-subfilter-row`（`arena3d-root-focus-*`：`全部`／`簡速字根`／`易混淆`／`硬背`；`arena3d-short-focus-*`：`全部`／`首尾規律`／`兩根免補`／`需背簡碼`／`字根既會`），切換與重開局皆保留偏好。
    - **蝦米無雙 3D 玩法深化（v2.0，`dev` 分支）**：
      - **4 大職業專屬被動與音色**：聖騎士「聖光護盾」（8 連斬凝盾抵擋扣心保留半數連斬）、魔導師「奧術迴響」（每 2 次爆擊／居合／完詞雙連爆 +35% 擊破與 +1 氣＋星彈追加）、狂戰士「血怒狂擊」（連斬疊傷最高 +40%、殘血／護心 15 連斬再 +25%）、暗影遊俠「疾風破綻」（爆擊窗 +35%、每 3 次爆擊影襲追擊）；備戰畫面即時呈現被動說明，`arenaAudio.ts` 為 4 職業合成獨立打擊音色，並新增破盾、覺醒、秘寶與護盾格擋音效。
-     - **3 段破盾魔王戰＋4 區地城氛圍平滑轉場**：魔王改為 3 段護盾血條（`破甲 → 壓制 → 必殺終結`，免扣心且破盾失誤依進度保留 5／7／9 氣）；每奪一旗自動平滑轉場地城光影與天空（聖焰中庭 → 秘法星殿 → 霜盾玄廊 → 晨曦聖域，零額外 draw call），並對應機甲 4 扇區配色；敵軍與魔王採用獨立複製材質（隨場景卸載完整 dispose）實現受擊閃白（hit flash）。
+     - **3 段破盾魔王戰＋4 區地城氛圍平滑轉場**：魔王改為 3 段護盾血條（`破甲 → 壓制 → 必殺終結`，免扣心且破盾失誤依進度保留 5／7／9 氣）；每奪一旗自動平滑轉場地城光影與天空（聖焰中庭 → 秘法星殿 → 霜盾玄廊 → 晨曦聖域，零額外 draw call）；敵軍與魔王採用獨立複製材質（隨場景卸載完整 dispose）實現受擊閃白（hit flash）。
      - **第 6 軌「副本混戰」與無雙覺醒**：軌道列擴充 `副本`（`raid`，窄螢幕可橫向滑動零溢位），循環常用字清怪 → 弱點（有則穿插）→ 紫金光環菁英簡碼破綻 → 3 段魔王戰（第 2 段為 2 字詞彙壓制）；15 連斬觸發「無雙覺醒」（`×1.35` 擊破與英雄腳下脈動光環，生命聖杯於護心模式降至 10 連斬）。
      - **零插卡浮動「秘寶三選一」構築**：8 件可疊加秘寶（最高 Lv.3：疾風羽毛／戰神印記／聚能水晶／聖光盾紋／破城重錘爆擊 2 點破盾／拔刀古卷／奧義星盤／生命聖杯）；奪旗後於 3D 舞台底部浮現非阻斷式三選一列（零 `backdrop-filter`、GPU `scaleX` 8 秒倒數、鍵盤 `1`／`2`／`3` 秒選或逾時自動收錄第 1 件），已收集秘寶顯示於左 HUD 秘寶腰帶與結算卡。
+   - **蝦米無雙 3D 戰鬥手感、地城氛圍 BGM、手機調優與移除機甲主題（v2.0，`dev` 分支）**：
+     - **移除科幻機甲主題與資產**：刪除 `public/models/mecha/` 全部 8 個 `.glb` 模型及所有機甲程式碼／UI 切換鈕，保留純奇幻地城（模型資產由 6.6 MB 瘦身至 18 個 `.glb`＋6 張 `.png` 共 4.4 MB）；清理 `public/models/LICENSE.txt`（完整保留 KayKit CC0-1.0 授權聲明）；舊 `localStorage["boshiamy-arena-skin-v1"]` 若含 `"mecha"` 載入時自動遷移至 `"fantasy"`。
+     - **打擊感與浮動飄字升級**：校準 `ARENA_3D_TUNING` 卡肉頓幀（重擊 26ms／爆擊 48ms／居合 54ms／奧義 62ms／必殺 72ms）、英雄出招前衝（`kickHeroLunge`）、敵軍擊飛浮空拋物線與落地彈跳（`bounced`＋碎屑粒子）、動態推鏡（`camZoomPunch`）、微幅傾角（`camRoll`）與雙正弦 trauma 震動；浮動打擊飄字採暗色徑向底襯（零 `backdrop-filter`）、高對比描邊與 `tabular-nums` 等寬數字，搭配 `prefers-reduced-motion` 安全降級。
+     - **程序化地城低頻氛圍＋戰鼓 BGM**：於 `arenaAudio.ts` 實作零外部音檔之 Web Audio API 雙振盪器低頻 Pad＋低通濾波＋戰鼓排程器（隨 4 區地城切換 D/C/A/E 調性，並依 `standby`／`normal`／`high` 調整鼓點強度），於頂欄右上角提供高對比 SVG 音符獨立開關（`boshiamy-arena-bgm-v1`，預設關閉）；`sound.ts` 改為 SFX 與 BGM 雙旗標計數管理 iOS `audioSession.type`，僅於兩者皆關或分頁背景／暫停／卸載時釋放回 `"ambient"` 並 `suspend()`。
+     - **直式手機視角、黑曜金鍵盤與震動開關**：依視窗寬高比平滑調整直式手機 FOV（`52→62`）與鏡頭構圖（`.arena3d-stage` `min-block-size: 196px`）；`OnScreenKeyboard` 換裝黑曜金按壓回饋（`is-pressed`、`safe-area-inset-bottom` 與 compositor `arenaKeyPop` 彈跳）；新增共用 `src/haptics.ts`（`boshiamy-haptic-v1`）支援按鍵／命中／爆擊／必殺／失誤震動節奏，並於手機設定抽屜與觸控暫停遮罩提供開關（iOS Safari 安全 no-op）。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組；支援無 ReDoS 雙指標 `*`／`?` 萬用字元反查，上限顯示 200 筆並標示符合碼），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 內建可收合離線「常用標點符號碼速查表」（`symbolTable.ts`，22 筆 7.0／J 版全形標點、引號書名號與括號連接號），支援分類篩選與一鍵複製符號／拆碼（獨立 `role="status"` 無障礙提示）。

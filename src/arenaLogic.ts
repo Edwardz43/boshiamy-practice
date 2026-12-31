@@ -10,7 +10,7 @@ import { filterShortByTierAndGroup, filterShortPool, isShortCodeChar, shortCodes
 import { confusableTipForRoot, filterRootsByCategory } from "./rootFilterLogic";
 import { formatCodeRoots } from "./simplifiedLogic";
 
-export type ArenaSkin = "mecha" | "fantasy";
+export type ArenaSkin = "fantasy";
 export type FantasyHeroClass = "knight" | "mage" | "barbarian" | "rogue";
 export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak" | "raid";
 export type ArenaRootFocus = "all" | "硬背" | "簡速" | "易混";
@@ -218,6 +218,7 @@ export const ARENA_ROOT_FOCUS_KEY = "boshiamy-arena-root-focus-v1";
 export const ARENA_SHORT_FOCUS_KEY = "boshiamy-arena-short-focus-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
 export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
+export const ARENA_BGM_KEY = "boshiamy-arena-bgm-v1";
 
 export const ARENA_ROOT_FOCUSES: readonly { id: ArenaRootFocus; label: string }[] = [
   { id: "all", label: "全部字根" },
@@ -497,21 +498,13 @@ export const ARENA_ZONES: Record<ArenaSkin, readonly ArenaZoneSpec[]> = {
     { index: 2, id: "frost", flag: "霜盾", name: "霜盾玄廊", icon: "❄️" },
     { index: 3, id: "dawn", flag: "晨曦", name: "晨曦聖域", icon: "🌅" },
   ],
-  mecha: [
-    { index: 0, id: "plasma", flag: "電漿", name: "電漿核心", icon: "⚡" },
-    { index: 1, id: "flare", flag: "烈焰", name: "烈焰軌道", icon: "🔥" },
-    { index: 2, id: "super", flag: "超導", name: "超導穹頂", icon: "❄️" },
-    { index: 3, id: "star", flag: "星輝", name: "星輝艦橋", icon: "🌟" },
-  ],
 };
 
 export const ARENA_FLAGS: Record<ArenaSkin, readonly string[]> = {
-  mecha: ["電漿", "烈焰", "超導", "星輝"],
   fantasy: ["聖焰", "秘法", "霜盾", "晨曦"],
 };
 
 export const ARENA_BOSS_NAMES: Record<ArenaSkin, readonly string[]> = {
-  mecha: ["赤眼泰坦 Mk.I", "軌道攔截艦", "深紅殲滅核", "星環支配者"],
   fantasy: ["骸骨大將軍", "冥炎骨王", "深淵死靈王", "黑曜魔將"],
 };
 
@@ -582,8 +575,8 @@ export const ARENA_RELICS: readonly ArenaRelicSpec[] = [
   },
 ];
 
-export function zoneForIndex(skin: ArenaSkin, index: number): ArenaZoneSpec {
-  const list = ARENA_ZONES[skin];
+export function zoneForIndex(_skin: ArenaSkin = "fantasy", index = 0): ArenaZoneSpec {
+  const list = ARENA_ZONES.fantasy;
   const normalized = ((Math.floor(index) % list.length) + list.length) % list.length;
   return list[normalized];
 }
@@ -593,7 +586,7 @@ export function getRelicSpec(id: ArenaRelicId): ArenaRelicSpec {
 }
 
 export function isArenaSkin(v: string | null | undefined): v is ArenaSkin {
-  return v === "mecha" || v === "fantasy";
+  return v === "fantasy";
 }
 
 export function isFantasyHeroClass(v: string | null | undefined): v is FantasyHeroClass {
@@ -661,13 +654,13 @@ export function setArenaDiffMode(prev: ArenaDdaState, mode: ArenaDiffMode): Aren
   };
 }
 
-export function bossNameForCycle(skin: ArenaSkin, flags: number): string {
-  const list = ARENA_BOSS_NAMES[skin];
+export function bossNameForCycle(_skin: ArenaSkin = "fantasy", flags = 0): string {
+  const list = ARENA_BOSS_NAMES.fantasy;
   return list[Math.abs(flags) % list.length];
 }
 
-export function flagNameForIndex(skin: ArenaSkin, index: number): string {
-  const list = ARENA_FLAGS[skin];
+export function flagNameForIndex(_skin: ArenaSkin = "fantasy", index = 0): string {
+  const list = ARENA_FLAGS.fantasy;
   return list[Math.abs(index) % list.length];
 }
 
@@ -682,7 +675,7 @@ export function createArenaState(opts?: {
   dda?: ArenaDdaState;
 }): ArenaState {
   const phase = opts?.phase ?? "playing";
-  const skin = opts?.skin ?? "fantasy";
+  const skin: ArenaSkin = "fantasy";
   const heroClass = opts?.heroClass ?? "knight";
   const track = opts?.track ?? "chars";
   const rootFocus = opts?.rootFocus ?? "all";
@@ -751,7 +744,7 @@ export function getEffectiveCritWindowMs(
   },
 ): number {
   let crit = baseCritMs;
-  if ((opts?.skin ?? "fantasy") === "fantasy" && opts?.heroClass === "rogue") {
+  if (opts?.heroClass === "rogue") {
     crit *= ARENA_TUNING.ROGUE_CRIT_WINDOW_MULT;
   }
   const featherStacks = opts?.relics?.crit_window ?? 0;
@@ -1861,61 +1854,59 @@ function applyBuildModifiers(
     mult *= ARENA_TUNING.FEVER_KILL_MULT;
   }
 
-  // Class passives (fantasy skin only)
-  if (prev.skin === "fantasy") {
-    if (prev.heroClass === "knight") {
-      if (
-        opts.nextCombo > 0 &&
-        opts.nextCombo % ARENA_TUNING.KNIGHT_SHIELD_COMBO === 0 &&
-        prev.shieldCharges < ARENA_TUNING.MAX_SHIELDS
-      ) {
-        shieldGain += 1;
-        triggers.push("🛡️ 凝結聖光護盾");
-      }
-      if (prev.ruleMode === "zen" && prev.shieldCharges >= ARENA_TUNING.MAX_SHIELDS) {
-        mult *= 1.15;
-      }
-    } else if (prev.heroClass === "mage") {
-      const chargesMage =
-        opts.isCrit || opts.skillTier === "iaido" || opts.skillTier === "arcane" || opts.phraseCompleted;
-      if (opts.phraseCompleted) {
+  // Class passives
+  if (prev.heroClass === "knight") {
+    if (
+      opts.nextCombo > 0 &&
+      opts.nextCombo % ARENA_TUNING.KNIGHT_SHIELD_COMBO === 0 &&
+      prev.shieldCharges < ARENA_TUNING.MAX_SHIELDS
+    ) {
+      shieldGain += 1;
+      triggers.push("🛡️ 凝結聖光護盾");
+    }
+    if (prev.ruleMode === "zen" && prev.shieldCharges >= ARENA_TUNING.MAX_SHIELDS) {
+      mult *= 1.15;
+    }
+  } else if (prev.heroClass === "mage") {
+    const chargesMage =
+      opts.isCrit || opts.skillTier === "iaido" || opts.skillTier === "arcane" || opts.phraseCompleted;
+    if (opts.phraseCompleted) {
+      mult *= 1.35;
+      extraUltGain += 1;
+      extraBurst = true;
+      triggers.push("✨ 奧術雙連爆");
+      nextClassCounter = 0;
+    } else if (chargesMage) {
+      nextClassCounter = prev.classCounter + 1;
+      if (nextClassCounter >= 2) {
+        nextClassCounter = 0;
         mult *= 1.35;
         extraUltGain += 1;
         extraBurst = true;
         triggers.push("✨ 奧術雙連爆");
+      }
+    }
+  } else if (prev.heroClass === "barbarian") {
+    const rampSteps = Math.min(5, Math.floor(opts.nextCombo / 5));
+    if (rampSteps > 0) {
+      mult *= 1 + rampSteps * 0.08;
+    }
+    const enraged =
+      (prev.ruleMode === "arcade" && prev.hearts <= 1) ||
+      (prev.ruleMode === "zen" && opts.nextCombo >= 15);
+    if (enraged) {
+      mult *= 1.25;
+      triggers.push("🔥 血怒狂擊");
+    }
+  } else if (prev.heroClass === "rogue") {
+    if (opts.isCrit) {
+      nextClassCounter = prev.classCounter + 1;
+      if (nextClassCounter >= 3) {
         nextClassCounter = 0;
-      } else if (chargesMage) {
-        nextClassCounter = prev.classCounter + 1;
-        if (nextClassCounter >= 2) {
-          nextClassCounter = 0;
-          mult *= 1.35;
-          extraUltGain += 1;
-          extraBurst = true;
-          triggers.push("✨ 奧術雙連爆");
-        }
-      }
-    } else if (prev.heroClass === "barbarian") {
-      const rampSteps = Math.min(5, Math.floor(opts.nextCombo / 5));
-      if (rampSteps > 0) {
-        mult *= 1 + rampSteps * 0.08;
-      }
-      const enraged =
-        (prev.ruleMode === "arcade" && prev.hearts <= 1) ||
-        (prev.ruleMode === "zen" && opts.nextCombo >= 15);
-      if (enraged) {
         mult *= 1.25;
-        triggers.push("🔥 血怒狂擊");
-      }
-    } else if (prev.heroClass === "rogue") {
-      if (opts.isCrit) {
-        nextClassCounter = prev.classCounter + 1;
-        if (nextClassCounter >= 3) {
-          nextClassCounter = 0;
-          mult *= 1.25;
-          extraUltGain += 1;
-          extraBurst = true;
-          triggers.push("🗡️ 影襲追擊");
-        }
+        extraUltGain += 1;
+        extraBurst = true;
+        triggers.push("🗡️ 影襲追擊");
       }
     }
   }
@@ -2885,20 +2876,31 @@ export function loadArenaPrefs(getItem: (k: string) => string | null): {
   shortFocus: ArenaShortFocus;
   ruleMode: ArenaRuleMode;
 } {
-  const s = getItem(ARENA_SKIN_KEY);
   const h = getItem(ARENA_HERO_KEY);
   const t = getItem(ARENA_TRACK_KEY);
   const rf = getItem(ARENA_ROOT_FOCUS_KEY);
   const sf = getItem(ARENA_SHORT_FOCUS_KEY);
   const r = getItem(ARENA_RULE_KEY);
   return {
-    skin: isArenaSkin(s) ? s : "fantasy",
+    skin: "fantasy",
     heroClass: isFantasyHeroClass(h) ? h : "knight",
     track: isArenaTrack(t) ? t : "chars",
     rootFocus: rf && VALID_ROOT_FOCUSES.has(rf as ArenaRootFocus) ? (rf as ArenaRootFocus) : "all",
     shortFocus: sf && VALID_SHORT_FOCUSES.has(sf as ArenaShortFocus) ? (sf as ArenaShortFocus) : "all",
     ruleMode: isArenaRuleMode(r) ? r : "arcade",
   };
+}
+
+export function loadArenaBgmOn(getItem: (k: string) => string | null): boolean {
+  try {
+    return getItem(ARENA_BGM_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveArenaBgmOn(setItem: (k: string, v: string) => void, on: boolean): void {
+  setItem(ARENA_BGM_KEY, on ? "1" : "0");
 }
 
 export function saveArenaPref(
@@ -2909,7 +2911,8 @@ export function saveArenaPref(
     | typeof ARENA_TRACK_KEY
     | typeof ARENA_ROOT_FOCUS_KEY
     | typeof ARENA_SHORT_FOCUS_KEY
-    | typeof ARENA_RULE_KEY,
+    | typeof ARENA_RULE_KEY
+    | typeof ARENA_BGM_KEY,
   value: string,
 ): void {
   setItem(key, value);

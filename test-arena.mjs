@@ -24,6 +24,7 @@ await esbuild.build({
 const mod = await import(outFile + "?t=" + Date.now());
 const mistakeMod = await import(mistakeOutFile + "?t=" + Date.now());
 const {
+  ARENA_BGM_KEY,
   ARENA_DDA_TIERS,
   ARENA_SKILL_TIERS,
   ARENA_TRACKS,
@@ -32,11 +33,13 @@ const {
   createArenaState,
   drawNextArenaQuestion,
   estimateInitialDdaFromHistory,
+  loadArenaBgmOn,
   loadArenaDda,
   loadArenaPrefs,
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
+  saveArenaBgmOn,
   saveArenaDda,
   scoreCharDifficulty,
   setArenaDiffMode,
@@ -99,7 +102,7 @@ assert.deepEqual(
 console.log("2. weak track ok");
 
 // 3. 2-second critical window vs normal hit (chars track -> heavy 10/24)
-const state = createArenaState({ skin: "mecha", track: "chars", ruleMode: "arcade" });
+const state = createArenaState({ skin: "fantasy", track: "chars", ruleMode: "arcade" });
 const nonShortChar = chars.find((c) => c.r <= 300 && c.k[0].length >= 3 && !c.k.some((k) => k.length <= 2));
 assert.ok(nonShortChar, "expected a non-short common char");
 const charDraw = drawNextArenaQuestion({
@@ -415,13 +418,26 @@ const prefs = loadArenaPrefs((k) => {
   return null;
 });
 assert.deepEqual(prefs, {
-  skin: "mecha",
+  skin: "fantasy",
   heroClass: "mage",
   track: "chars",
   rootFocus: "all",
   shortFocus: "all",
   ruleMode: "zen",
 });
+
+assert.equal(loadArenaBgmOn(() => null), false, "BGM defaults to off");
+assert.equal(loadArenaBgmOn((k) => (k === ARENA_BGM_KEY ? "1" : null)), true);
+assert.equal(loadArenaBgmOn((k) => (k === ARENA_BGM_KEY ? "0" : null)), false);
+{
+  const store = new Map();
+  saveArenaBgmOn((k, v) => store.set(k, v), true);
+  assert.equal(store.get(ARENA_BGM_KEY), "1");
+  assert.equal(loadArenaBgmOn((k) => store.get(k) ?? null), true);
+  saveArenaBgmOn((k, v) => store.set(k, v), false);
+  assert.equal(store.get(ARENA_BGM_KEY), "0");
+  assert.equal(loadArenaBgmOn((k) => store.get(k) ?? null), false);
+}
 
 const phrasePrefs = loadArenaPrefs((k) => (k.includes("track") ? "phrases" : null));
 assert.equal(phrasePrefs.track, "phrases");
@@ -1136,7 +1152,7 @@ console.log("21. rootFocus & shortFocus sub-filters & prefs ok");
   assert.match(rg3.passiveTriggered ?? "", /影襲追擊/);
 
   // 22f. Fever Awakening at 15 combo (×1.35 kills) and clears on unshielded miss
-  let fv = { ...createArenaState({ skin: "mecha", track: "chars", ruleMode: "arcade" }), combo: 14 };
+  let fv = { ...createArenaState({ skin: "fantasy", track: "chars", ruleMode: "arcade" }), combo: 14 };
   const fvRes = resolveArenaAnswer(fv, charDraw.question, charDraw.question.codes[0], 1000);
   assert.equal(fvRes.feverTriggered, true);
   assert.equal(fvRes.state.feverActive, true);

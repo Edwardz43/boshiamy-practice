@@ -369,32 +369,60 @@ await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerSkillDemo("arcane"));
 await p.waitForTimeout(160);
 await p.screenshot({ path: path.join(SHOT_DIR, "10-phrase-arcane.png") });
 
-// Clear any boss spawned by short/phrase charge before measuring baseline Mecha draw calls
+// Clear any boss spawned by short/phrase charge before measuring baseline draw calls
 await p.evaluate(() => window.__ARENA3D_DEBUG__.setBossActive(false));
 await p.waitForTimeout(250);
 
-// Verify switching to Mecha still works cleanly
-await p.click('[data-testid="arena3d-skin-toggle"]');
-const mechaDiag = await waitForModels(p, "mecha", "desktop-mecha");
-await p.waitForTimeout(450);
-console.log("desktop mecha toggle diagnostics:", JSON.stringify(mechaDiag));
-assert.ok(mechaDiag.calls < 200, "mecha draw calls out of budget: " + mechaDiag.calls);
+// Verify mecha skin toggle is removed and procedural BGM toggle works & persists
+assert.equal(await p.locator('[data-testid="arena3d-skin-toggle"]').count(), 0, "mecha skin toggle must be removed");
+const bgmBtn = p.locator('[data-testid="arena3d-bgm-toggle"]');
+assert.equal(await bgmBtn.getAttribute("aria-pressed"), "false", "BGM should default to off");
+await bgmBtn.click();
+await p.waitForTimeout(100);
+assert.equal(await bgmBtn.getAttribute("aria-pressed"), "true", "BGM should toggle on");
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getAudioState().bgmOn), true);
+assert.equal(await p.evaluate(() => localStorage.getItem("boshiamy-arena-bgm-v1")), "1");
+await bgmBtn.click();
+await p.waitForTimeout(100);
+assert.equal(await bgmBtn.getAttribute("aria-pressed"), "false", "BGM should toggle back off");
+assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getAudioState().bgmOn), false);
+assert.equal(await p.evaluate(() => localStorage.getItem("boshiamy-arena-bgm-v1")), "0");
 
-// Verify classic mode switch & remount disposal
+// Verify classic mode switch & remount disposal (pure fantasy)
 await p.keyboard.press("Alt+Digit1");
 await p.waitForSelector('[role=tab][aria-selected="true"]:has-text("字根")', { timeout: 10000 });
 await p.waitForTimeout(250);
 await p.keyboard.press("Alt+Digit0");
 await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 15000 });
-const diagRemount = await waitForModels(p, "mecha", "desktop-remount");
+const diagRemount = await waitForModels(p, "fantasy", "desktop-remount");
 console.log("after remount diagnostics:", JSON.stringify(diagRemount));
+assert.ok(diagRemount.calls < 200, "remount draw calls out of budget: " + diagRemount.calls);
 assert.equal(await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().phase), "ready", "remount should re-enter ready standby");
 await p.click('[data-testid="arena3d-start-btn"]');
 await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
 
+// Verify floating impact callout renders label + value cleanly
+await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
+await p.waitForSelector('[data-testid="arena3d-impact-pop"]', { timeout: 5000 });
+const calloutCheck = await p.evaluate(() => ({
+  label: document.querySelector('[data-testid="arena3d-impact-pop"] .arena3d-impact-label')?.textContent ?? "",
+  val: document.querySelector('[data-testid="arena3d-impact-pop"] .arena3d-impact-val')?.textContent ?? "",
+}));
+console.log("impact callout check:", JSON.stringify(calloutCheck));
+assert.ok(calloutCheck.label.length > 0 && calloutCheck.val.length > 0, "expected impact callout label + value");
+await p.evaluate(() => window.__ARENA3D_DEBUG__.forceCritDemo());
+await p.screenshot({ path: path.join(SHOT_DIR, "10b-impact-callout.png") });
+
+// Verify stale mecha localStorage safely migrates to fantasy across reload
+await p.evaluate(() => localStorage.setItem("boshiamy-arena-skin-v1", "mecha"));
+await p.reload({ waitUntil: "networkidle" });
+await p.waitForSelector('[data-testid="arena3d-canvas"]', { timeout: 25000 });
+await waitForModels(p, "fantasy", "desktop-stale-skin-reload", "knight");
+assert.equal(await p.locator('[data-testid="arena3d-root"]').getAttribute("data-skin"), "fantasy");
+await p.click('[data-testid="arena3d-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+
 // 12. Desktop DDA toggle cycle (auto -> t1 -> t3 -> t5 修羅) + persistence across reload
-await p.click('[data-testid="arena3d-skin-toggle"]');
-await waitForModels(p, "fantasy", "desktop-dda-fantasy", "knight");
 await p.waitForSelector('[data-testid="arena3d-diff-toggle"]', { timeout: 10000 });
 await p.waitForSelector('[data-testid="arena3d-dda-badge"]', { timeout: 10000 });
 for (let i = 0; i < 6; i++) {
@@ -692,16 +720,51 @@ const mobileMetrics = await mp.evaluate(() => ({
   innerW: window.innerWidth,
   kbRows: document.querySelectorAll('[data-testid="os-kb"] .os-row').length,
   kbToggle: document.querySelectorAll('[data-testid="os-kb-toggle"]').length,
+  skinToggleCount: document.querySelectorAll('[data-testid="arena3d-skin-toggle"]').length,
+  stageH: Math.round(document.querySelector(".arena3d-stage")?.getBoundingClientRect().height ?? 0),
 }));
 assert.equal(mobileMetrics.inputs, 0, "mobile arena MUST have zero <input>/<textarea>");
 assert.equal(mobileMetrics.kbRows, 3, "touch mobile should keep 3 keyboard rows expanded");
 assert.equal(mobileMetrics.kbToggle, 0, "touch mobile should not render keyboard collapse toggle");
+assert.equal(mobileMetrics.skinToggleCount, 0, "mobile must not render mecha skin toggle");
+assert.ok(mobileMetrics.stageH >= 196, "mobile stage height should be >= 196px, got " + mobileMetrics.stageH);
 assert.ok(mobileMetrics.scrollW <= mobileMetrics.innerW + 1, "mobile horizontal overflow: " + JSON.stringify(mobileMetrics));
 const mobileKnightDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile knight metrics:", JSON.stringify(mobileMetrics), "diag:", JSON.stringify(mobileKnightDiag));
 if (mobileKnightDiag.backend === "webgl2") {
   assert.ok(mobileKnightDiag.calls < 130, "mobile knight draw calls out of budget: " + mobileKnightDiag.calls);
 }
+
+// Verify mobile BGM toggle works
+const mBgmBtn = mp.locator('[data-testid="arena3d-bgm-toggle"]');
+assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "false");
+await mBgmBtn.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "true");
+await mBgmBtn.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "false");
+
+// Verify mobile settings drawer haptic toggle
+await mp.locator('button[aria-label="開啟設定"]').tap();
+const mHapticBtn = mp.locator('[data-testid="mobile-haptic-toggle"]');
+await mHapticBtn.waitFor({ state: "visible", timeout: 5000 });
+const hapticBefore = await mHapticBtn.getAttribute("aria-pressed");
+await mHapticBtn.tap();
+await mp.waitForTimeout(80);
+assert.notEqual(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should flip state");
+await mHapticBtn.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should restore state");
+await mp.locator('.sheet-close, button[aria-label="關閉設定"]').first().tap();
+await mp.waitForTimeout(150);
+
+// Verify mobile pause overlay haptic button
+await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
+const mPauseHaptic = mp.locator('[data-testid="arena3d-pause-haptic-btn"]');
+await mPauseHaptic.waitFor({ state: "visible", timeout: 5000 });
+await mp.locator('[data-testid="arena3d-pause-overlay"] .arena3d-primary-btn').tap();
+await mp.waitForTimeout(150);
 
 // Tap real letter keys on mobile OnScreenKeyboard
 const mq = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());

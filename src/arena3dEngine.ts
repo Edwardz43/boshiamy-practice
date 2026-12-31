@@ -25,12 +25,17 @@ export const ARENA_3D_TUNING = {
   SLASH_POOL: 6,
   RING_POOL: 6,
   MISSILE_POOL: 8,
-  HITSTOP_HIT_MS: 0,
-  HITSTOP_CRIT_MS: 45,
-  HITSTOP_ULT_MS: 65,
-  TRAUMA_DECAY: 1.9,
+  HITSTOP_BASIC_MS: 0,
+  HITSTOP_HEAVY_MS: 26,
+  HITSTOP_HIT_MS: 26,
+  HITSTOP_CRIT_MS: 48,
+  HITSTOP_IAIDO_MS: 54,
+  HITSTOP_ARCANE_MS: 62,
+  HITSTOP_ULT_MS: 72,
+  TRAUMA_DECAY: 2.0,
   FOV_DESKTOP: 46,
   FOV_MOBILE: 52,
+  FOV_PORTRAIT_MAX: 62,
   BLOOM_THRESHOLD: 1.4,
   BLOOM_STRENGTH_DESKTOP: 0.3,
   BLOOM_STRENGTH_MOBILE: 0.2,
@@ -55,7 +60,6 @@ export type ArenaDiagnostics = {
 };
 
 export interface ArenaEngineHandle {
-  setSkin: (skin: ArenaSkin) => void;
   setHeroClass: (heroClass: FantasyHeroClass) => void;
   setBossActive: (active: boolean) => void;
   setZoneIndex: (zoneIndex: number, snap?: boolean) => void;
@@ -138,6 +142,7 @@ type EnemyActor = {
   rotX: number;
   rotY: number;
   timer: number;
+  bounced: boolean;
 };
 
 type ShardUnit = {
@@ -224,23 +229,6 @@ type SkinPalette = {
 };
 
 const SKIN_PALETTES: Record<ArenaSkin, SkinPalette> = {
-  mecha: {
-    skyTop: 0x040918,
-    skyMid: 0x0a1c3a,
-    skyHorizon: 0x16345e,
-    fog: 0x0b1933,
-    hemiSky: 0x8bc2ff,
-    hemiGround: 0x191d2e,
-    keyColor: 0xfff0d6,
-    rimColor: 0x38bdf8,
-    accentColor: 0x22d3ee,
-    ringColor: 0xf59e0b,
-    heroGlow: 0x22e8ff,
-    ultColor: 0x56ecff,
-    bossGlow: 0xff2950,
-    propLightA: 0x38bdf8,
-    propLightB: 0xf59e0b,
-  },
   fantasy: {
     skyTop: 0x120b1f,
     skyMid: 0x261738,
@@ -319,64 +307,10 @@ const ZONE_PALETTES: Record<ArenaSkin, readonly SkinPalette[]> = {
       propLightB: 0xfb7185,
     },
   ],
-  mecha: [
-    SKIN_PALETTES.mecha,
-    {
-      skyTop: 0x120612,
-      skyMid: 0x2e1121,
-      skyHorizon: 0x521e2b,
-      fog: 0x241019,
-      hemiSky: 0xfecaca,
-      hemiGround: 0x20151c,
-      keyColor: 0xffe4c4,
-      rimColor: 0xf97316,
-      accentColor: 0xfb923c,
-      ringColor: 0xfbbf24,
-      heroGlow: 0xf97316,
-      ultColor: 0xfbbf24,
-      bossGlow: 0xef4444,
-      propLightA: 0xf97316,
-      propLightB: 0xef4444,
-    },
-    {
-      skyTop: 0x03131c,
-      skyMid: 0x083344,
-      skyHorizon: 0x115e59,
-      fog: 0x082a34,
-      hemiSky: 0x99f6e4,
-      hemiGround: 0x0f2529,
-      keyColor: 0xccfbf1,
-      rimColor: 0x2dd4bf,
-      accentColor: 0x14b8a6,
-      ringColor: 0x5eead4,
-      heroGlow: 0x2dd4bf,
-      ultColor: 0x67e8f9,
-      bossGlow: 0xf43f5e,
-      propLightA: 0x2dd4bf,
-      propLightB: 0x38bdf8,
-    },
-    {
-      skyTop: 0x09061d,
-      skyMid: 0x1e1b4b,
-      skyHorizon: 0x312e81,
-      fog: 0x17153b,
-      hemiSky: 0xc7d2fe,
-      hemiGround: 0x15142e,
-      keyColor: 0xe0e7ff,
-      rimColor: 0xf59e0b,
-      accentColor: 0x818cf8,
-      ringColor: 0xfcd34d,
-      heroGlow: 0xfde047,
-      ultColor: 0xa5b4fc,
-      bossGlow: 0xf43f5e,
-      propLightA: 0x818cf8,
-      propLightB: 0xfbbf24,
-    },
-  ],
 };
 
-function zonePalette(skin: ArenaSkin, zoneIndex: number): SkinPalette {
-  const list = ZONE_PALETTES[skin];
+function zonePalette(_skin: ArenaSkin, zoneIndex: number): SkinPalette {
+  const list = ZONE_PALETTES.fantasy;
   const idx = ((Math.floor(zoneIndex) % list.length) + list.length) % list.length;
   return list[idx];
 }
@@ -429,7 +363,7 @@ const HERO_ROLE_MAPS: Record<FantasyHeroClass, Partial<Record<AnimRole, string[]
   },
 };
 
-function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
+function createArenaFloorTexture(_skin: ArenaSkin): THREE.CanvasTexture {
   const size = 512;
   const c = document.createElement("canvas");
   c.width = size;
@@ -439,90 +373,30 @@ function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
     const cx = size / 2;
     const cy = size / 2;
 
-    if (skin === "mecha") {
-      const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, size * 0.5);
-      grad.addColorStop(0, "#1e3252");
-      grad.addColorStop(0.56, "#111c33");
-      grad.addColorStop(1, "#0a1020");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, size, size);
+    // Warm weathered medieval dungeon flagstone courtyard
+    const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, size * 0.52);
+    grad.addColorStop(0, "#5a4e50");
+    grad.addColorStop(0.55, "#3d353c");
+    grad.addColorStop(0.88, "#292128");
+    grad.addColorStop(1, "#181217");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
 
-      // Metallic deck paneling
-      ctx.strokeStyle = "rgba(96, 165, 250, 0.22)";
-      ctx.lineWidth = 1.5;
-      const step = 32;
-      for (let i = 0; i <= size; i += step) {
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, size);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, i);
-        ctx.lineTo(size, i);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
-      ctx.lineWidth = 1;
-      for (let y = 16; y < size; y += 64) {
-        for (let x = 16; x < size; x += 64) {
-          ctx.strokeRect(x, y, 32, 32);
-        }
-      }
-
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.72)";
-      ctx.lineWidth = 3.5;
+    // Stone flagstone concentric rings with worn mortar lines
+    ctx.strokeStyle = "rgba(20, 14, 16, 0.65)";
+    ctx.lineWidth = 3.5;
+    for (const r of [56, 104, 152, 200, 242]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, 88, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 184, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([12, 10]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, 224, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        ctx.strokeStyle = i % 3 === 0 ? "rgba(251, 191, 36, 0.72)" : "rgba(56, 189, 248, 0.34)";
-        ctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * 92, cy + Math.sin(a) * 92);
-        ctx.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
-        ctx.stroke();
-      }
-    } else {
-      // Warm weathered medieval dungeon flagstone courtyard
-      const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, size * 0.52);
-      grad.addColorStop(0, "#5a4e50");
-      grad.addColorStop(0.55, "#3d353c");
-      grad.addColorStop(0.88, "#292128");
-      grad.addColorStop(1, "#181217");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, size, size);
-
-      // Stone flagstone concentric rings with worn mortar lines
-      ctx.strokeStyle = "rgba(20, 14, 16, 0.65)";
-      ctx.lineWidth = 3.5;
-      for (const r of [56, 104, 152, 200, 242]) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      for (let ring = 0; ring < 5; ring++) {
-        const r0 = ring === 0 ? 18 : 56 + (ring - 1) * 48;
-        const r1 = ring === 0 ? 56 : 56 + ring * 48;
-        const segs = 10 + ring * 4;
-        const offset = (ring % 2) * (Math.PI / segs);
-        for (let i = 0; i < segs; i++) {
-          const a = (i / segs) * Math.PI * 2 + offset;
+    }
+    for (let ring = 0; ring < 5; ring++) {
+      const r0 = ring === 0 ? 18 : 56 + (ring - 1) * 48;
+      const r1 = ring === 0 ? 56 : 56 + ring * 48;
+      const segs = 10 + ring * 4;
+      const offset = (ring % 2) * (Math.PI / segs);
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2 + offset;
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
           ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
@@ -573,7 +447,6 @@ function createArenaFloorTexture(skin: ArenaSkin): THREE.CanvasTexture {
       edgeGrad.addColorStop(1, "rgba(10,6,8,0.68)");
       ctx.fillStyle = edgeGrad;
       ctx.fillRect(0, 0, size, size);
-    }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -756,15 +629,7 @@ function stripLights(root: THREE.Object3D): void {
 function polishMaterials(
   root: THREE.Object3D,
   opts: {
-    kind:
-      | "knight"
-      | "minion"
-      | "skelBoss"
-      | "dungeonProp"
-      | "cyberHero"
-      | "drone"
-      | "mechBoss"
-      | "scifiProp";
+    kind: "knight" | "minion" | "skelBoss" | "dungeonProp";
     castShadow: boolean;
     receiveShadow?: boolean;
   },
@@ -799,55 +664,6 @@ function polishMaterials(
         } else {
           mat.roughness = Math.max(mat.roughness ?? 0.65, 0.6);
           mat.metalness = 0.14;
-        }
-      } else if (opts.kind === "cyberHero") {
-        if (n === "main") {
-          mat.color.setHex(0xb91c1c);
-          mat.metalness = 0.72;
-          mat.roughness = 0.28;
-        } else if (n === "accent") {
-          mat.color.setHex(0xf59e0b);
-          mat.metalness = 0.82;
-          mat.roughness = 0.24;
-        } else if (n === "accent_dark") {
-          mat.color.setHex(0x92400e);
-          mat.metalness = 0.68;
-          mat.roughness = 0.34;
-        } else if (n.includes("blade")) {
-          mat.color.setHex(0x38bdf8);
-          mat.emissive.setHex(0x22e8ff);
-          mat.emissiveIntensity = 1.9;
-          mat.roughness = 0.16;
-          mat.metalness = 0.2;
-        } else if (n === "black") {
-          mat.color.setHex(0x111827);
-          mat.metalness = 0.65;
-          mat.roughness = 0.36;
-        }
-      } else if (opts.kind === "drone" || opts.kind === "mechBoss") {
-        if (n === "eye" || n === "material") {
-          mat.color.setHex(0xff2244);
-          mat.emissive.setHex(0xff2244);
-          mat.emissiveIntensity = 2.2;
-          mat.roughness = 0.18;
-        } else if (n === "lightgreen" && opts.kind === "mechBoss") {
-          mat.color.setHex(0xff5511);
-          mat.emissive.setHex(0xff5511);
-          mat.emissiveIntensity = 2.1;
-          mat.roughness = 0.18;
-        } else if (n === "main" || n === "material.001") {
-          mat.metalness = 0.58;
-          mat.roughness = 0.34;
-        } else if (n === "grey" || n === "lightgrey" || n === "dark") {
-          mat.metalness = 0.62;
-          mat.roughness = 0.38;
-        }
-      } else if (opts.kind === "scifiProp") {
-        mat.metalness = 0.52;
-        mat.roughness = 0.42;
-        if (n.includes("light") || n.includes("glow") || n.includes("emission")) {
-          mat.emissive.setHex(0x38bdf8);
-          mat.emissiveIntensity = 1.65;
         }
       }
       mat.needsUpdate = true;
@@ -981,13 +797,8 @@ function createCanvas2DFallback(
     const cy = h * 0.58;
 
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    if (skin === "mecha") {
-      grad.addColorStop(0, "#050918");
-      grad.addColorStop(1, "#1e3a5f");
-    } else {
-      grad.addColorStop(0, "#120c2b");
-      grad.addColorStop(1, "#3d2f52");
-    }
+    grad.addColorStop(0, "#120c2b");
+    grad.addColorStop(1, "#3d2f52");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
@@ -995,13 +806,13 @@ function createCanvas2DFallback(
       const a = (i / 12) * Math.PI * 2 + t * 0.35;
       const rx = cx + Math.cos(a) * w * 0.34;
       const ry = cy + Math.sin(a) * h * 0.22;
-      ctx.fillStyle = skin === "mecha" ? "#ff3b5c" : "#c084fc";
+      ctx.fillStyle = "#c084fc";
       ctx.beginPath();
       ctx.arc(rx, ry, Math.min(w, h) * 0.025, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.fillStyle = skin === "mecha" ? "#e11d48" : "#34d399";
+    ctx.fillStyle = "#34d399";
     ctx.beginPath();
     ctx.arc(cx, cy + Math.sin(t * 3) * 6, Math.min(w, h) * 0.06, 0, Math.PI * 2);
     ctx.fill();
@@ -1024,9 +835,6 @@ function createCanvas2DFallback(
   raf = requestAnimationFrame(draw);
 
   return {
-    setSkin: (s) => {
-      skin = s;
-    },
     setHeroClass: () => undefined,
     setBossActive: (a) => {
       bossActive = a;
@@ -1240,15 +1048,14 @@ export function createArena3DEngine(
   propLightB.position.set(6.5, 2.8, -5.0);
   scene.add(propLightB);
 
-  // Arena Floor Platform (shared across skins, texture swapped)
+  // Arena Floor Platform (medieval stone courtyard)
   const floorTexCache: Partial<Record<ArenaSkin, THREE.CanvasTexture>> = {
-    mecha: createArenaFloorTexture("mecha"),
     fantasy: createArenaFloorTexture("fantasy"),
   };
   const floorMat = new THREE.MeshStandardMaterial({
-    map: floorTexCache[skin],
-    roughness: skin === "mecha" ? 0.48 : 0.84,
-    metalness: skin === "mecha" ? 0.42 : 0.08,
+    map: floorTexCache.fantasy,
+    roughness: 0.88,
+    metalness: 0.06,
   });
   const baseArenaGroup = new THREE.Group();
   const floorGeo = new THREE.CylinderGeometry(11.6, 12.4, 0.8, 48);
@@ -1258,22 +1065,16 @@ export function createArena3DEngine(
   baseArenaGroup.add(floorMesh);
 
   const rimGlowMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
+    color: 0x3b2f2a,
     emissive: initialPalette.accentColor,
-    emissiveIntensity: 1.55,
-    roughness: 0.25,
+    emissiveIntensity: 0.45,
+    roughness: 0.65,
   });
   const rimRingGeo = new THREE.TorusGeometry(11.35, 0.08, 8, 64);
   const rimRing = new THREE.Mesh(rimRingGeo, rimGlowMat);
   rimRing.rotation.x = Math.PI / 2;
   rimRing.position.y = 0.04;
   baseArenaGroup.add(rimRing);
-
-  const skyRingGeo = new THREE.TorusGeometry(14.5, 0.06, 6, 48);
-  const skyRing = new THREE.Mesh(skyRingGeo, rimGlowMat);
-  skyRing.position.y = 6.8;
-  skyRing.rotation.x = Math.PI * 0.46;
-  baseArenaGroup.add(skyRing);
   scene.add(baseArenaGroup);
 
   // Active skin's mounted GLB scene root (hero + boss + enemies + modular props)
@@ -1531,9 +1332,7 @@ export function createArena3DEngine(
     if (existing) return existing;
 
     const promise = (async (): Promise<SkinAssetPack> => {
-      let pack: SkinAssetPack;
-      if (targetSkin === "fantasy") {
-        const [
+      const [
           hero,
           minion,
           skelRogue,
@@ -1610,76 +1409,13 @@ export function createArena3DEngine(
           loadTemplate("./models/fantasy/barrel_decorated.glb", "dungeonProp", {}, { castShadow: false }),
           loadTemplate("./models/fantasy/rubble_large.glb", "dungeonProp", {}, { castShadow: false }),
         ]);
-        pack = {
-          skin: "fantasy",
-          hero,
-          enemies: [minion, skelRogue, skelMage],
-          boss,
-          props: { pillar, wall, torch, banner, bannerRed, chest, barrel, rubble, bossBlade, bossShield },
-        };
-      } else {
-        const [hero, walker, flying, boss, column, streetLight, turret, teleporter] = await Promise.all([
-          loadTemplate(
-            "./models/mecha/cyber_hero.glb",
-            "cyberHero",
-            {
-              idle: ["CharacterArmature|Idle_Sword", "Idle_Sword"],
-              run: ["CharacterArmature|Run", "Run"],
-              attack: ["CharacterArmature|Sword_Slash", "Sword_Slash"],
-              crit: ["CharacterArmature|Gun_Shoot", "Gun_Shoot"],
-              ult: ["CharacterArmature|Idle_Gun_Shoot", "CharacterArmature|Kick_Right", "CharacterArmature|Sword_Slash"],
-              hit: ["CharacterArmature|HitRecieve", "HitRecieve"],
-            },
-            { castShadow: true },
-          ),
-          loadTemplate(
-            "./models/mecha/drone_walker.glb",
-            "drone",
-            {
-              idle: ["CharacterArmature|Idle", "Idle"],
-              run: ["CharacterArmature|Run", "Walk"],
-              attack: ["CharacterArmature|Shoot", "Attack"],
-              hit: ["CharacterArmature|Death", "Death"],
-              death: ["CharacterArmature|Death", "Death"],
-            },
-            { castShadow: false },
-          ),
-          loadTemplate(
-            "./models/mecha/drone_flying.glb",
-            "drone",
-            {
-              idle: ["CharacterArmature|Idle", "Idle"],
-              run: ["CharacterArmature|Run", "Walk", "Idle"],
-              attack: ["CharacterArmature|Shoot", "Attack"],
-              hit: ["CharacterArmature|Dead", "Dead"],
-              death: ["CharacterArmature|Dead", "Dead"],
-            },
-            { castShadow: false },
-          ),
-          loadTemplate(
-            "./models/mecha/mech_boss.glb",
-            "mechBoss",
-            {
-              idle: ["CharacterArmature|Idle", "Idle"],
-              taunt: ["CharacterArmature|Attack.001", "CharacterArmature|Jump"],
-              attack: ["CharacterArmature|Shoot", "CharacterArmature|Attack"],
-              death: ["CharacterArmature|Death", "Death"],
-            },
-            { castShadow: true },
-          ),
-          loadTemplate("./models/mecha/scifi_column.glb", "scifiProp", {}, { castShadow: false }),
-          loadTemplate("./models/mecha/street_light.glb", "scifiProp", {}, { castShadow: false }),
-          loadTemplate("./models/mecha/turret_cannon.glb", "scifiProp", {}, { castShadow: false }),
-          loadTemplate("./models/mecha/teleporter.glb", "scifiProp", {}, { castShadow: false }),
-        ]);
-        pack = {
-          skin: "mecha",
-          hero,
-          enemies: [walker, flying],
-          boss,
-          props: { column, streetLight, turret, teleporter },
-        };
-      }
+      const pack: SkinAssetPack = {
+        skin: "fantasy",
+        hero,
+        enemies: [minion, skelRogue, skelMage],
+        boss,
+        props: { pillar, wall, torch, banner, bannerRed, chest, barrel, rubble, bossBlade, bossShield },
+      };
       if (disposed) {
         disposeSkinPack(pack);
       } else {
@@ -1784,12 +1520,13 @@ export function createArena3DEngine(
     e.radius = initial
       ? 3.3 + (idx % 3) * 1.15 + Math.random() * 0.45
       : 7.4 + Math.random() * 1.3;
-    e.baseY = e.kind === "flying" ? 1.15 + Math.random() * 0.65 : 0;
+    e.baseY = 0;
     e.bobPhase = Math.random() * Math.PI * 2;
     e.bobSpeed = 2.0 + Math.random() * 1.4;
     e.orbitSpeed = (Math.random() > 0.5 ? 1 : -1) * (0.04 + Math.random() * 0.06);
     e.scale = 0.92 + Math.random() * 0.16;
     e.state = "alive";
+    e.bounced = false;
     e.hitFlash = 0;
     applyActorHitFlash(e.mats, 0);
     e.vx = 0;
@@ -1845,23 +1582,16 @@ export function createArena3DEngine(
   function applyPalette(nextSkin: ArenaSkin): void {
     const p = zonePalette(nextSkin, zoneIndex);
     updateZoneTargets(nextSkin, zoneIndex, true);
-    skyRing.visible = nextSkin === "mecha";
-    if (nextSkin === "fantasy") {
-      rimGlowMat.color.setHex(0x3b2f2a);
-      rimGlowMat.emissiveIntensity = 0.45;
-      rimGlowMat.roughness = 0.65;
-    } else {
-      rimGlowMat.color.setHex(0x0f172a);
-      rimGlowMat.emissiveIntensity = 1.55;
-      rimGlowMat.roughness = 0.25;
-    }
+    rimGlowMat.color.setHex(0x3b2f2a);
+    rimGlowMat.emissiveIntensity = 0.45;
+    rimGlowMat.roughness = 0.65;
     rimGlowMat.needsUpdate = true;
     shardMat.color.setHex(p.heroGlow);
     bossRingMat.color.setHex(p.bossGlow);
     bossHaloMat.color.setHex(p.bossGlow);
-    floorMat.map = floorTexCache[nextSkin] ?? null;
-    floorMat.roughness = nextSkin === "mecha" ? 0.48 : 0.88;
-    floorMat.metalness = nextSkin === "mecha" ? 0.42 : 0.06;
+    floorMat.map = floorTexCache.fantasy ?? null;
+    floorMat.roughness = 0.88;
+    floorMat.metalness = 0.06;
     floorMat.needsUpdate = true;
   }
 
@@ -1970,38 +1700,6 @@ export function createArena3DEngine(
         r.rotation.y = ry;
         skinRootGroup.add(r);
       }
-    } else {
-      // 6 Sci-Fi Columns
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-        const c = wrapAndGroundModel(pack.props.column.scene.clone(true), 4.3);
-        const x = Math.cos(a) * 10.1;
-        const z = Math.sin(a) * 10.1;
-        c.position.set(x, 0, z);
-        c.rotation.y = Math.atan2(-x, -z);
-        skinRootGroup.add(c);
-      }
-      // 4 Street Lights
-      for (const a of [-Math.PI * 0.78, -Math.PI * 0.56, -Math.PI * 0.44, -Math.PI * 0.22]) {
-        const l = wrapAndGroundModel(pack.props.streetLight.scene.clone(true), 4.4);
-        const x = Math.cos(a) * 9.4;
-        const z = Math.sin(a) * 9.4;
-        l.position.set(x, 0, z);
-        l.rotation.y = Math.atan2(-x, -z);
-        skinRootGroup.add(l);
-      }
-      // 2 Turret Cannons flanking the outer back rim
-      for (const side of [-1, 1]) {
-        const tu = wrapAndGroundModel(pack.props.turret.scene.clone(true), 1.5, 1.9);
-        tu.position.set(side * 6.4, 0, -5.4);
-        tu.rotation.y = Math.atan2(HERO_BASE_X - side * 6.4, HERO_BASE_Z + 5.4);
-        skinRootGroup.add(tu);
-      }
-      // Wide flat Teleporter pad under Boss position
-      const pad = wrapAndGroundModel(pack.props.teleporter.scene.clone(true), 1.0, 3.6);
-      pad.scale.y *= 0.42;
-      pad.position.set(BOSS_BASE_X, 0, BOSS_BASE_Z);
-      skinRootGroup.add(pad);
     }
 
     // 2. Sculpted Hero Rig
@@ -2009,25 +1707,23 @@ export function createArena3DEngine(
 
     // 3. Sculpted Grounded Boss Rig (with armed hand slots for Skeleton Warlord!)
     const bossClone = cloneSkinned(pack.boss.scene);
-    if (pack.skin === "fantasy") {
-      const slotR = bossClone.getObjectByName("handslot.r");
-      const slotL = bossClone.getObjectByName("handslot.l");
-      if (slotR && pack.props.bossBlade) {
-        const blade = pack.props.bossBlade.scene.clone(true);
-        blade.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-        });
-        slotR.add(blade);
-      }
-      if (slotL && pack.props.bossShield) {
-        const shield = pack.props.bossShield.scene.clone(true);
-        shield.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-        });
-        slotL.add(shield);
-      }
+    const slotR = bossClone.getObjectByName("handslot.r");
+    const slotL = bossClone.getObjectByName("handslot.l");
+    if (slotR && pack.props.bossBlade) {
+      const blade = pack.props.bossBlade.scene.clone(true);
+      blade.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+      });
+      slotR.add(blade);
     }
-    bossPivot = wrapAndGroundModel(bossClone, pack.skin === "mecha" ? 3.25 : 3.35, 3.7);
+    if (slotL && pack.props.bossShield) {
+      const shield = pack.props.bossShield.scene.clone(true);
+      shield.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+      });
+      slotL.add(shield);
+    }
+    bossPivot = wrapAndGroundModel(bossClone, 3.35, 3.7);
     bossPivot.position.set(BOSS_BASE_X, bossActive ? 0 : 9.0, BOSS_BASE_Z);
     bossPivot.rotation.y = Math.atan2(HERO_BASE_X - BOSS_BASE_X, HERO_BASE_Z - BOSS_BASE_Z);
     bossPivot.visible = bossActive;
@@ -2037,7 +1733,7 @@ export function createArena3DEngine(
     bossPivot.add(bossDangerRing);
 
     bossHaloRing = new THREE.Mesh(bossHaloGeo, bossHaloMat);
-    bossHaloRing.position.set(0, pack.skin === "mecha" ? 1.85 : 1.75, -0.35);
+    bossHaloRing.position.set(0, 1.75, -0.35);
     bossPivot.add(bossHaloRing);
 
     bossMats = cloneActorMaterials(bossClone);
@@ -2045,25 +1741,15 @@ export function createArena3DEngine(
     bossRig = createAnimRig(bossClone, pack.boss.roleClips);
     bossRig.playLoop("idle");
 
-    // 4. Sculpted Animated Enemy Horde (Skeleton Minion / Rogue / Mage variety in Fantasy!)
+    // 4. Sculpted Animated Enemy Horde (Skeleton Minion / Rogue / Mage variety)
     enemies = [];
     const fantasyMix = [0, 1, 2, 0, 1, 2, 0, 0, 1];
     for (let i = 0; i < activeEnemyCount; i++) {
-      const isFlying = pack.skin === "mecha" && i % 2 === 1;
-      let tpl: ModelTemplate;
-      if (pack.skin === "fantasy") {
-        const idx = fantasyMix[i % fantasyMix.length];
-        tpl = pack.enemies[idx] ?? pack.enemies[0];
-      } else {
-        tpl = isFlying && pack.enemies[1] ? pack.enemies[1] : pack.enemies[0];
-      }
+      const idx = fantasyMix[i % fantasyMix.length];
+      const tpl = pack.enemies[idx] ?? pack.enemies[0];
       const eClone = cloneSkinned(tpl.scene);
       const eMats = cloneActorMaterials(eClone);
-      const ePivot = wrapAndGroundModel(
-        eClone,
-        pack.skin === "fantasy" ? 1.52 : isFlying ? 1.3 : 1.45,
-        pack.skin === "fantasy" ? 1.7 : isFlying ? 1.65 : 1.55,
-      );
+      const ePivot = wrapAndGroundModel(eClone, 1.52, 1.7);
       skinRootGroup.add(ePivot);
       const eRig = createAnimRig(eClone, tpl.roleClips);
       const unit: EnemyActor = {
@@ -2071,10 +1757,10 @@ export function createArena3DEngine(
         rig: eRig,
         mats: eMats,
         hitFlash: 0,
-        kind: isFlying ? "flying" : "walker",
+        kind: "walker",
         angle: 0,
         radius: 5,
-        baseY: isFlying ? 1.4 : 0,
+        baseY: 0,
         bobPhase: 0,
         bobSpeed: 2,
         orbitSpeed: 0.05,
@@ -2091,6 +1777,7 @@ export function createArena3DEngine(
         rotX: 0,
         rotY: 0,
         timer: 0,
+        bounced: false,
       };
       resetEnemy(unit, i, true);
       enemies.push(unit);
@@ -2219,8 +1906,14 @@ export function createArena3DEngine(
   let simTime = 0;
   let hitstopRemaining = 0;
   let trauma = 0;
+  let shakePhase = 0;
   let fovPunch = 0;
+  let camZoomPunch = 0;
+  let camRoll = 0;
   let heroAtkTimer = 0;
+  let heroLunge = 0;
+  let heroLungeDirX = 0;
+  let heroLungeDirZ = -1;
   let bossDropProgress = 0;
   let shardCursor = 0;
   let missShake = 0;
@@ -2235,6 +1928,8 @@ export function createArena3DEngine(
   const tmpStart = new THREE.Vector3();
   const tmpEnd = new THREE.Vector3();
   const tmpMid = new THREE.Vector3();
+  const camFocusOffset = new THREE.Vector3();
+  const camZoomDir = new THREE.Vector3();
 
   function spawnShards(x: number, y: number, z: number, count: number, colorHex: number): void {
     shardMat.color.setHex(colorHex);
@@ -2338,7 +2033,28 @@ export function createArena3DEngine(
     slot.maxLife = 0.28 + Math.random() * 0.1;
   }
 
-  function knockbackEnemies(count: number, power: number, burstColor: number): EnemyActor[] {
+  function kickHeroLunge(targetX: number, targetZ: number, strength: number): void {
+    if (reducedMotion) return;
+    const dx = targetX - HERO_BASE_X;
+    const dz = targetZ - HERO_BASE_Z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.01) {
+      heroLungeDirX = dx / len;
+      heroLungeDirZ = dz / len;
+    } else {
+      heroLungeDirX = 0;
+      heroLungeDirZ = -1;
+    }
+    heroLunge = Math.max(heroLunge, strength);
+    camFocusOffset.x = THREE.MathUtils.clamp(dx * 0.14, -0.45, 0.45);
+  }
+
+  function knockbackEnemies(
+    count: number,
+    power: number,
+    burstColor: number,
+    liftBias = 1.0,
+  ): EnemyActor[] {
     const alive = enemies.filter((e) => e.state === "alive");
     alive.sort((a, b) => a.radius - b.radius);
     const targets = alive.slice(0, Math.min(count, alive.length));
@@ -2347,12 +2063,13 @@ export function createArena3DEngine(
       if (tmpDir.lengthSq() < 0.01) tmpDir.set(Math.random() - 0.5, 0, -1);
       tmpDir.normalize();
       e.state = "knockback";
-      e.timer = 0.58 + Math.random() * 0.24;
-      e.vx = tmpDir.x * power * (0.85 + Math.random() * 0.35);
-      e.vy = 3.8 + Math.random() * 3.8;
-      e.vz = tmpDir.z * power * (0.85 + Math.random() * 0.35);
-      e.spinX = (Math.random() - 0.5) * 10;
-      e.spinY = (Math.random() - 0.5) * 10;
+      e.bounced = false;
+      e.timer = 0.72 + Math.random() * 0.24;
+      e.vx = tmpDir.x * power * (0.9 + Math.random() * 0.35);
+      e.vy = (4.2 + Math.random() * 3.8) * liftBias;
+      e.vz = tmpDir.z * power * (0.9 + Math.random() * 0.35);
+      e.spinX = (Math.random() - 0.5) * 11;
+      e.spinY = (Math.random() - 0.5) * 11;
       e.hitFlash = 0.14;
       applyActorHitFlash(e.mats, 1);
       e.rig.playOnce("death", "idle", 1.5);
@@ -2367,15 +2084,18 @@ export function createArena3DEngine(
     const hx = HERO_BASE_X;
     const hz = HERO_BASE_Z;
     heroAtkTimer = 0.58;
-    hitstopRemaining = reducedMotion ? 0 : 0.044;
+    hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_CRIT_MS / 1000;
     trauma = reducedMotion ? 0.08 : isCrit ? 0.72 : 0.56;
-    fovPunch = reducedMotion ? 0 : isCrit ? 4.8 : 3.6;
+    camZoomPunch = reducedMotion ? 0 : isCrit ? 0.68 : 0.45;
+    fovPunch = reducedMotion ? 0 : isCrit ? -2.8 : -2.0;
+    camRoll = reducedMotion ? 0 : (isCrit ? 1 : -1) * 0.018;
     const burstColor = bossHpRatio <= 0.35 ? 0xfef08a : isCrit ? 0xfb923c : p.bossGlow;
     flashLight.color.setHex(burstColor);
     flashLight.intensity = 14.5;
     flashLight.position.set(BOSS_BASE_X, 2.2, BOSS_BASE_Z + 0.5);
     heroRig?.playOnce("crit", "idle", 1.38);
     heroFacingTarget = Math.atan2(BOSS_BASE_X - hx, BOSS_BASE_Z - hz);
+    kickHeroLunge(BOSS_BASE_X, BOSS_BASE_Z, 0.95);
     bossRig?.playOnce("hit", "idle", 1.25);
     bossHitFlash = 0.18;
     applyActorHitFlash(bossMats, 1);
@@ -2384,7 +2104,7 @@ export function createArena3DEngine(
     spawnSlash(BOSS_BASE_X, 1.9, BOSS_BASE_Z + 0.4, 0xffffff, 0.65, 2.4, -Math.PI * 0.38, 0.32, -10.5);
     spawnRing(BOSS_BASE_X, BOSS_BASE_Z, burstColor, 6.8, 0.46);
     spawnShards(BOSS_BASE_X, 1.85, BOSS_BASE_Z, 22, burstColor);
-    knockbackEnemies(2, 9.5, burstColor);
+    knockbackEnemies(2, 10.5, burstColor, 1.15);
   }
 
   function triggerShieldBlock(): void {
@@ -2402,7 +2122,6 @@ export function createArena3DEngine(
     kind: ArenaAttackKind,
     opts?: { isCrit?: boolean; chargeRatio?: number; extraBurst?: boolean },
   ): void {
-    const p = zonePalette(skin, zoneIndex);
     const isCrit = Boolean(opts?.isCrit || kind === "crit");
     const extraBurst = Boolean(opts?.extraBurst);
     const charge = Math.max(0.15, Math.min(1, opts?.chargeRatio ?? 0.5));
@@ -2460,25 +2179,20 @@ export function createArena3DEngine(
     if (resolvedKind === "ult") {
       hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_ULT_MS / 1000;
       trauma = reducedMotion ? 0.1 : 1.0;
-      fovPunch = reducedMotion ? 0 : 7.0;
-      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.ultColor);
+      camZoomPunch = reducedMotion ? 0 : 0.9;
+      fovPunch = reducedMotion ? 0 : -3.6;
+      camRoll = reducedMotion ? 0 : 0.022;
+      flashLight.color.setHex(fantasyAccent);
       flashLight.intensity = 18;
       flashLight.position.set(hx, 3.0, -1.0);
       heroRig?.playOnce("ult", "idle", 1.25);
       heroFacingTarget = Math.atan2(BOSS_BASE_X - hx, BOSS_BASE_Z - hz);
+      kickHeroLunge(BOSS_BASE_X, BOSS_BASE_Z, 1.15);
 
-      const blasted = knockbackEnemies(enemies.length, 16.5, skin === "fantasy" ? fantasyAccent : p.ultColor);
-      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.ultColor, 12.5, 0.65);
-      spawnRing(BOSS_BASE_X, BOSS_BASE_Z, skin === "fantasy" ? fantasySecondary : p.ringColor, 10.5, 0.72);
-      if (skin === "mecha") {
-        missileMat.color.setHex(0xfde047);
-        spawnBeam(hx, 1.55, hz - 0.4, BOSS_BASE_X, 2.2, -12.0, 0.68, 0x7ceeff, 0.68);
-        spawnBeam(hx, 1.55, hz - 0.4, BOSS_BASE_X, 2.2, -12.0, 0.3, 0xffffff, 0.62);
-        for (let i = 0; i < 6; i++) {
-          const target = blasted[i % Math.max(1, blasted.length)];
-          if (target) spawnMissile(target.px, target.py + 0.9, target.pz, i % 2 === 0 ? -1 : 1);
-        }
-      } else if (heroClass === "mage") {
+      const blasted = knockbackEnemies(enemies.length, 16.5, fantasyAccent, 1.45);
+      spawnRing(hx, hz, fantasyAccent, 12.5, 0.65);
+      spawnRing(BOSS_BASE_X, BOSS_BASE_Z, fantasySecondary, 10.5, 0.72);
+      if (heroClass === "mage") {
         missileMat.color.setHex(0xc084fc);
         spawnBeam(BOSS_BASE_X - 1.2, 12.0, BOSS_BASE_Z + 0.4, BOSS_BASE_X - 1.2, 0.0, BOSS_BASE_Z + 0.4, 0.85, 0xc084fc, 0.75);
         spawnBeam(BOSS_BASE_X + 1.2, 12.0, BOSS_BASE_Z - 0.4, BOSS_BASE_X + 1.2, 0.0, BOSS_BASE_Z - 0.4, 0.85, 0x38bdf8, 0.75);
@@ -2504,14 +2218,16 @@ export function createArena3DEngine(
         spawnSlash(hx, 1.7, hz - 2.25, 0xfef08a, 0.85, 3.6, -Math.PI * 0.42, 0.52, -8.0);
       }
       bossRig?.playOnce("attack", "idle", 1.1);
-      spawnShards(BOSS_BASE_X, 2.1, BOSS_BASE_Z, 34, skin === "fantasy" ? fantasyAccent : p.ultColor);
+      spawnShards(BOSS_BASE_X, 2.1, BOSS_BASE_Z, 34, fantasyAccent);
       return;
     }
 
     if (resolvedKind === "arcane") {
-      hitstopRemaining = reducedMotion ? 0 : 0.058;
+      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_ARCANE_MS / 1000;
       trauma = reducedMotion ? 0.08 : isCrit ? 0.95 : 0.85;
-      fovPunch = reducedMotion ? 0 : isCrit ? 6.6 : 5.8;
+      camZoomPunch = reducedMotion ? 0 : isCrit ? 0.88 : 0.72;
+      fovPunch = reducedMotion ? 0 : isCrit ? -3.4 : -2.6;
+      camRoll = reducedMotion ? 0 : -0.02;
       flashLight.color.setHex(0xc084fc);
       flashLight.intensity = 15.5;
       flashLight.position.set(hx, 2.8, -1.6);
@@ -2521,10 +2237,12 @@ export function createArena3DEngine(
         Math.max(6, Math.ceil(enemies.length * 0.85)),
         15.5,
         0xc084fc,
+        1.38,
       );
       const t0 = blasted[0] ?? { px: -1.1, py: 0.9, pz: -3.2 };
       const t1 = blasted[1] ?? { px: 1.2, py: 0.9, pz: -3.6 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      kickHeroLunge(t0.px, t0.pz, 0.85);
       // Dual elemental star pillars + gold core
       spawnBeam(t0.px, 11.2, t0.pz, t0.px, 0.0, t0.pz, 0.68, 0xc084fc, 0.62);
       spawnBeam(t1.px, 11.2, t1.pz, t1.px, 0.0, t1.pz, 0.68, 0x38bdf8, 0.62);
@@ -2545,9 +2263,11 @@ export function createArena3DEngine(
     }
 
     if (resolvedKind === "iaido") {
-      hitstopRemaining = reducedMotion ? 0 : 0.048;
+      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_IAIDO_MS / 1000;
       trauma = reducedMotion ? 0.06 : isCrit ? 0.78 : 0.62;
-      fovPunch = reducedMotion ? 0 : isCrit ? 5.4 : 4.4;
+      camZoomPunch = reducedMotion ? 0 : isCrit ? 0.72 : 0.56;
+      fovPunch = reducedMotion ? 0 : isCrit ? -3.0 : -2.2;
+      camRoll = reducedMotion ? 0 : 0.022;
       flashLight.color.setHex(0x38e8ff);
       flashLight.intensity = 13.5;
       flashLight.position.set(hx, 2.1, hz - 2.4);
@@ -2555,11 +2275,13 @@ export function createArena3DEngine(
 
       const blasted = knockbackEnemies(
         Math.max(4, Math.floor(enemies.length * 0.65)),
-        14.2,
+        15.0,
         0x38e8ff,
+        0.95,
       );
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      kickHeroLunge(t0.px, t0.pz, 1.05);
       // High-speed crossed X lightning slashes + horizontal blink-cut beam
       spawnSlash(hx, 1.35, hz - 2.2, 0x38e8ff, 0.8, 2.95, Math.PI * 0.34, 0.3, 15.5);
       spawnSlash(hx, 1.5, hz - 2.2, 0xfde047, 0.8, 2.8, -Math.PI * 0.34, 0.3, -15.5);
@@ -2572,9 +2294,11 @@ export function createArena3DEngine(
     }
 
     if (resolvedKind === "purify") {
-      hitstopRemaining = reducedMotion ? 0 : 0.035;
+      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_CRIT_MS / 1000;
       trauma = reducedMotion ? 0.05 : isCrit ? 0.58 : 0.42;
-      fovPunch = reducedMotion ? 0 : isCrit ? 3.8 : 2.6;
+      camZoomPunch = reducedMotion ? 0 : isCrit ? 0.52 : 0.36;
+      fovPunch = reducedMotion ? 0 : isCrit ? -2.2 : -1.5;
+      camRoll = reducedMotion ? 0 : -0.012;
       flashLight.color.setHex(0xfef08a);
       flashLight.intensity = 11.5;
       flashLight.position.set(hx, 2.6, hz - 2.2);
@@ -2582,11 +2306,13 @@ export function createArena3DEngine(
 
       const blasted = knockbackEnemies(
         Math.min(5, Math.max(4, Math.floor(enemies.length * 0.55))),
-        11.5,
+        11.8,
         0xfef08a,
+        1.16,
       );
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      kickHeroLunge(t0.px, t0.pz, 0.72);
       // Golden purifying pillar + expanding holy seal ring
       spawnBeam(t0.px, 10.2, t0.pz, t0.px, 0.0, t0.pz, 0.52, 0xfef08a, 0.44);
       spawnBeam(t0.px, 10.2, t0.pz, t0.px, 0.0, t0.pz, 0.2, 0xffffff, 0.4);
@@ -2599,15 +2325,17 @@ export function createArena3DEngine(
     if (resolvedKind === "phrase-step") {
       const stepColor = charge >= 0.7 ? 0xfbbf24 : charge >= 0.45 ? 0xa855f7 : 0x38bdf8;
       trauma = reducedMotion ? 0 : 0.16 + charge * 0.16;
-      fovPunch = reducedMotion ? 0 : 0.9 + charge * 1.1;
+      camZoomPunch = reducedMotion ? 0 : 0.18 + charge * 0.16;
+      fovPunch = reducedMotion ? 0 : -(0.6 + charge * 0.8);
       flashLight.color.setHex(stepColor);
       flashLight.intensity = 6.5 + charge * 3.5;
       flashLight.position.set(hx, 1.9, hz - 1.2);
       heroRig?.playOnce("attack", "idle", 1.38);
 
-      const blasted = knockbackEnemies(isCrit ? 2 : 1, 7.8, stepColor);
+      const blasted = knockbackEnemies(isCrit ? 2 : 1, 8.2, stepColor, 1.05);
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
+      kickHeroLunge(t0.px, t0.pz, 0.42);
       spawnRing(hx, hz, stepColor, 2.2 + charge * 2.4, 0.34);
       spawnBeam(hx + 0.18, 1.45, hz - 0.35, t0.px, t0.py + 0.9, t0.pz, 0.09 + charge * 0.06, stepColor, 0.22);
       spawnShards(t0.px, t0.py + 0.95, t0.pz, 8 + Math.round(charge * 6), stepColor);
@@ -2615,18 +2343,21 @@ export function createArena3DEngine(
     }
 
     if (resolvedKind === "basic") {
+      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_BASIC_MS / 1000;
       trauma = reducedMotion ? 0 : isCrit ? 0.24 : 0.16;
-      fovPunch = reducedMotion ? 0 : isCrit ? 1.4 : 0.8;
-      const basicColor = skin === "fantasy" ? fantasySecondary : 0x7dd3fc;
+      camZoomPunch = reducedMotion ? 0 : isCrit ? 0.22 : 0.12;
+      fovPunch = reducedMotion ? 0 : isCrit ? -1.0 : -0.5;
+      const basicColor = fantasySecondary;
       flashLight.color.setHex(basicColor);
       flashLight.intensity = isCrit ? 5.6 : 4.2;
       flashLight.position.set(hx, 1.8, hz - 1.4);
       heroRig?.playOnce("attack", "idle", 1.5);
 
-      const blasted = knockbackEnemies(isCrit ? 2 : 1, 7.5, basicColor);
+      const blasted = knockbackEnemies(isCrit ? 2 : 1, 7.8, basicColor, 1.0);
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
-      if (skin === "mecha" || heroClass === "mage") {
+      kickHeroLunge(t0.px, t0.pz, 0.38);
+      if (heroClass === "mage") {
         spawnBeam(hx + 0.25, 1.4, hz - 0.35, t0.px, t0.py + 0.9, t0.pz, 0.08, basicColor, 0.17);
       } else {
         spawnSlash(hx, 1.32, hz - 1.9, basicColor, 0.48, 1.55, Math.PI * 0.4, 0.18, 9.5);
@@ -2638,26 +2369,22 @@ export function createArena3DEngine(
 
     // Heavy (chars track / full-code short fallback / legacy hit & crit)
     if (isCrit) {
-      hitstopRemaining = reducedMotion ? 0 : 0.038;
+      hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_CRIT_MS / 1000;
       trauma = reducedMotion ? 0.05 : 0.52;
-      fovPunch = reducedMotion ? 0 : 3.2;
-      flashLight.color.setHex(skin === "fantasy" ? fantasyAccent : p.heroGlow);
+      camZoomPunch = reducedMotion ? 0 : 0.55;
+      fovPunch = reducedMotion ? 0 : -2.4;
+      camRoll = reducedMotion ? 0 : 0.016;
+      flashLight.color.setHex(fantasyAccent);
       flashLight.intensity = 10.0;
       flashLight.position.set(hx, 2.2, hz - 2.0);
       heroRig?.playOnce("crit", "idle", 1.35);
 
-      const blasted = knockbackEnemies(5, 12.0, skin === "fantasy" ? fantasyAccent : p.heroGlow);
+      const blasted = knockbackEnemies(5, 12.6, fantasyAccent, 1.18);
       const t0 = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
       heroFacingTarget = Math.atan2(t0.px - hx, t0.pz - hz);
-      spawnRing(hx, hz, skin === "fantasy" ? fantasyAccent : p.heroGlow, 5.2, 0.38);
-      if (skin === "mecha") {
-        missileMat.color.setHex(0xfde047);
-        spawnBeam(hx - 0.35, 1.45, hz - 0.3, t0.px, t0.py + 0.9, t0.pz, 0.18, 0x38e8ff, 0.32);
-        spawnBeam(hx + 0.35, 1.45, hz - 0.3, t0.px + 0.6, t0.py + 1.0, t0.pz, 0.18, 0x38e8ff, 0.32);
-        for (let i = 0; i < Math.min(3, blasted.length); i++) {
-          spawnMissile(blasted[i].px, blasted[i].py + 0.9, blasted[i].pz, i % 2 === 0 ? -1 : 1);
-        }
-      } else if (heroClass === "mage") {
+      kickHeroLunge(t0.px, t0.pz, 0.78);
+      spawnRing(hx, hz, fantasyAccent, 5.2, 0.38);
+      if (heroClass === "mage") {
         missileMat.color.setHex(0xc084fc);
         spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px, t0.py + 0.9, t0.pz, 0.18, 0xa855f7, 0.34);
         spawnBeam(hx + 0.25, 1.55, hz - 0.4, t0.px + 0.5, t0.py + 1.1, t0.pz, 0.1, 0x38bdf8, 0.3);
@@ -2679,20 +2406,20 @@ export function createArena3DEngine(
       return;
     }
 
-    hitstopRemaining = reducedMotion ? 0 : 0.016;
+    hitstopRemaining = reducedMotion ? 0 : ARENA_3D_TUNING.HITSTOP_HEAVY_MS / 1000;
     trauma = reducedMotion ? 0 : 0.3;
-    fovPunch = reducedMotion ? 0 : 1.8;
-    const hitColor = skin === "fantasy" ? fantasyAccent : p.accentColor;
+    camZoomPunch = reducedMotion ? 0 : 0.22;
+    fovPunch = reducedMotion ? 0 : -1.2;
+    const hitColor = fantasyAccent;
     flashLight.color.setHex(hitColor);
     flashLight.intensity = 6.8;
     flashLight.position.set(hx, 2.0, hz - 1.5);
     heroRig?.playOnce("attack", "idle", 1.35);
-    const blasted = knockbackEnemies(3, 9.5, hitColor);
+    const blasted = knockbackEnemies(3, 9.8, hitColor, 1.0);
     const tgt = blasted[0] ?? { px: 0, py: 0.9, pz: -3.2 };
     heroFacingTarget = Math.atan2(tgt.px - hx, tgt.pz - hz);
-    if (skin === "mecha") {
-      spawnBeam(hx + 0.32, 1.35, hz - 0.35, tgt.px, tgt.py + 0.9, tgt.pz, 0.12, 0x38e8ff, 0.24);
-    } else if (heroClass === "mage") {
+    kickHeroLunge(tgt.px, tgt.pz, 0.55);
+    if (heroClass === "mage") {
       spawnBeam(hx + 0.25, 1.55, hz - 0.4, tgt.px, tgt.py + 0.9, tgt.pz, 0.14, 0xa855f7, 0.24);
     } else if (heroClass === "barbarian") {
       spawnSlash(hx, 1.3, hz - 2.0, 0xf97316, 0.74, 2.35, Math.PI * 0.46, 0.3, 7.5);
@@ -2721,7 +2448,9 @@ export function createArena3DEngine(
       frozen &&
       !needsStaticRender &&
       trauma <= 0.001 &&
-      fovPunch <= 0.001 &&
+      Math.abs(fovPunch) <= 0.001 &&
+      camZoomPunch <= 0.001 &&
+      Math.abs(camRoll) <= 0.0005 &&
       missShake <= 0.001 &&
       flashLight.intensity <= 0.001
     ) {
@@ -2731,9 +2460,17 @@ export function createArena3DEngine(
     const rawDt = Math.min(0.05, Math.max(0.0001, timer.getDelta()));
 
     trauma = Math.max(0, trauma - rawDt * ARENA_3D_TUNING.TRAUMA_DECAY);
-    fovPunch = Math.max(0, fovPunch - rawDt * 18);
+    fovPunch =
+      fovPunch > 0
+        ? Math.max(0, fovPunch - rawDt * 18)
+        : Math.min(0, fovPunch + rawDt * 16);
+    camZoomPunch = Math.max(0, camZoomPunch - rawDt * 3.8);
+    camRoll *= Math.max(0, 1 - rawDt * 10);
+    camFocusOffset.x *= Math.max(0, 1 - rawDt * 4.2);
+    heroLunge = Math.max(0, heroLunge - rawDt * 4.8);
     missShake = Math.max(0, missShake - rawDt);
     flashLight.intensity = Math.max(0, flashLight.intensity - rawDt * 28);
+    shakePhase += rawDt;
 
     const effectiveDt = paused || document.hidden
       ? 0
@@ -2745,10 +2482,10 @@ export function createArena3DEngine(
     }
     simTime += effectiveDt;
 
-    // Flicker torch/accent lights subtly
+    // Flicker torch lights subtly
     const flicker = Math.sin(simTime * 11.5) * 1.4 + Math.cos(simTime * 19.0) * 0.7;
-    propLightA.intensity = 12 + (skin === "fantasy" ? flicker : 0);
-    propLightB.intensity = 12 - (skin === "fantasy" ? flicker * 0.8 : 0);
+    propLightA.intensity = 12 + flicker;
+    propLightB.intensity = 12 - flicker * 0.8;
 
     // Smooth 4-zone atmospheric palette transition (zero per-frame allocations)
     const zoneLerp = Math.min(1, rawDt * 2.6);
@@ -2770,15 +2507,13 @@ export function createArena3DEngine(
       feverAuraMesh.visible = true;
       feverAuraMesh.position.set(HERO_BASE_X, 0.08, HERO_BASE_Z);
       const feverColor =
-        skin === "mecha"
-          ? 0x22e8ff
-          : heroClass === "mage"
-            ? 0xc084fc
-            : heroClass === "barbarian"
-              ? 0xf97316
-              : heroClass === "rogue"
-                ? 0x34d399
-                : 0xfbbf24;
+        heroClass === "mage"
+          ? 0xc084fc
+          : heroClass === "barbarian"
+            ? 0xf97316
+            : heroClass === "rogue"
+              ? 0x34d399
+              : 0xfbbf24;
       feverAuraMat.color.setHex(feverColor);
       feverAuraMat.opacity = 0.56 + Math.sin(simTime * 4.2) * 0.16;
       const scVal = 1.0 + Math.sin(simTime * 3.8) * 0.08;
@@ -2788,38 +2523,59 @@ export function createArena3DEngine(
       feverAuraMesh.visible = false;
     }
 
-    // Closer 3/4 heroic action camera framing
+    // Dynamic 3/4 heroic action camera & portrait mobile framing
     const aspect = viewW / viewH;
     const isNarrow = aspect < 1.35;
+    let baseFov: number = ARENA_3D_TUNING.FOV_DESKTOP;
     if (isNarrow) {
-      baseCamPos.set(2.1 + (bossActive ? 0.5 : 0), 4.5 + (bossActive ? 0.9 : 0), 7.8 + (bossActive ? 1.8 : 0));
-      baseLookAt.set(0.0, bossActive ? 1.75 : 1.15, bossActive ? -1.4 : -0.8);
-    } else if (bossActive) {
-      baseCamPos.set(2.4, 5.1, 10.0);
-      baseLookAt.set(0.0, 1.7, -1.5);
+      const portraitFactor = THREE.MathUtils.clamp((1.35 - aspect) / 0.65, 0, 1);
+      baseFov = THREE.MathUtils.lerp(
+        ARENA_3D_TUNING.FOV_MOBILE,
+        ARENA_3D_TUNING.FOV_PORTRAIT_MAX,
+        portraitFactor,
+      );
+      baseCamPos.set(
+        1.95 + (bossActive ? 0.45 : 0),
+        4.7 + portraitFactor * 0.65 + (bossActive ? 0.85 : 0),
+        8.2 + portraitFactor * 1.45 + (bossActive ? 1.7 : 0),
+      );
+      baseLookAt.set(0.0, bossActive ? 1.6 : 1.15 - portraitFactor * 0.12, bossActive ? -1.45 : -0.85);
     } else {
-      baseCamPos.set(1.9, 4.6, 8.4);
-      baseLookAt.set(0.0, 1.3, -1.0);
+      const breathX = reducedMotion ? 0 : Math.sin(simTime * 0.85) * 0.08;
+      const feverY = feverActive ? -0.18 : 0;
+      const feverZ = feverActive ? -0.35 : 0;
+      if (bossActive) {
+        baseCamPos.set(2.4 + breathX, 5.1 + feverY, 10.0 + feverZ);
+        baseLookAt.set(0.0, 1.7, -1.5);
+      } else {
+        baseCamPos.set(1.9 + breathX, 4.6 + feverY, 8.4 + feverZ);
+        baseLookAt.set(0.0, 1.3, -1.0);
+      }
     }
     curCamPos.lerp(baseCamPos, Math.min(1, rawDt * 4.5));
     curLookAt.lerp(baseLookAt, Math.min(1, rawDt * 4.5));
 
-    const shakeAmt = trauma * trauma * (reducedMotion ? 0.08 : 0.42);
+    const shakeAmt = trauma * trauma * (reducedMotion ? 0.06 : 0.38);
+    const sx = (Math.sin(shakePhase * 43) * 0.65 + Math.cos(shakePhase * 71) * 0.35) * shakeAmt;
+    const sy = (Math.cos(shakePhase * 53) * 0.65 + Math.sin(shakePhase * 83) * 0.35) * shakeAmt;
+    camZoomDir.copy(curLookAt).sub(curCamPos).normalize();
     camera.position.set(
-      curCamPos.x + (Math.random() - 0.5) * shakeAmt,
-      curCamPos.y + (Math.random() - 0.5) * shakeAmt,
-      curCamPos.z,
+      curCamPos.x + camZoomDir.x * camZoomPunch + sx,
+      curCamPos.y + camZoomDir.y * camZoomPunch + sy,
+      curCamPos.z + camZoomDir.z * camZoomPunch,
     );
-    camera.lookAt(curLookAt);
-    const targetFov = (isNarrow ? ARENA_3D_TUNING.FOV_MOBILE : ARENA_3D_TUNING.FOV_DESKTOP) + fovPunch;
+    tmpDir.set(curLookAt.x + camFocusOffset.x, curLookAt.y, curLookAt.z);
+    camera.lookAt(tmpDir);
+    if (Math.abs(camRoll) > 0.0002) {
+      camera.rotateZ(camRoll);
+    }
+    const targetFov = baseFov + fovPunch;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = targetFov;
       camera.updateProjectionMatrix();
     }
 
-    skyRing.rotation.z += effectiveDt * 0.1;
-
-    // Hero animation & smooth rotation
+    // Hero animation, smooth rotation & attack lunge
     if (heroPivot && heroRig) {
       heroRig.update(effectiveDt);
       if (heroAtkTimer > 0) heroAtkTimer = Math.max(0, heroAtkTimer - effectiveDt);
@@ -2827,8 +2583,10 @@ export function createArena3DEngine(
       const goalYaw = heroAtkTimer > 0 ? heroFacingTarget : Math.PI * 0.82;
       const diff = Math.atan2(Math.sin(goalYaw - heroPivot.rotation.y), Math.cos(goalYaw - heroPivot.rotation.y));
       heroPivot.rotation.y += diff * Math.min(1, rawDt * 9);
-      heroPivot.position.x = HERO_BASE_X + (missShake > 0 ? Math.sin(simTime * 52) * 0.12 : 0);
-      heroPivot.position.z = HERO_BASE_Z;
+      const lungeWave = heroLunge * 0.68;
+      heroPivot.position.x =
+        HERO_BASE_X + heroLungeDirX * lungeWave + (missShake > 0 ? Math.sin(simTime * 52) * 0.12 : 0);
+      heroPivot.position.z = HERO_BASE_Z + heroLungeDirZ * lungeWave;
     }
 
     // Boss drop-in & menacing animation + hit-flash + HP ring color shift
@@ -2901,14 +2659,14 @@ export function createArena3DEngine(
         }
         e.px = Math.cos(e.angle) * e.radius;
         e.pz = Math.sin(e.angle) * e.radius + 0.1;
-        e.py = e.kind === "flying" ? e.baseY + Math.sin(simTime * e.bobSpeed + e.bobPhase) * 0.2 : 0;
+        e.py = 0;
         e.rotX = 0;
         e.rotY = Math.atan2(HERO_BASE_X - e.px, HERO_BASE_Z - e.pz);
         e.pivot.position.set(e.px, e.py, e.pz);
         e.pivot.rotation.set(0, e.rotY, 0);
         e.pivot.scale.setScalar(e.scale);
         tmpPos.set(e.px, 0.025, e.pz);
-        tmpScale.setScalar(e.kind === "flying" ? 0.72 : 1.0);
+        tmpScale.setScalar(1.0);
         tmpQuat.identity();
         tmpMat.compose(tmpPos, tmpQuat, tmpScale);
         contactShadowMesh.setMatrixAt(i, tmpMat);
@@ -2917,12 +2675,21 @@ export function createArena3DEngine(
         e.px += e.vx * effectiveDt;
         e.py += e.vy * effectiveDt;
         e.pz += e.vz * effectiveDt;
-        e.vy -= 13.5 * effectiveDt;
+        e.vy -= 15.2 * effectiveDt;
+        if (!e.bounced && e.py <= 0 && e.vy < -2.4) {
+          e.bounced = true;
+          e.py = 0.02;
+          e.vy = -e.vy * 0.36;
+          e.vx *= 0.68;
+          e.vz *= 0.68;
+          e.spinX *= 0.6;
+          spawnShards(e.px, 0.12, e.pz, 4, targetPalette.accentColor);
+        }
         e.rotX += e.spinX * effectiveDt;
         e.rotY += e.spinY * effectiveDt;
         e.pivot.position.set(e.px, Math.max(0, e.py), e.pz);
         e.pivot.rotation.set(e.rotX, e.rotY, 0);
-        e.pivot.scale.setScalar(Math.max(0.01, e.scale * Math.min(1, e.timer * 2.2)));
+        e.pivot.scale.setScalar(Math.max(0.01, e.scale * Math.min(1, e.timer / 0.26)));
         tmpPos.set(0, -30, 0);
         tmpScale.setScalar(0.0001);
         tmpQuat.identity();
@@ -3097,10 +2864,6 @@ export function createArena3DEngine(
   });
 
   return {
-    setSkin: (nextSkin) => {
-      if (disposed || nextSkin === skin) return;
-      requestSkinLoad(nextSkin);
-    },
     setHeroClass: (nextHero) => {
       if (disposed || nextHero === heroClass) return;
       requestHeroClass(nextHero);
@@ -3211,7 +2974,6 @@ export function createArena3DEngine(
       floorGeo.dispose();
       floorMat.dispose();
       rimRingGeo.dispose();
-      skyRingGeo.dispose();
       rimGlowMat.dispose();
       torchFlameGeo.dispose();
       torchFlameMat.dispose();
@@ -3226,7 +2988,6 @@ export function createArena3DEngine(
       bossRingMat.dispose();
       bossHaloGeo.dispose();
       bossHaloMat.dispose();
-      floorTexCache.mecha?.dispose();
       floorTexCache.fantasy?.dispose();
       moteGeo.dispose();
       moteMat.dispose();
