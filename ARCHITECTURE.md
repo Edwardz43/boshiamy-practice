@@ -112,12 +112,12 @@ boshiamy-practice/
 ├── src/
 │   ├── main.tsx                # 應用程式掛載、主題初始化與 SW 註冊
 │   ├── App.tsx                 # 主殼層與核心練習模式（字根／常用字／簡碼／限時）、內建前 1000 常用字與字根資料
-│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、純奇幻地城＋4 職業快切、獨立背景戰鼓 BGM 開關、5 軌倍率徽章、字根／簡碼子篩選列、5 階 DDA 段位徽章與循環鈕、招式標籤、高對比浮動打擊飄字、詞彙多字格、錯題卷軸／戰績卷軸入口與錯題復仇戰流程，手機零 <input>）
+│   ├── BattleArena3D.tsx       # v2.0 蝦米無雙 3D 戰鬥競技場主元件（lazy chunk，進場「備戰中」待命畫面與「開始戰鬥」按鈕、純奇幻地城＋4 職業快切、獨立背景戰鼓 BGM 開關、6 軌倍率徽章、字根／簡碼子篩選列、5 階 DDA 段位徽章與循環鈕、招式與三段魔王分類標籤、背景預載 liu-table.json、跨局 recentBossKeysRef 防重複、高對比浮動打擊飄字、詞彙多字格、錯題卷軸／戰績卷軸入口與錯題復仇戰流程，手機零 <input>）
 │   ├── ArenaMistakeScroll.tsx  # v2.0 原生 <dialog> 錯題檢討卷軸（本局／近期雙分頁、KeycapBreakdown 錯鍵比對、SimpHintBar 簡體拆碼、生字本／查碼／單筆移出／批次收藏與啟動復仇戰，零 <input>）
 │   ├── ArenaHistoryScroll.tsx  # v2.0 原生 <dialog> 戰績卷軸（無雙戰功 6 格、今日進度條、7／30 日趨勢 SVG 圖、12 週熱圖、26 鍵弱點熱區圖與 BSM1: 跨裝置同步／JSON 備份，暫停戰鬥不卸載 3D 舞台，手機零 <input>）
 │   ├── arenaMistakeLogic.ts    # v2.0 錯題收錄、跨局持久化（上限 60 筆、防原型污染／長度截斷）、簡碼與別碼拆分、復仇題轉換與佇列推進／輪替純邏輯
 │   ├── arena3dEngine.ts        # Three.js 0.188.0 3D 渲染引擎（純奇幻 GLB 載入、SkeletonUtils、武器過濾、六階差異化招式 VFX、卡肉頓幀 hit-stop、英雄前衝 lunge、擊飛落地彈跳、動態推鏡／傾角／雙正弦 trauma 震動、直式手機視角 FOV 52→62 自適應、物件池、Bloom 與 Canvas 2D 回退）
-│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、5 軌題庫與招式威力階層、rootFocus/shortFocus 專攻篩選、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算、BGM 偏好與 Boss 必殺）
+│   ├── arenaLogic.ts           # v2.0 競技場純邏輯（ready/playing/paused/gameover 狀態機與 startArenaBattle、4 職業、6 軌題庫與招式威力階層、rootFocus/shortFocus 專攻篩選、5 階武道段位雙軸平滑 DDA、scoreCharDifficulty 難度評分、三段分類魔王出題 ArenaBossCategory、正規化前綴去重鍵 buildRecentKeySet、跨局 recentBossKeys 持久化上限 30 筆、日常進階字 187 字／零懲罰魔王硬字 194 字排除麤龘分流、4 連快多階跳級、慢字追蹤、歷史冷啟動估算、BGM 偏好與 Boss 必殺）
 │   ├── arenaAudio.ts           # 共用 Web Audio API 管線的 3D 競技場六階招式合成音效與獨立開關之程序化地城低頻氛圍＋戰鼓 BGM 引擎（支援 4 區音高與 standby／normal／high 強度切換、低通濾波回退與 iOS AudioSession 計數）
 │   ├── haptics.ts              # 觸覺震動共用模組（boshiamy-haptic-v1 持久化，支援 key／hit／crit／ult／miss 震動節奏，iOS Safari 安全 no-op）
 │   ├── index.css               # 全域樣式、四套主題 CSS 變數、黑曜金手機鍵盤按壓回饋與 RWD 佈局
@@ -275,6 +275,7 @@ boshiamy-practice/
    - **蝦米無雙 3D 玩法深化（v2.0，`dev` 分支）**：
      - **4 大職業專屬被動與音色**：聖騎士「聖光護盾」（8 連斬凝盾抵擋扣心保留半數連斬）、魔導師「奧術迴響」（每 2 次爆擊／居合／完詞雙連爆 +35% 擊破與 +1 氣＋星彈追加）、狂戰士「血怒狂擊」（連斬疊傷最高 +40%、殘血／護心 15 連斬再 +25%）、暗影遊俠「疾風破綻」（爆擊窗 +35%、每 3 次爆擊影襲追擊）；備戰畫面即時呈現被動說明，`arenaAudio.ts` 為 4 職業合成獨立打擊音色，並新增破盾、覺醒、秘寶與護盾格擋音效。
      - **3 段破盾魔王戰＋4 區地城氛圍平滑轉場**：魔王改為 3 段護盾血條（`破甲 → 壓制 → 必殺終結`，免扣心且破盾失誤依進度保留 5／7／9 氣）；每奪一旗自動平滑轉場地城光影與天空（聖焰中庭 → 秘法星殿 → 霜盾玄廊 → 晨曦聖域，零額外 draw call）；敵軍與魔王採用獨立複製材質（隨場景卸載完整 dispose）實現受擊閃白（hit flash）。
+     - **三階段魔王分類出題與跨局防重複（`ArenaBossCategory`）**：解除弱點池覆蓋 `bossChars` 的鎖死問題，將 3 格魔王血量依軌道分段出題——**1/3 破甲擊**（`chars`／`raid`／`weak`／`roots`：未冷卻弱點狙擊或 3–4 碼常用破甲字；`short`：需背簡碼優先；`phrases`：二字詞）、**2/3 壓制破盾**（`chars`／`weak`／`roots`：進階生活字 187 字；`raid`／`phrases`：二字詞連擊 128 詞；`short`：二碼簡碼）、**3/3 必殺終結**（`phrases`：三至四字成語奧義；其餘軌道：多筆畫魔王漢字 194 字，排除 `麤`／`龘`）；同步修正 `buildRecentKeySet` 正規化去重鍵（修復 `boss:`／`boss-phrase:`／`raid:`／`elite:`／`weak:` 前綴對不上的失效 bug）、一般近期清單擴為 16 筆、新增跨局持久化之獨立 `recentBossKeys`（`boshiamy-arena-boss-recent-v1`，上限 30 筆），並於元件掛載時背景預載 `liu-table.json`；戰場標籤同步顯示精簡階段分類（如 `👑 1/3 弱點破甲`、`💥 3/3 魔王必殺`）。
      - **第 6 軌「副本混戰」與無雙覺醒**：軌道列擴充 `副本`（`raid`，窄螢幕可橫向滑動零溢位），循環常用字清怪 → 弱點（有則穿插）→ 紫金光環菁英簡碼破綻 → 3 段魔王戰（第 2 段為 2 字詞彙壓制）；15 連斬觸發「無雙覺醒」（`×1.35` 擊破與英雄腳下脈動光環，生命聖杯於護心模式降至 10 連斬）。
      - **「秘寶三選一」暫停式無壓力構築**：8 件可疊加秘寶（最高 Lv.3：疾風羽毛／戰神印記／聚能水晶／聖光盾紋／破城重錘爆擊 2 點破盾／拔刀古卷／奧義星盤／生命聖杯）；奪旗後自動暫停題目倒數與 3D 敵軍並鎖住非 `1`/`2`/`3` 按鍵（移除 8 秒強制倒數，領取後重設當題計時），桌機維持舞台底部浮動條（零 `backdrop-filter`、鍵盤 `1`／`2`／`3` 秒選），手機則於工作區中央展開寬敞垂直單欄卡片完整顯示敘述；已收集秘寶顯示於桌機左 HUD／手機左下角秘寶腰帶與結算卡。
    - **蝦米無雙 3D 戰鬥手感、地城氛圍 BGM、手機調優與移除機甲主題（v2.0，`dev` 分支）**：

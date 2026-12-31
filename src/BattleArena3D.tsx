@@ -41,12 +41,15 @@ import {
   drawRelicChoices,
   getRelicSpec,
   loadArenaBgmOn,
+  loadArenaBossRecent,
   loadArenaDda,
   loadArenaPrefs,
+  pushArenaBossRecent,
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
   saveArenaBgmOn,
+  saveArenaBossRecent,
   saveArenaDda,
   saveArenaPref,
   setArenaDiffMode,
@@ -227,6 +230,7 @@ export default function BattleArena3D(props: {
   const engineRef = useRef<ArenaEngineHandle | null>(null);
   const questionIdRef = useRef(1);
   const recentKeysRef = useRef<string[]>([]);
+  const recentBossKeysRef = useRef<string[]>(loadArenaBossRecent(safeGetItem));
   const questionStartRef = useRef<number>(Date.now());
   const bannerSeqRef = useRef(1);
   const bannerTimerRef = useRef<number | null>(null);
@@ -242,27 +246,10 @@ export default function BattleArena3D(props: {
   stateRef.current = state;
 
   const [phraseTable, setPhraseTable] = useState<Table | null>(null);
-  const topCharSet = useMemo(() => new Set(chars.map((c) => c.c)), [chars]);
-  const hasOutOfTopWeakChars = useMemo(() => {
-    for (const [ch, cnt] of Object.entries(missChars)) {
-      if (cnt > 0 && !topCharSet.has(ch)) return true;
-    }
-    for (const ch of wordbook) {
-      if (ch && !topCharSet.has(ch)) return true;
-    }
-    return false;
-  }, [missChars, wordbook, topCharSet]);
 
-  // Lazy-load liu-table.json for phrases track, Lv.4/5 pools, OR non-top-1000 weak chars
+  // Preload liu-table.json in background on mount so all tracks and boss stages access full pools
   useEffect(() => {
-    if (
-      (state.track !== "phrases" &&
-        state.dda.tier < 4 &&
-        !(state.track === "weak" && hasOutOfTopWeakChars)) ||
-      phraseTable
-    ) {
-      return;
-    }
+    if (phraseTable) return;
     let alive = true;
     loadTable()
       .then((tbl) => {
@@ -274,7 +261,7 @@ export default function BattleArena3D(props: {
     return () => {
       alive = false;
     };
-  }, [state.track, state.dda.tier, hasOutOfTopWeakChars, phraseTable]);
+  }, [phraseTable]);
 
   // Persist DDA state & sync 3D enemy speed multiplier
   useEffect(() => {
@@ -485,7 +472,7 @@ export default function BattleArena3D(props: {
   }, []);
 
   const pushRecent = useCallback((key: string) => {
-    recentKeysRef.current = [key, ...recentKeysRef.current.filter((k) => k !== key)].slice(0, 10);
+    recentKeysRef.current = [key, ...recentKeysRef.current.filter((k) => k !== key)].slice(0, 16);
   }, []);
 
   const drawNext = useCallback(
@@ -523,6 +510,7 @@ export default function BattleArena3D(props: {
         isMobile: isTouch,
         isBossUlt: Boolean(opts?.isBossUlt),
         recentKeys: recentKeysRef.current,
+        recentBossKeys: recentBossKeysRef.current,
         skin: "fantasy",
         heroClass: opts?.heroClass ?? cur.heroClass,
         relics: opts?.relics ?? cur.relics,
@@ -531,6 +519,10 @@ export default function BattleArena3D(props: {
         raidStep: opts?.raidStep ?? cur.raidStep,
       });
       pushRecent(draw.key);
+      if (draw.question.isBossUlt) {
+        recentBossKeysRef.current = pushArenaBossRecent(recentBossKeysRef.current, draw.key);
+        saveArenaBossRecent(safeSetItem, recentBossKeysRef.current);
+      }
       questionStartRef.current = Date.now();
       setQuestion(draw.question);
       setTyped("");
@@ -1620,11 +1612,32 @@ export default function BattleArena3D(props: {
     !question.isBossUlt &&
     Boolean(question.shortCodes && question.shortCodes.length > 0);
   const isLongPhrase = Boolean(question.phraseChars && question.phraseChars.length >= 3);
-  const skillPillLabel = question.isBossUlt
-    ? `${activeSkillSpec.icon} ${activeSkillSpec.name}`
-    : isLongPhrase
-      ? "🌟 絕世奧義 3.5×"
-      : `${activeSkillSpec.icon} ${activeSkillSpec.name} ${activeSkillSpec.multLabel}`;
+  const skillPillLabel = (() => {
+    if (question.isBossUlt) {
+      const step = question.bossStep ?? 1;
+      const max = state.bossMaxHp || 3;
+      switch (question.bossCategory) {
+        case "weak":
+          return `👑 ${step}/${max} 弱點破甲`;
+        case "common":
+          return `👑 ${step}/${max} 常用破甲`;
+        case "short":
+          return `👑 ${step}/${max} 簡碼${step === 1 ? "破甲" : "壓制"}`;
+        case "advanced":
+          return `👑 ${step}/${max} 進階壓制`;
+        case "phrase":
+          return `👑 ${step}/${max} 詞彙${step === 1 ? "破甲" : "壓制"}`;
+        case "idiom":
+          return `💥 ${step}/${max} 成語必殺`;
+        case "hard":
+          return `💥 ${step}/${max} 魔王必殺`;
+        default:
+          return `${activeSkillSpec.icon} ${activeSkillSpec.name}`;
+      }
+    }
+    if (isLongPhrase) return "🌟 絕世奧義 3.5×";
+    return `${activeSkillSpec.icon} ${activeSkillSpec.name} ${activeSkillSpec.multLabel}`;
+  })();
 
   const sessionUnresolved = useMemo(() => countUnresolvedMistakes(sessionMistakes), [sessionMistakes]);
   const recentUnresolved = useMemo(() => countUnresolvedMistakes(recentMistakes), [recentMistakes]);

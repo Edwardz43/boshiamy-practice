@@ -518,13 +518,15 @@ for (let i = 0; i < 120; i++) {
   }
 }
 assert.ok(dailyAdvHits > 0, "expected Lv.5 normal wave to blend in dailyAdvancedChars");
-// Boss ultimate at Lv.5 draws from bossHardChars and never 麤/龘
+// Boss ultimate at Lv.5 Stage 3 draws from bossHardChars and never 麤/龘
 for (let i = 0; i < 60; i++) {
   const bq = drawNextArenaQuestion({
     id: 700 + i,
     data: { roots, chars, reps, phraseTable: liuTable, ddaTier: 5, track: "chars" },
     isMobile: false,
     isBossUlt: true,
+    bossHp: 1,
+    bossMaxHp: 3,
     rng: () => (i * 0.016) % 1,
   }).question;
   assert.ok(bossCharSet.has(bq.prompt), `Lv.5 boss ult expected BOSS_CHAR, got ${bq.prompt}`);
@@ -1182,5 +1184,193 @@ console.log("21. rootFocus & shortFocus sub-filters & prefs ok");
   );
 }
 console.log("22. raid waves, 4 class passives, fever awakening & relic stacking ok");
+
+// 23. 3-stage categorized boss pools, canonical key dedup & cross-boss anti-repeat
+{
+  const {
+    ARENA_BOSS_RECENT_KEY,
+    ARENA_BOSS_RECENT_LIMIT,
+    loadArenaBossRecent,
+    pushArenaBossRecent,
+    saveArenaBossRecent,
+  } = mod;
+
+  // 23a. chars track: Stage 1 (weak/common) -> Stage 2 (advanced) -> Stage 3 (hard BOSS_CHAR without 麤/龘)
+  const weakData = {
+    roots,
+    chars,
+    reps,
+    phraseTable: liuTable,
+    missChars: { 我: 3 },
+    wordbook: ["國"],
+    ddaTier: 2,
+    track: "chars",
+  };
+  const c1Weak = drawNextArenaQuestion({ id: 4001, data: weakData, isMobile: false, isBossUlt: true, bossHp: 3, bossMaxHp: 3, rng: () => 0.1 });
+  assert.equal(c1Weak.question.bossStep, 1);
+  assert.equal(c1Weak.question.bossCategory, "weak");
+  const c2 = drawNextArenaQuestion({ id: 4002, data: weakData, isMobile: false, isBossUlt: true, bossHp: 2, bossMaxHp: 3, rng: () => 0.2 });
+  assert.equal(c2.question.bossStep, 2);
+  assert.equal(c2.question.bossCategory, "advanced");
+  assert.ok(!["我", "國"].includes(c2.question.prompt), "Stage 2 must not be hijacked by small weakChars");
+  const c3 = drawNextArenaQuestion({ id: 4003, data: weakData, isMobile: false, isBossUlt: true, bossHp: 1, bossMaxHp: 3, rng: () => 0.3 });
+  assert.equal(c3.question.bossStep, 3);
+  assert.equal(c3.question.bossCategory, "hard");
+  assert.ok(bossCharSet.has(c3.question.prompt), `Stage 3 expected BOSS_CHAR, got ${c3.question.prompt}`);
+  assert.ok(c3.question.prompt !== "麤" && c3.question.prompt !== "龘");
+  assert.ok(!["我", "國"].includes(c3.question.prompt), "Stage 3 must not be hijacked by small weakChars");
+
+  // Once both weak chars are in recentBossKeys, Stage 1 falls back to common dramatic pool instead of repeating
+  const c1Fallback = drawNextArenaQuestion({
+    id: 4004,
+    data: weakData,
+    isMobile: false,
+    isBossUlt: true,
+    bossHp: 3,
+    bossMaxHp: 3,
+    recentBossKeys: ["boss:我", "boss:國"],
+    rng: () => 0.1,
+  });
+  assert.equal(c1Fallback.question.bossCategory, "common");
+  assert.ok(!["我", "國"].includes(c1Fallback.question.prompt));
+
+  // 23b. raid track: Stage 1 (weak/common) -> Stage 2 (2-char phrase) -> Stage 3 (hard)
+  const raidData = { ...weakData, track: "raid" };
+  const r1 = drawNextArenaQuestion({ id: 4011, data: raidData, isMobile: false, isBossUlt: true, bossHp: 3, bossMaxHp: 3, rng: () => 0.8 });
+  assert.equal(r1.question.bossCategory, "common");
+  const r2 = drawNextArenaQuestion({ id: 4012, data: raidData, isMobile: false, isBossUlt: true, bossHp: 2, bossMaxHp: 3, rng: () => 0.2 });
+  assert.equal(r2.question.bossCategory, "phrase");
+  assert.equal(r2.question.phraseChars?.length, 2);
+  const r3 = drawNextArenaQuestion({ id: 4013, data: raidData, isMobile: false, isBossUlt: true, bossHp: 1, bossMaxHp: 3, rng: () => 0.4 });
+  assert.equal(r3.question.bossCategory, "hard");
+  assert.ok(bossCharSet.has(r3.question.prompt));
+
+  // 23c. short track: Stage 1 (short) -> Stage 2 (short) -> Stage 3 (hard)
+  const shortData = { ...weakData, track: "short" };
+  const s1b = drawNextArenaQuestion({ id: 4021, data: shortData, isMobile: false, isBossUlt: true, bossHp: 3, bossMaxHp: 3, rng: () => 0.2 });
+  assert.equal(s1b.question.bossCategory, "short");
+  assert.equal(s1b.question.isShort, true);
+  const s2b = drawNextArenaQuestion({ id: 4022, data: shortData, isMobile: false, isBossUlt: true, bossHp: 2, bossMaxHp: 3, rng: () => 0.3 });
+  assert.equal(s2b.question.bossCategory, "short");
+  assert.equal(s2b.question.isShort, true);
+  const s3b = drawNextArenaQuestion({ id: 4023, data: shortData, isMobile: false, isBossUlt: true, bossHp: 1, bossMaxHp: 3, rng: () => 0.5 });
+  assert.equal(s3b.question.bossCategory, "hard");
+  assert.ok(bossCharSet.has(s3b.question.prompt));
+
+  // 23d. phrases track: Stage 1 (2-char phrase) -> Stage 2 (2-char phrase) -> Stage 3 (3-4 char idiom finisher)
+  const phraseData = { ...weakData, track: "phrases" };
+  const p1 = drawNextArenaQuestion({ id: 4031, data: phraseData, isMobile: false, isBossUlt: true, bossHp: 3, bossMaxHp: 3, rng: () => 0.1 });
+  assert.equal(p1.question.bossCategory, "phrase");
+  assert.equal(p1.question.phraseChars?.length, 2);
+  const p2 = drawNextArenaQuestion({ id: 4032, data: phraseData, isMobile: false, isBossUlt: true, bossHp: 2, bossMaxHp: 3, rng: () => 0.2 });
+  assert.equal(p2.question.bossCategory, "phrase");
+  assert.equal(p2.question.phraseChars?.length, 2);
+  const p3 = drawNextArenaQuestion({ id: 4033, data: phraseData, isMobile: false, isBossUlt: true, bossHp: 1, bossMaxHp: 3, rng: () => 0.2 });
+  assert.equal(p3.question.bossCategory, "idiom");
+  assert.ok((p3.question.phraseChars?.length ?? 0) >= 3, "Stage 3 phrases boss should be 3-4 char idiom/phrase");
+
+  let pFinState = { ...createArenaState({ track: "phrases", ruleMode: "arcade" }), bossActive: true, bossHp: 1, bossMaxHp: 3, ultCharge: 10 };
+  let pCur = p3.question;
+  let lastRes = null;
+  for (let i = 0; i < p3.question.phraseChars.length; i++) {
+    lastRes = resolveArenaAnswer(pFinState, pCur, pCur.codes[0], 1000);
+    pFinState = lastRes.state;
+    if (i < p3.question.phraseChars.length - 1) {
+      assert.equal(lastRes.phraseCompleted, false);
+      assert.match(lastRes.nextQuestion?.subLabel ?? "", /成語蓄力/);
+      pCur = lastRes.nextQuestion;
+    }
+  }
+  assert.equal(lastRes.isUlt, true);
+  assert.equal(lastRes.state.flags, 1);
+  assert.equal(lastRes.relicDraft?.length, 3);
+
+  // 23e. Canonical recent-key prefix deduplication
+  const twoChars = chars.filter((c) => c.c === "我" || c.c === "國");
+  assert.equal(twoChars.length, 2);
+  for (const blocked of ["boss:我", "raid:我", "elite:我", "weak:我"]) {
+    const picked = drawNextArenaQuestion({
+      id: 4040,
+      data: { roots, chars: twoChars, reps, track: "chars" },
+      isMobile: false,
+      isBossUlt: false,
+      recentKeys: [blocked],
+      rng: () => 0.0,
+    }).question;
+    assert.equal(picked.prompt, "國", `canonical dedup should exclude 我 when recentKeys has ${blocked}`);
+  }
+  const twoPhrases = buildArenaPool({ roots, chars, reps, phraseTable: liuTable, track: "phrases" }).bossTwoCharPhrases.slice(0, 2);
+  assert.equal(twoPhrases.length, 2);
+  const fullPoolPhrases = buildArenaPool({ roots, chars, reps, phraseTable: liuTable, track: "phrases" }).bossTwoCharPhrases;
+  const blockedPhrase = fullPoolPhrases[0].text;
+  const pickedPhrase = drawNextArenaQuestion({
+    id: 4041,
+    data: { roots, chars, reps, phraseTable: liuTable, track: "phrases" },
+    isMobile: false,
+    isBossUlt: true,
+    bossHp: 2,
+    bossMaxHp: 3,
+    recentKeys: [`boss-phrase:${blockedPhrase}`],
+    rng: () => 0.0,
+  }).question;
+  assert.notEqual(pickedPhrase.phraseText, blockedPhrase, "canonical dedup should exclude boss-phrase:<text>");
+
+  // 23f. 10 consecutive 3-HP bosses interleaved with 10 mobs each -> 30 unique boss prompts (0 repeats!)
+  let seed = 1337;
+  const nextRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let simRecent = [];
+  let simBossRecent = [];
+  const seenBossPrompts = new Set();
+  for (let b = 0; b < 10; b++) {
+    for (let m = 0; m < 10; m++) {
+      const md = drawNextArenaQuestion({
+        id: 5000 + b * 20 + m,
+        data: weakData,
+        isMobile: false,
+        isBossUlt: false,
+        recentKeys: simRecent,
+        rng: nextRng,
+      });
+      simRecent = [md.key, ...simRecent.filter((k) => k !== md.key)].slice(0, 16);
+    }
+    for (const hp of [3, 2, 1]) {
+      const bd = drawNextArenaQuestion({
+        id: 6000 + b * 10 + (3 - hp),
+        data: weakData,
+        isMobile: false,
+        isBossUlt: true,
+        bossHp: hp,
+        bossMaxHp: 3,
+        recentKeys: simRecent,
+        recentBossKeys: simBossRecent,
+        rng: nextRng,
+      });
+      assert.equal(seenBossPrompts.has(bd.question.prompt), false, `duplicate boss prompt across 10 bosses: ${bd.question.prompt}`);
+      seenBossPrompts.add(bd.question.prompt);
+      simRecent = [bd.key, ...simRecent.filter((k) => k !== bd.key)].slice(0, 16);
+      simBossRecent = pushArenaBossRecent(simBossRecent, bd.key);
+    }
+  }
+  assert.equal(seenBossPrompts.size, 30);
+
+  // 23g. Persistence safety (dedup, 30-item cap, corrupt JSON)
+  const store = new Map();
+  let list = [];
+  for (let i = 0; i < 40; i++) list = pushArenaBossRecent(list, `boss:字${i}`);
+  list = pushArenaBossRecent(list, "boss:字39");
+  assert.equal(list.length, ARENA_BOSS_RECENT_LIMIT);
+  assert.equal(list[0], "boss:字39");
+  assert.equal(new Set(list).size, ARENA_BOSS_RECENT_LIMIT);
+  saveArenaBossRecent((k, v) => store.set(k, v), list);
+  const loaded = loadArenaBossRecent((k) => store.get(k) ?? null);
+  assert.deepEqual(loaded, list);
+  assert.deepEqual(loadArenaBossRecent(() => "{not-json"), []);
+  assert.deepEqual(loadArenaBossRecent(() => JSON.stringify(["ok", "", 123, "x".repeat(40), "ok"])), ["ok"]);
+  assert.ok(store.has(ARENA_BOSS_RECENT_KEY));
+}
+console.log("23. 3-stage categorized boss pools, canonical dedup & cross-boss anti-repeat ok");
 
 console.log("ARENA LOGIC ALL OK");

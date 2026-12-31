@@ -101,6 +101,15 @@ export type ArenaPhraseChar = {
   hintText: string;
 };
 
+export type ArenaBossCategory =
+  | "weak"
+  | "common"
+  | "short"
+  | "advanced"
+  | "phrase"
+  | "idiom"
+  | "hard";
+
 export type ArenaQuestion = {
   id: number;
   track: ArenaTrack;
@@ -109,6 +118,7 @@ export type ArenaQuestion = {
   isDailyAdvanced?: boolean;
   isElite?: boolean;
   bossStep?: 1 | 2 | 3;
+  bossCategory?: ArenaBossCategory;
   raidRole?: "mob" | "elite" | "weak" | "boss-break" | "boss-phrase" | "boss-ult";
   prompt: string;
   subLabel?: string;
@@ -219,6 +229,8 @@ export const ARENA_SHORT_FOCUS_KEY = "boshiamy-arena-short-focus-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
 export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
 export const ARENA_BGM_KEY = "boshiamy-arena-bgm-v1";
+export const ARENA_BOSS_RECENT_KEY = "boshiamy-arena-boss-recent-v1";
+export const ARENA_BOSS_RECENT_LIMIT = 30;
 
 export const ARENA_ROOT_FOCUSES: readonly { id: ArenaRootFocus; label: string }[] = [
   { id: "all", label: "全部字根" },
@@ -1124,6 +1136,10 @@ export function buildArenaPool(data: ArenaPoolData): {
   phrases: readonly ResolvedPhrase[];
   bossChars: readonly ShortCharItem[];
   bossHardChars: readonly ShortCharItem[];
+  bossShortChars: readonly ShortCharItem[];
+  bossShortMemorizeChars: readonly ShortCharItem[];
+  bossTwoCharPhrases: readonly ResolvedPhrase[];
+  idiomPhrases: readonly ResolvedPhrase[];
 } {
   const ddaTier: ArenaDdaTier = isArenaDdaTier(data.ddaTier) ? data.ddaTier : 2;
   const spec = ARENA_DDA_TIERS[ddaTier];
@@ -1164,11 +1180,23 @@ export function buildArenaPool(data: ArenaPoolData): {
     const primary = c.k[0] ?? "";
     return primary.length >= 3 && primary.length <= 4;
   });
-  const bossChars =
-    weakChars.length > 0
-      ? weakChars
-      : dramaticChars.length > 0
-        ? dramaticChars
+  // Keep full 3-4 key dramatic common pool; weakChars is exposed separately so small weakness sets never hijack boss pools.
+  const bossChars = dramaticChars.length > 0 ? dramaticChars : safeTop300;
+
+  const bossShortMemorizeChars = filterShortByTierAndGroup(data.chars, "all", "memorize");
+  const allShortForBoss = filterShortPool([...data.chars], "all");
+  const bossShortDedup = new Map<string, ShortCharItem>();
+  for (const item of bossShortMemorizeChars) bossShortDedup.set(item.c, item);
+  for (const item of allShortForBoss) {
+    if (shortCodesOf(item).some((s) => s.length === 2) || (item.k.length > 0 && item.k.every((c) => c.length === 2))) {
+      if (!bossShortDedup.has(item.c)) bossShortDedup.set(item.c, item);
+    }
+  }
+  const bossShortChars: readonly ShortCharItem[] =
+    bossShortDedup.size > 0
+      ? [...bossShortDedup.values()]
+      : allShortForBoss.length > 0
+        ? allShortForBoss
         : safeTop300;
 
   const extra = data.phraseTable ? getExtraTablePools(data.phraseTable, data.chars) : null;
@@ -1179,6 +1207,11 @@ export function buildArenaPool(data: ArenaPoolData): {
     ? buildPhrasePool("all", data.phraseTable)
     : buildFallbackPhrases(data.chars);
 
+  const twoCharAll = allPhrases.filter((p) => p.chars.length === 2);
+  const bossTwoCharPhrases = twoCharAll.length > 0 ? twoCharAll : allPhrases;
+  const longOrIdiomAll = allPhrases.filter((p) => p.cat === "idiom" || p.chars.length >= 3);
+  const idiomPhrases = longOrIdiomAll.length > 0 ? longOrIdiomAll : allPhrases;
+
   let tierPhrases: ResolvedPhrase[] = allPhrases;
   if (ddaTier === 1) {
     const onlyDaily = allPhrases.filter((p) => p.cat === "daily");
@@ -1187,6 +1220,15 @@ export function buildArenaPool(data: ArenaPoolData): {
     const dailyTech = allPhrases.filter((p) => p.cat === "daily" || p.cat === "tech");
     if (dailyTech.length > 0) tierPhrases = dailyTech;
   }
+
+  const sharedBossPools = {
+    bossChars,
+    bossHardChars,
+    bossShortChars,
+    bossShortMemorizeChars,
+    bossTwoCharPhrases,
+    idiomPhrases,
+  };
 
   if (data.track === "short") {
     const shortFocus = data.shortFocus ?? "all";
@@ -1218,8 +1260,7 @@ export function buildArenaPool(data: ArenaPoolData): {
       weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
-      bossChars,
-      bossHardChars,
+      ...sharedBossPools,
     };
   }
 
@@ -1233,8 +1274,7 @@ export function buildArenaPool(data: ArenaPoolData): {
       weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
-      bossChars,
-      bossHardChars,
+      ...sharedBossPools,
     };
   }
 
@@ -1249,8 +1289,7 @@ export function buildArenaPool(data: ArenaPoolData): {
       weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
-      bossChars,
-      bossHardChars,
+      ...sharedBossPools,
     };
   }
 
@@ -1267,8 +1306,7 @@ export function buildArenaPool(data: ArenaPoolData): {
       weakRoots,
       dailyAdvancedChars,
       phrases: tierPhrases,
-      bossChars,
-      bossHardChars,
+      ...sharedBossPools,
     };
   }
 
@@ -1292,9 +1330,27 @@ export function buildArenaPool(data: ArenaPoolData): {
     weakRoots,
     dailyAdvancedChars,
     phrases: tierPhrases,
-    bossChars,
-    bossHardChars,
+    ...sharedBossPools,
   };
+}
+
+function buildRecentKeySet(recentKeys: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of recentKeys) {
+    if (!raw) continue;
+    out.add(raw);
+    if (raw.startsWith("boss-phrase:")) {
+      out.add(`phrase:${raw.slice("boss-phrase:".length)}`);
+    } else if (
+      raw.startsWith("boss:") ||
+      raw.startsWith("raid:") ||
+      raw.startsWith("elite:") ||
+      raw.startsWith("weak:")
+    ) {
+      out.add(raw.slice(raw.indexOf(":") + 1));
+    }
+  }
+  return out;
 }
 
 function pickFromList<T>(
@@ -1304,9 +1360,28 @@ function pickFromList<T>(
   rng: () => number,
 ): T {
   if (list.length <= 1) return list[0];
-  const recentSet = new Set(recentKeys);
+  const recentSet = buildRecentKeySet(recentKeys);
   const candidates = list.filter((item) => !recentSet.has(keyOf(item)));
   const pool = candidates.length > 0 ? candidates : list;
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length);
+  return pool[idx];
+}
+
+function pickFromListWithFallback<T>(
+  list: readonly T[],
+  keyOf: (item: T) => string,
+  primaryRecentKeys: readonly string[],
+  shortRecentKeys: readonly string[],
+  rng: () => number,
+): T {
+  if (list.length <= 1) return list[0];
+  const primarySet = buildRecentKeySet(primaryRecentKeys);
+  let pool: readonly T[] = list.filter((item) => !primarySet.has(keyOf(item)));
+  if (pool.length === 0 && shortRecentKeys.length > 0) {
+    const shortSet = buildRecentKeySet(shortRecentKeys);
+    pool = list.filter((item) => !shortSet.has(keyOf(item)));
+  }
+  if (pool.length === 0) pool = list;
   const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length);
   return pool[idx];
 }
@@ -1319,7 +1394,7 @@ function pickWeighted<T>(
   rng: () => number,
 ): T {
   if (list.length <= 1) return list[0];
-  const recentSet = new Set(recentKeys);
+  const recentSet = buildRecentKeySet(recentKeys);
   const candidates = list.filter((item) => !recentSet.has(keyOf(item)));
   const pool = candidates.length > 0 ? candidates : list;
   let total = 0;
@@ -1342,6 +1417,7 @@ export function drawNextArenaQuestion(opts: {
   isMobile: boolean;
   isBossUlt: boolean;
   recentKeys?: readonly string[];
+  recentBossKeys?: readonly string[];
   rng?: () => number;
   skin?: ArenaSkin;
   heroClass?: FantasyHeroClass;
@@ -1369,70 +1445,172 @@ export function drawNextArenaQuestion(opts: {
     critWindowMs: getEffectiveCritWindowMs(q.critWindowMs, q.timeLimitMs, critOpts),
   });
 
-  // Boss Battle (3-segment shield break -> finish)
+  // Boss Battle (3-stage categorized shield break -> finish)
   if (opts.isBossUlt) {
+    const recentBoss = opts.recentBossKeys ?? [];
+    const bossAllRecent = [...recentBoss, ...recent];
+    const bossAllRecentSet = buildRecentKeySet(bossAllRecent);
+    const bossShortRecent = recentBoss.slice(0, 3);
     const maxHp = Math.max(1, opts.bossMaxHp ?? ARENA_TUNING.BOSS_MAX_HP);
     const curHp = opts.bossHp != null && opts.bossHp > 0 ? Math.min(maxHp, opts.bossHp) : maxHp;
     const rawStep = maxHp - curHp + 1;
     const bossStep: 1 | 2 | 3 = rawStep >= 3 ? 3 : rawStep === 2 ? 2 : 1;
+    const bossTimeLimitMs = opts.isMobile
+      ? ARENA_TUNING.BOSS_TIME_MOBILE_MS
+      : ARENA_TUNING.BOSS_TIME_DESKTOP_MS;
 
-    // Raid track Step 2: 2-char phrase suppression combo
-    if (opts.data.track === "raid" && bossStep === 2 && built.phrases.length > 0) {
-      const twoCharPhrases = built.phrases.filter((p) => p.chars.length === 2);
-      const phrasePool = twoCharPhrases.length > 0 ? twoCharPhrases : built.phrases;
-      const phrase = pickFromList(phrasePool, (p) => `phrase:${p.text}`, recent, rng);
+    const buildBossPhrase = (
+      phrase: ResolvedPhrase,
+      bossCategory: ArenaBossCategory,
+      subLabel: string,
+      raidRole: "boss-phrase" | "boss-ult",
+    ): { question: ArenaQuestion; key: string } => {
       const pq = makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile);
-      const timeLimitMs = opts.isMobile
-        ? ARENA_TUNING.BOSS_TIME_MOBILE_MS
-        : ARENA_TUNING.BOSS_TIME_DESKTOP_MS;
       return {
         question: applyCrit({
           ...pq,
           isBossUlt: true,
-          bossStep: 2,
-          raidRole: "boss-phrase",
+          bossStep,
+          bossCategory,
+          raidRole,
           baseSkillTier: "arcane",
-          subLabel: `👑 魔王戰 2/${maxHp} · 詞彙壓制（免扣心）`,
-          timeLimitMs,
+          subLabel,
+          timeLimitMs: bossTimeLimitMs,
         }),
         key: `boss-phrase:${phrase.text}`,
       };
+    };
+
+    const buildBossChar = (
+      item: ShortCharItem,
+      bossCategory: ArenaBossCategory,
+      subLabel: string,
+      extraOpts?: { isShort?: boolean; isDailyAdvanced?: boolean },
+    ): { question: ArenaQuestion; key: string } => {
+      const baseQ = makeCharQuestion(opts.id, item, opts.data.reps, {
+        track: opts.data.track,
+        ddaTier,
+        isMobile: opts.isMobile,
+        isShort: Boolean(extraOpts?.isShort),
+        isBossUlt: true,
+        isDailyAdvanced: Boolean(extraOpts?.isDailyAdvanced),
+      });
+      return {
+        question: applyCrit({
+          ...baseQ,
+          bossStep,
+          bossCategory,
+          raidRole: bossStep === 3 ? "boss-ult" : "boss-break",
+          subLabel,
+        }),
+        key: `boss:${item.c}`,
+      };
+    };
+
+    // Stage 1: Armor break (track-specialized or fresh weak / 3-4 key common char)
+    if (bossStep === 1) {
+      if (opts.data.track === "short" && built.bossShortChars.length > 0) {
+        const freshMemorize = built.bossShortMemorizeChars.filter((c) => !bossAllRecentSet.has(c.c));
+        const item =
+          freshMemorize.length > 0
+            ? pickFromList(freshMemorize, (c) => c.c, bossAllRecent, rng)
+            : pickFromListWithFallback(built.bossShortChars, (c) => c.c, bossAllRecent, bossShortRecent, rng);
+        const isShort =
+          trueShortCodes(item).length > 0 || (item.k.length > 0 && item.k.every((c) => c.length === 2));
+        return buildBossChar(item, "short", `👑 1/${maxHp} 破甲 · 簡碼快斬（免扣心）`, { isShort });
+      }
+      if (opts.data.track === "phrases" && built.bossTwoCharPhrases.length > 0) {
+        const phrase = pickFromListWithFallback(
+          built.bossTwoCharPhrases,
+          (p) => `phrase:${p.text}`,
+          bossAllRecent,
+          bossShortRecent,
+          rng,
+        );
+        return buildBossPhrase(phrase, "phrase", `👑 1/${maxHp} 破甲 · 二字詞（免扣心）`, "boss-phrase");
+      }
+      const freshWeak = built.weakChars.filter((c) => !bossAllRecentSet.has(c.c));
+      if (freshWeak.length > 0 && (opts.data.track === "weak" || rng() < 0.5)) {
+        const item = pickWeighted(
+          freshWeak,
+          (c) => c.c,
+          (c) => 1 + (missChars[c.c] ?? 0) * 3,
+          bossAllRecent,
+          rng,
+        );
+        return buildBossChar(item, "weak", `👑 1/${maxHp} 破甲 · 弱點狙擊（免扣心）`);
+      }
+      const item = pickFromListWithFallback(built.bossChars, (c) => c.c, bossAllRecent, bossShortRecent, rng);
+      return buildBossChar(item, "common", `👑 1/${maxHp} 破甲 · 常用破甲（免扣心）`);
     }
 
-    const useHardBoss =
-      built.bossHardChars.length > 0 &&
-      (bossStep === 3
-        ? spec.bossHardRate > 0 && (spec.bossHardRate >= 1 || rng() < spec.bossHardRate)
-        : spec.bossHardRate >= 1 || (spec.bossHardRate > 0 && rng() < spec.bossHardRate * 0.6));
-    const bossPool =
-      bossStep === 1 && opts.data.track === "raid" && built.dailyAdvancedChars.length > 0
-        ? built.dailyAdvancedChars
-        : useHardBoss
-          ? built.bossHardChars
+    // Stage 2: Suppression shield break (phrase combo / 2-key short / daily advanced char)
+    if (bossStep === 2) {
+      if ((opts.data.track === "raid" || opts.data.track === "phrases") && built.bossTwoCharPhrases.length > 0) {
+        const phrase = pickFromListWithFallback(
+          built.bossTwoCharPhrases,
+          (p) => `phrase:${p.text}`,
+          bossAllRecent,
+          bossShortRecent,
+          rng,
+        );
+        return buildBossPhrase(phrase, "phrase", `👑 2/${maxHp} 壓制 · 二字詞連擊（免扣心）`, "boss-phrase");
+      }
+      if (opts.data.track === "short" && built.bossShortChars.length > 0) {
+        const item = pickFromListWithFallback(
+          built.bossShortChars,
+          (c) => c.c,
+          bossAllRecent,
+          bossShortRecent,
+          rng,
+        );
+        const isShort =
+          trueShortCodes(item).length > 0 || (item.k.length > 0 && item.k.every((c) => c.length === 2));
+        return buildBossChar(item, "short", `👑 2/${maxHp} 壓制 · 二碼簡碼（免扣心）`, { isShort });
+      }
+      if (built.dailyAdvancedChars.length > 0) {
+        const item = pickFromListWithFallback(
+          built.dailyAdvancedChars,
+          (c) => c.c,
+          bossAllRecent,
+          bossShortRecent,
+          rng,
+        );
+        return buildBossChar(item, "advanced", `👑 2/${maxHp} 壓制 · 進階生活字（免扣心）`, {
+          isDailyAdvanced: true,
+        });
+      }
+      const advFallback = built.bossChars.filter((c) => c.r > 300);
+      const item = pickFromListWithFallback(
+        advFallback.length > 0 ? advFallback : built.bossChars,
+        (c) => c.c,
+        bossAllRecent,
+        bossShortRecent,
+        rng,
+      );
+      return buildBossChar(item, "advanced", `👑 2/${maxHp} 壓制 · 進階壓制（免扣心）`);
+    }
+
+    // Stage 3: Ultimate finisher (idiom arcane combo on phrases track / curated hard Boss kanji elsewhere)
+    if (opts.data.track === "phrases" && built.idiomPhrases.length > 0) {
+      const phrase = pickFromListWithFallback(
+        built.idiomPhrases,
+        (p) => `phrase:${p.text}`,
+        bossAllRecent,
+        bossShortRecent,
+        rng,
+      );
+      return buildBossPhrase(phrase, "idiom", `👑 3/${maxHp} 必殺 · 成語奧義（免扣心）`, "boss-ult");
+    }
+    const hardFallback = built.bossChars.filter((c) => scoreCharDifficulty(c) >= 6.0);
+    const hardPool =
+      built.bossHardChars.length > 0
+        ? built.bossHardChars
+        : hardFallback.length > 0
+          ? hardFallback
           : built.bossChars;
-    const item = pickFromList(bossPool, (c) => c.c, recent, rng);
-    const subLabel =
-      bossStep === 3 || curHp === 1
-        ? `👑 魔王戰 ${bossStep}/${maxHp} · 必殺終結（免扣心）`
-        : bossStep === 2
-          ? `👑 魔王戰 ${bossStep}/${maxHp} · 壓制破盾（免扣心）`
-          : `👑 魔王戰 ${bossStep}/${maxHp} · 破甲擊（免扣心）`;
-    const baseQ = makeCharQuestion(opts.id, item, opts.data.reps, {
-      track: opts.data.track,
-      ddaTier,
-      isMobile: opts.isMobile,
-      isShort: false,
-      isBossUlt: true,
-    });
-    return {
-      question: applyCrit({
-        ...baseQ,
-        bossStep,
-        raidRole: bossStep === 3 ? "boss-ult" : "boss-break",
-        subLabel,
-      }),
-      key: `boss:${item.c}`,
-    };
+    const item = pickFromListWithFallback(hardPool, (c) => c.c, bossAllRecent, bossShortRecent, rng);
+    return buildBossChar(item, "hard", `👑 3/${maxHp} 必殺 · 魔王漢字（免扣心）`);
   }
 
   // Raid track wave rhythm: mob chars -> weak (if any) -> mob -> elite short-code iaido
@@ -2020,7 +2198,12 @@ export function resolveArenaAnswer(
       const nextQuestion: ArenaQuestion = {
         ...q,
         prompt: nextChar.ch,
-        subLabel: `👑 魔王戰 ${q.bossStep ?? 2}/${prev.bossMaxHp} · 壓制終結 ${nextIdx + 1}/${total}（免扣心）`,
+        subLabel:
+          q.bossStep === 3
+            ? `👑 3/${prev.bossMaxHp} 必殺 · 成語蓄力 ${nextIdx + 1}/${total}（免扣心）`
+            : q.bossStep === 1
+              ? `👑 1/${prev.bossMaxHp} 破甲 · 詞彙蓄力 ${nextIdx + 1}/${total}（免扣心）`
+              : `👑 ${q.bossStep ?? 2}/${prev.bossMaxHp} 壓制 · 詞彙蓄力 ${nextIdx + 1}/${total}（免扣心）`,
         codes: nextChar.codes,
         selectCodes: nextChar.selectCodes,
         shortCodes: nextChar.shortCodes,
@@ -2916,4 +3099,42 @@ export function saveArenaPref(
   value: string,
 ): void {
   setItem(key, value);
+}
+
+function sanitizeBossRecentList(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > 24 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= ARENA_BOSS_RECENT_LIMIT) break;
+  }
+  return out;
+}
+
+export function pushArenaBossRecent(prev: readonly string[], key: string): string[] {
+  const trimmed = key.trim();
+  if (!trimmed || trimmed.length > 24) return sanitizeBossRecentList(prev);
+  return sanitizeBossRecentList([trimmed, ...prev]);
+}
+
+export function loadArenaBossRecent(getItem: (k: string) => string | null): string[] {
+  try {
+    const raw = getItem(ARENA_BOSS_RECENT_KEY);
+    if (!raw) return [];
+    return sanitizeBossRecentList(JSON.parse(raw) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+export function saveArenaBossRecent(
+  setItem: (k: string, v: string) => void,
+  keys: readonly string[],
+): void {
+  setItem(ARENA_BOSS_RECENT_KEY, JSON.stringify(sanitizeBossRecentList(keys)));
 }
