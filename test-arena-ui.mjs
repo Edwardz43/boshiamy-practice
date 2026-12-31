@@ -259,6 +259,8 @@ const draftBlur = await p.evaluate(() => {
   return cs.backdropFilter || cs.webkitBackdropFilter || "none";
 });
 assert.equal(draftBlur, "none", "relic draft bar must not use backdrop-filter over 60fps WebGL canvas");
+const draftText = await p.locator('[data-testid="arena3d-relic-draft"]').textContent();
+assert.match(draftText ?? "", /計時已暫停/, "relic draft should clearly indicate timer is paused");
 await p.screenshot({ path: path.join(SHOT_DIR, "24-desktop-zone1-fever-relic.png") });
 
 await p.keyboard.press("1");
@@ -297,6 +299,9 @@ await p.waitForTimeout(900);
 await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerUltimateDemo());
 await p.waitForTimeout(200);
 await p.screenshot({ path: path.join(SHOT_DIR, "03-fantasy-boss-ult.png") });
+// Claim relic spawned by triggerUltimateDemo so combat resumes for typing tests
+await p.keyboard.press("1");
+await p.waitForTimeout(150);
 
 // Clear boss before class showcase shots
 await p.evaluate(() => window.__ARENA3D_DEBUG__.setBossActive(false));
@@ -696,6 +701,11 @@ const mobileReadyMetrics = await mp.evaluate(() => ({
   phase: window.__ARENA3D_DEBUG__.getState().phase,
   hasDock: Boolean(document.querySelector('[data-testid="arena3d-ready-dock"]')),
   hasPrompt: Boolean(document.querySelector('[data-testid="arena3d-prompt"]')),
+  hasClassInCard: Boolean(document.querySelector('.arena3d-ready-card [data-testid="arena3d-hero-knight"]')),
+  hasDiffInCard: Boolean(document.querySelector('.arena3d-ready-card [data-testid="arena3d-diff-toggle"]')),
+  hasRuleInCard: Boolean(document.querySelector('.arena3d-ready-card [data-testid="arena3d-rule-toggle"]')),
+  hasMistakesInCard: Boolean(document.querySelector('.arena3d-ready-card [data-testid="arena3d-mistakes-btn"]')),
+  hasHistoryInCard: Boolean(document.querySelector('.arena3d-ready-card [data-testid="arena3d-history-btn"]')),
   inputs: document.querySelectorAll("input, textarea").length,
   scrollW: document.documentElement.scrollWidth,
   innerW: window.innerWidth,
@@ -704,8 +714,24 @@ console.log("mobile ready metrics:", JSON.stringify(mobileReadyMetrics));
 assert.equal(mobileReadyMetrics.phase, "ready", "mobile should enter ready standby phase");
 assert.equal(mobileReadyMetrics.hasDock, true, "mobile ready dock should be visible");
 assert.equal(mobileReadyMetrics.hasPrompt, false, "mobile prompt must NOT show before starting");
+assert.equal(mobileReadyMetrics.hasClassInCard, true, "mobile ready card should host hero class picker");
+assert.equal(mobileReadyMetrics.hasDiffInCard, true, "mobile ready card should host diff toggle");
+assert.equal(mobileReadyMetrics.hasRuleInCard, true, "mobile ready card should host rule toggle");
+assert.equal(mobileReadyMetrics.hasMistakesInCard, true, "mobile ready card should host mistakes button");
+assert.equal(mobileReadyMetrics.hasHistoryInCard, true, "mobile ready card should host history button");
 assert.equal(mobileReadyMetrics.inputs, 0, "mobile ready arena MUST have zero <input>/<textarea>");
 assert.ok(mobileReadyMetrics.scrollW <= mobileReadyMetrics.innerW + 1, "mobile ready horizontal overflow: " + JSON.stringify(mobileReadyMetrics));
+
+// Verify mobile BGM toggle works on Ready top row
+const mBgmReady = mp.locator('[data-testid="arena3d-bgm-toggle"]');
+assert.equal(await mBgmReady.getAttribute("aria-pressed"), "false");
+await mBgmReady.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmReady.getAttribute("aria-pressed"), "true");
+await mBgmReady.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmReady.getAttribute("aria-pressed"), "false");
+
 await mp.screenshot({ path: path.join(SHOT_DIR, "00-mobile-ready.png") });
 
 // Tap Start button on mobile
@@ -721,50 +747,27 @@ const mobileMetrics = await mp.evaluate(() => ({
   kbRows: document.querySelectorAll('[data-testid="os-kb"] .os-row').length,
   kbToggle: document.querySelectorAll('[data-testid="os-kb-toggle"]').length,
   skinToggleCount: document.querySelectorAll('[data-testid="arena3d-skin-toggle"]').length,
+  floatingHeroCount: document.querySelectorAll('.arena3d-stage [data-testid="arena3d-hero-knight"]').length,
+  individualFlagCount: document.querySelectorAll(".arena3d-flag").length,
+  hudLeftH: Math.round(document.querySelector(".arena3d-hud-left")?.getBoundingClientRect().height ?? 0),
+  hudRightH: Math.round(document.querySelector(".arena3d-hud-right")?.getBoundingClientRect().height ?? 0),
   stageH: Math.round(document.querySelector(".arena3d-stage")?.getBoundingClientRect().height ?? 0),
 }));
 assert.equal(mobileMetrics.inputs, 0, "mobile arena MUST have zero <input>/<textarea>");
 assert.equal(mobileMetrics.kbRows, 3, "touch mobile should keep 3 keyboard rows expanded");
 assert.equal(mobileMetrics.kbToggle, 0, "touch mobile should not render keyboard collapse toggle");
 assert.equal(mobileMetrics.skinToggleCount, 0, "mobile must not render mecha skin toggle");
-assert.ok(mobileMetrics.stageH >= 196, "mobile stage height should be >= 196px, got " + mobileMetrics.stageH);
+assert.equal(mobileMetrics.floatingHeroCount, 0, "mobile combat HUD must NOT float class picker over stage");
+assert.equal(mobileMetrics.individualFlagCount, 0, "mobile stage should only show compact zone pill, not 4 flags");
+assert.ok(mobileMetrics.hudLeftH <= 44, "mobile top-left HUD too tall: " + mobileMetrics.hudLeftH);
+assert.ok(mobileMetrics.hudRightH <= 44, "mobile top-right HUD too tall: " + mobileMetrics.hudRightH);
+assert.ok(mobileMetrics.stageH >= 380, "mobile stage height should be >= 380px, got " + mobileMetrics.stageH);
 assert.ok(mobileMetrics.scrollW <= mobileMetrics.innerW + 1, "mobile horizontal overflow: " + JSON.stringify(mobileMetrics));
 const mobileKnightDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile knight metrics:", JSON.stringify(mobileMetrics), "diag:", JSON.stringify(mobileKnightDiag));
 if (mobileKnightDiag.backend === "webgl2") {
   assert.ok(mobileKnightDiag.calls < 130, "mobile knight draw calls out of budget: " + mobileKnightDiag.calls);
 }
-
-// Verify mobile BGM toggle works
-const mBgmBtn = mp.locator('[data-testid="arena3d-bgm-toggle"]');
-assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "false");
-await mBgmBtn.tap();
-await mp.waitForTimeout(80);
-assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "true");
-await mBgmBtn.tap();
-await mp.waitForTimeout(80);
-assert.equal(await mBgmBtn.getAttribute("aria-pressed"), "false");
-
-// Verify mobile settings drawer haptic toggle
-await mp.locator('button[aria-label="開啟設定"]').tap();
-const mHapticBtn = mp.locator('[data-testid="mobile-haptic-toggle"]');
-await mHapticBtn.waitFor({ state: "visible", timeout: 5000 });
-const hapticBefore = await mHapticBtn.getAttribute("aria-pressed");
-await mHapticBtn.tap();
-await mp.waitForTimeout(80);
-assert.notEqual(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should flip state");
-await mHapticBtn.tap();
-await mp.waitForTimeout(80);
-assert.equal(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should restore state");
-await mp.locator('.sheet-close, button[aria-label="關閉設定"]').first().tap();
-await mp.waitForTimeout(150);
-
-// Verify mobile pause overlay haptic button
-await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
-const mPauseHaptic = mp.locator('[data-testid="arena3d-pause-haptic-btn"]');
-await mPauseHaptic.waitFor({ state: "visible", timeout: 5000 });
-await mp.locator('[data-testid="arena3d-pause-overlay"] .arena3d-primary-btn').tap();
-await mp.waitForTimeout(150);
 
 // Tap real letter keys on mobile OnScreenKeyboard
 const mq = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
@@ -778,11 +781,41 @@ assert.ok(msAfter.totalKills > 0, "mobile tap answer did not score kill");
 console.log("mobile answered:", mq.prompt, mq.codes[0], "kills:", msAfter.totalKills);
 await mp.screenshot({ path: path.join(SHOT_DIR, "07-mobile-fantasy-knight.png") });
 
-// 8. Mobile Mage switch & screenshot (switch to zen first to keep stage uninterrupted)
+// Verify mobile Pause Command Menu hosts class picker, BGM, haptic, settings, mistakes & history
+await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
+await mp.waitForSelector('[data-testid="arena3d-pause-overlay"]', { timeout: 5000 });
+await mp.waitForTimeout(150);
+const mBgmPause = mp.locator('[data-testid="arena3d-bgm-toggle"]');
+assert.equal(await mBgmPause.getAttribute("aria-pressed"), "false");
+await mBgmPause.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmPause.getAttribute("aria-pressed"), "true");
+await mBgmPause.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mBgmPause.getAttribute("aria-pressed"), "false");
+await mp.locator('[data-testid="arena3d-pause-haptic-btn"]').waitFor({ state: "visible", timeout: 5000 });
+await mp.screenshot({ path: path.join(SHOT_DIR, "07b-mobile-pause-menu.png") });
+
+// Verify mobile settings drawer haptic toggle launched from Pause menu
+await mp.locator('[data-testid="arena3d-pause-overlay"] button[aria-label="開啟設定"]').tap();
+const mHapticBtn = mp.locator('[data-testid="mobile-haptic-toggle"]');
+await mHapticBtn.waitFor({ state: "visible", timeout: 5000 });
+const hapticBefore = await mHapticBtn.getAttribute("aria-pressed");
+await mHapticBtn.tap();
+await mp.waitForTimeout(80);
+assert.notEqual(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should flip state");
+await mHapticBtn.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mHapticBtn.getAttribute("aria-pressed"), hapticBefore, "mobile haptic toggle should restore state");
+await mp.locator('.sheet-close, button[aria-label="關閉設定"]').first().tap();
+await mp.waitForTimeout(150);
+
+// 8. Mobile Mage switch via Pause Command Menu (switch to zen first to keep stage uninterrupted)
 await mp.locator('[data-testid="arena3d-rule-toggle"]').tap();
 await mp.locator('[data-testid="arena3d-hero-mage"]').tap();
 await waitForModels(mp, "fantasy", "mobile-fantasy-mage", "mage");
-await mp.waitForTimeout(950);
+await mp.locator('[data-testid="arena3d-pause-overlay"] .arena3d-primary-btn').tap();
+await mp.waitForTimeout(450);
 const mobileMageDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile mage diag:", JSON.stringify(mobileMageDiag));
 if (mobileMageDiag.backend === "webgl2") {
@@ -790,7 +823,45 @@ if (mobileMageDiag.backend === "webgl2") {
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "08-mobile-fantasy-mage.png") });
 
-// 11. Mobile Phrases track (5-track fit + phrase strip + zero <input> + zero horizontal overflow)
+// Mobile Spacious Timer-Paused Relic Draft verification
+await mp.evaluate(() => window.__ARENA3D_DEBUG__.triggerRelicDraftDemo());
+await mp.waitForSelector('[data-testid="arena3d-relic-draft"]', { timeout: 5000 });
+await mp.waitForTimeout(450);
+const mRelicCheck = await mp.evaluate(() => {
+  const wrap = document.querySelector(".arena3d-relic-draft-wrap");
+  const dlg = document.querySelector('[data-testid="arena3d-relic-draft"]');
+  const opts = Array.from(document.querySelectorAll('[data-testid^="arena3d-relic-opt-"]')).map((el) => ({
+    y: el.getBoundingClientRect().top,
+    scrollW: el.scrollWidth,
+    clientW: el.clientWidth,
+  }));
+  const csWrap = wrap ? getComputedStyle(wrap) : null;
+  const csDlg = dlg ? getComputedStyle(dlg) : null;
+  return {
+    open: Boolean(dlg),
+    wrapBlur: csWrap ? csWrap.backdropFilter || csWrap.webkitBackdropFilter || "none" : "missing",
+    dlgBlur: csDlg ? csDlg.backdropFilter || csDlg.webkitBackdropFilter || "none" : "missing",
+    timerText: document.querySelector(".arena3d-mobile-prompt .arena3d-timer-text")?.textContent ?? "",
+    opts,
+  };
+});
+console.log("mobile relic draft check:", JSON.stringify(mRelicCheck));
+assert.equal(mRelicCheck.open, true, "mobile relic draft must stay open with no forced countdown");
+assert.equal(mRelicCheck.wrapBlur, "none", "mobile relic draft wrap must not use backdrop-filter");
+assert.equal(mRelicCheck.dlgBlur, "none", "mobile relic draft card must not use backdrop-filter");
+assert.match(mRelicCheck.timerText, /選秘寶/, "mobile timer text should indicate paused relic selection");
+assert.equal(mRelicCheck.opts.length, 3);
+assert.ok(mRelicCheck.opts[0].y < mRelicCheck.opts[1].y && mRelicCheck.opts[1].y < mRelicCheck.opts[2].y, "mobile relic cards should stack vertically");
+for (const o of mRelicCheck.opts) {
+  assert.ok(o.scrollW <= o.clientW + 1, "mobile relic card overflows horizontally: " + JSON.stringify(o));
+}
+await mp.screenshot({ path: path.join(SHOT_DIR, "08b-mobile-relic-draft.png") });
+await mp.locator('[data-testid="arena3d-relic-opt-0"]').tap();
+await mp.waitForTimeout(180);
+assert.equal(await mp.locator('[data-testid="arena3d-relic-draft"]').count(), 0, "tapping relic card should close chooser");
+assert.ok(await mp.locator('[data-testid="arena3d-relic-belt"]').isVisible(), "claimed relic should appear in mobile bottom relic belt");
+
+// 11. Mobile Phrases track (6-track fit + phrase strip + zero <input> + zero horizontal overflow)
 await mp.locator('[data-testid="arena3d-track-phrases"]').tap();
 await mp.waitForSelector('[data-testid="arena3d-phrase-strip"]', { timeout: 10000 });
 await mp.waitForTimeout(400);
@@ -810,15 +881,18 @@ if (mobilePhraseDiag.backend === "webgl2") {
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "11-mobile-phrases.png") });
 
-// 13. Mobile Shura DDA check (tap toggle to t5, zero <input>, zero horizontal overflow, screenshot)
+// 13. Mobile Shura DDA check (via Pause Command Menu)
 await mp.locator('[data-testid="arena3d-track-chars"]').tap();
 await mp.waitForTimeout(150);
+await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
+await mp.waitForSelector('[data-testid="arena3d-pause-overlay"]', { timeout: 5000 });
 for (let i = 0; i < 6; i++) {
   const modeNow = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState().dda.mode);
   if (modeNow === "t5") break;
   await mp.locator('[data-testid="arena3d-diff-toggle"]').tap();
   await mp.waitForTimeout(100);
 }
+await mp.locator('[data-testid="arena3d-pause-overlay"] .arena3d-primary-btn').tap();
 await mp.waitForTimeout(300);
 const mobileShuraMetrics = await mp.evaluate(() => ({
   mode: window.__ARENA3D_DEBUG__.getState().dda.mode,
@@ -840,9 +914,12 @@ if (mobileShuraDiag.backend === "webgl2") {
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "13-mobile-shura.png") });
 
-// 17. Mobile Mistake Scroll (zero <input>, zero horizontal overflow, draw calls < 130)
+// 17. Mobile Mistake Scroll (via Pause menu; zero <input>, zero horizontal overflow, draw calls < 130)
 if ((await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState().ruleMode)) !== "zen") {
+  await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
+  await mp.waitForSelector('[data-testid="arena3d-pause-overlay"]', { timeout: 5000 });
   await mp.locator('[data-testid="arena3d-rule-toggle"]').tap();
+  await mp.locator('[data-testid="arena3d-pause-overlay"] .arena3d-primary-btn').tap();
   await mp.waitForTimeout(100);
 }
 const mMissQ = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
@@ -852,7 +929,9 @@ for (const ch of mBadCode) {
 }
 await mp.locator('[data-testid="os-kb"] .os-action.is-primary').tap();
 await mp.waitForTimeout(200);
-await mp.locator('[data-testid="arena3d-mistakes-btn"]').tap();
+await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
+await mp.waitForSelector('[data-testid="arena3d-pause-overlay"]', { timeout: 5000 });
+await mp.locator('[data-testid="arena3d-pause-review-btn"]').tap();
 await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open), { timeout: 5000 });
 await mp.waitForTimeout(250);
 const mobileMistakeMetrics = await mp.evaluate(() => {
@@ -881,8 +960,8 @@ await mp.screenshot({ path: path.join(SHOT_DIR, "17-mobile-mistake-scroll.png") 
 await mp.locator('[data-testid="arena3d-mistake-close-btn"]').tap();
 await mp.waitForTimeout(120);
 
-// 22. Mobile War Record Scroll (zero <input>/<textarea> across all 3 tabs, zero overflow, draw calls < 130)
-await mp.locator('[data-testid="arena3d-history-btn"]').tap();
+// 22. Mobile War Record Scroll (via Pause menu; zero <input>/<textarea> across all 3 tabs, zero overflow, draw calls < 130)
+await mp.locator('[data-testid="arena3d-pause-history-btn"]').tap();
 await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-history-dialog"]')?.open), { timeout: 5000 });
 await mp.waitForTimeout(200);
 for (const tab of ["overview", "weakness", "sync"]) {

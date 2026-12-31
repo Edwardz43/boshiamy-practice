@@ -7630,7 +7630,7 @@ html.mobile-practice #root {
   flex: 0 0 auto;
   background: rgba(7, 12, 27, 0.96);
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  padding: 4px 6px;
+  padding: 2px 6px;
 }
 .arena3d-mobile-strip .mobile-mode-strip {
   margin: 0;
@@ -7640,6 +7640,9 @@ html.mobile-practice #root {
   background: rgba(30, 41, 59, 0.72);
   color: #cbd5e1;
   border-color: rgba(148, 163, 184, 0.2);
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: 12px;
 }
 .arena3d-mobile-strip .mobile-mode-chip.is-on {
   background: linear-gradient(135deg, #0ea5e9, #2563eb);
@@ -8388,8 +8391,8 @@ html.mobile-practice #root {
 .arena3d-root.is-mobile .arena3d-deck {
   flex: 0 0 auto;
   max-block-size: none;
-  padding: 8px 8px 10px;
-  gap: 6px;
+  padding: 5px 8px 4px;
+  gap: 5px;
   overflow: visible;
 }
 
@@ -8713,13 +8716,13 @@ html.mobile-practice #root {
 .arena3d-mobile-deck {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 .arena3d-mobile-prompt {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 6px 9px;
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.88);
   border: 1px solid rgba(56, 189, 248, 0.34);
@@ -8730,12 +8733,12 @@ html.mobile-practice #root {
 }
 .arena3d-mobile-glyph {
   flex: 0 0 auto;
-  width: 60px;
-  height: 60px;
+  width: 52px;
+  height: 52px;
   border-radius: 12px;
   display: grid;
   place-items: center;
-  font-size: 36px;
+  font-size: 32px;
   font-weight: 700;
   background: rgba(30, 41, 59, 0.92);
   border: 2px solid rgba(56, 189, 248, 0.45);
@@ -8746,7 +8749,7 @@ html.mobile-practice #root {
   min-inline-size: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 .arena3d-mobile-toprow {
   display: flex;
@@ -8758,13 +8761,13 @@ html.mobile-practice #root {
   gap: 5px;
 }
 .arena3d-code-slots.is-mobile .arena3d-keyslot {
-  min-width: 32px;
-  height: 30px;
-  font-size: 16px;
+  min-width: 30px;
+  height: 28px;
+  font-size: 15px;
   border-width: 1.5px;
 }
 .arena3d-timer-track.is-mobile {
-  height: 7px;
+  height: 6px;
 }
 .arena3d-hint-line.is-mobile {
   font-size: 11px;
@@ -8772,12 +8775,13 @@ html.mobile-practice #root {
 }
 
 .arena3d-mobile-kb-wrap {
-  padding-bottom: max(2px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: 0;
 }
 .arena3d-mobile-kb-wrap .os-kb {
-  gap: 5px;
+  gap: 4px;
 }
 .arena3d-mobile-kb-wrap .os-key {
+  height: 42px;
   background: rgba(38, 24, 40, 0.92);
   color: #f5ebd6;
   border-color: rgba(217, 169, 98, 0.3);
@@ -8815,6 +8819,7 @@ html.mobile-practice #root {
   color: #fde68a;
 }
 .arena3d-mobile-kb-wrap .os-action {
+  min-height: 42px;
   background: rgba(38, 24, 40, 0.92);
   color: #f5ebd6;
   border-color: rgba(217, 169, 98, 0.3);
@@ -8864,8 +8869,8 @@ html.mobile-practice #root {
   border-color: #fde047;
 }
 
-/* Coarse-pointer touch target sizing (>=44px) per form-factor adaptation */
-@media (pointer: coarse) {
+/* Coarse-pointer touch target sizing (>=40px) for tablets & large touch screens */
+@media (pointer: coarse) and (min-width: 768px) {
   .arena3d-chip-btn,
   .arena3d-track-pill,
   .arena3d-ctrl-btn {
@@ -9617,7 +9622,221 @@ html.mobile-practice #root {
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
+.arena3d-hud-card.is-mobile-compact {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.arena3d-root.is-mobile .arena3d-hud-left {
+  top: 6px;
+  left: 8px;
+  max-width: calc(100% - 134px);
+  gap: 4px;
+}
+.arena3d-root.is-mobile .arena3d-hud-right {
+  top: 6px;
+  right: 8px;
+  gap: 4px;
+}
+.arena3d-kills-inline {
+  font-size: 11px;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+.arena3d-kills-inline strong {
+  color: #fde68a;
+  font-weight: 800;
+}
+.arena3d-fever-pill.is-compact {
+  padding: 1px 5px;
+  font-size: 9.5px;
+}
+.arena3d-mobile-top-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: auto;
+}
+.arena3d-ult-card.is-mobile-compact {
+  min-width: 72px;
+  padding: 3px 7px;
+  border-radius: 10px;
+}
+.arena3d-ult-card.is-mobile-compact .arena3d-ult-head {
+  font-size: 10px;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+.arena3d-ult-card.is-mobile-compact .arena3d-ult-track {
+  height: 4px;
+}
+.arena3d-chip-btn.has-dot {
+  position: relative;
+}
+.arena3d-chip-btn.has-dot::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fb7185;
+  border: 1.5px solid #0f172a;
+}
+.arena3d-relic-belt.is-mobile-bottom {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+}
+.arena3d-relic-belt.is-mobile-bottom .arena3d-relic-chip {
+  padding: 1px 5px;
+  font-size: 10px;
+}
+.arena3d-class-bar.is-in-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  max-width: none;
+  gap: 4px;
+}
+.arena3d-class-bar.is-in-card .arena3d-class-pill {
+  justify-content: center;
+  padding: 5px 4px;
+  font-size: 11px;
+  min-block-size: 32px;
+}
+.arena3d-ready-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+.arena3d-pause-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(15, 10, 24, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+.arena3d-pause-passive {
+  font-size: 11.5px;
+  color: #fde68a;
+  line-height: 1.35;
+}
+.arena3d-pause-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.arena3d-pause-toggles .arena3d-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 32px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+}
+.arena3d-relic-paused-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.arena3d-relic-draft-wrap.is-mobile {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(8, 5, 16, 0.78);
+}
+.arena3d-relic-draft-wrap.is-mobile .arena3d-relic-draft {
+  position: static;
+  transform: none;
+  width: min(360px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 14px 12px 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(26, 16, 38, 0.97), rgba(14, 9, 24, 0.98));
+  border: 1.5px solid rgba(251, 191, 36, 0.78);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.72);
+  animation: none;
+}
+.arena3d-relic-draft-wrap.is-mobile .arena3d-relic-draft-head {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.arena3d-relic-draft-wrap.is-mobile .arena3d-relic-opts {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.arena3d-relic-draft-wrap.is-mobile .arena3d-relic-opt {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 10px 12px;
+  min-block-size: 58px;
+}
+.arena3d-relic-opt-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.arena3d-relic-opt-top strong {
+  font-size: 13.5px;
+  color: #fffbeb;
+}
+.arena3d-relic-lv {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.arena3d-relic-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e2e8f0;
+  white-space: normal;
+}
+
 @media (max-width: 767px) {
+  .arena3d-root.is-mobile .arena3d-chip-btn {
+    min-block-size: 32px;
+    padding: 3px 8px;
+  }
+  .arena3d-root.is-mobile .arena3d-chip-btn.is-icon {
+    min-inline-size: 32px;
+  }
+  .arena3d-root.is-mobile .arena3d-track-pill {
+    min-block-size: 30px;
+    padding: 3px 9px;
+  }
   .arena3d-track-row {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -9632,24 +9851,6 @@ html.mobile-practice #root {
     padding: 4px 10px;
     font-size: 12px;
   }
-  .arena3d-relic-draft {
-    bottom: 34px;
-    width: calc(100% - 14px);
-    padding: 6px 7px 5px;
-  }
-  .arena3d-relic-opt {
-    padding: 5px 6px;
-    gap: 4px;
-  }
-  .arena3d-relic-icon {
-    font-size: 14px;
-  }
-  .arena3d-relic-copy strong {
-    font-size: 11px;
-  }
-  .arena3d-relic-copy small {
-    font-size: 9px;
-  }
   .arena3d-zone-pill {
     font-size: 10px;
     padding: 1px 6px;
@@ -9659,6 +9860,20 @@ html.mobile-practice #root {
     padding: 5px 8px;
     bottom: 8px;
     right: 8px;
+  }
+}
+
+@media (max-height: 740px) {
+  .arena3d-root.is-mobile .arena3d-mobile-glyph {
+    width: 46px;
+    height: 46px;
+    font-size: 28px;
+  }
+  .arena3d-root.is-mobile .arena3d-mobile-kb-wrap .os-key {
+    height: 38px;
+  }
+  .arena3d-root.is-mobile .arena3d-mobile-kb-wrap .os-action {
+    min-height: 38px;
   }
 }
 

@@ -366,7 +366,7 @@ export default function BattleArena3D(props: {
   const [historyScrollTab, setHistoryScrollTab] = useState<ArenaHistoryTab>("overview");
 
   const [revenge, setRevenge] = useState<ArenaRevengeSession | null>(null);
-  const [relicDraftElapsedMs, setRelicDraftElapsedMs] = useState(0);
+  const relicDraftActive = state.phase === "playing" && state.pendingRelicChoices.length > 0;
   const revengeRef = useRef(revenge);
   revengeRef.current = revenge;
 
@@ -687,9 +687,10 @@ export default function BattleArena3D(props: {
         state.phase === "gameover" ||
         Boolean(props.sheetOpen) ||
         mistakeScrollOpen ||
-        historyScrollOpen,
+        historyScrollOpen ||
+        relicDraftActive,
     );
-  }, [state.phase, props.sheetOpen, mistakeScrollOpen, historyScrollOpen]);
+  }, [state.phase, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, relicDraftActive]);
 
   useEffect(() => {
     engineRef.current?.setStandby(state.phase === "ready");
@@ -819,9 +820,9 @@ export default function BattleArena3D(props: {
     });
   }, [drawNext, hapticOn, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
-  // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen)
+  // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen/relicDraftActive)
   useEffect(() => {
-    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen || historyScrollOpen) return;
+    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen || historyScrollOpen || relicDraftActive) return;
     questionStartRef.current = Date.now() - elapsedMs;
     const id = window.setInterval(() => {
       if (document.hidden) return;
@@ -838,9 +839,9 @@ export default function BattleArena3D(props: {
       }
     }, 50);
     return () => window.clearInterval(id);
-    // Intentionally re-arm when phase, question, phraseIndex, ruleMode, sheet, or scroll changes
+    // Intentionally re-arm when phase, question, phraseIndex, ruleMode, sheet, scroll, or relic draft changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, handleTimeout]);
+  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, relicDraftActive, handleTimeout]);
 
   const submitAnswer = useCallback(
     (rawOverride?: string) => {
@@ -1005,9 +1006,6 @@ export default function BattleArena3D(props: {
           showImpactCallout("💥 奧義討伐", "ult", `+${res.killsGained}`);
           const zoneText = res.zoneChanged ? ` · 進入 ${res.zoneChanged.icon}${res.zoneChanged.name}` : "";
           showBanner(`🏆 討伐 ${cur.bossName}！奪旗 ${res.state.flags}/${res.state.maxFlags}${zoneText}`, "ult", 2400);
-          if (res.relicDraft && res.relicDraft.length > 0) {
-            setRelicDraftElapsedMs(0);
-          }
           drawNext({ isBossUlt: false, ...nextDdaOpts });
         } else if (res.bossHit) {
           engineRef.current?.triggerBossHit(res.bossHit.remainingHp, res.bossHit.maxHp, res.isCrit);
@@ -1218,7 +1216,6 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     setRevenge(null);
     setSessionMistakes([]);
-    setRelicDraftElapsedMs(0);
     const next = createArenaState({
       skin: cur.skin,
       heroClass: cur.heroClass,
@@ -1387,7 +1384,8 @@ export default function BattleArena3D(props: {
       if (!cur.pendingRelicChoices.includes(relicId)) return;
       const claimed = claimArenaRelic(cur, relicId);
       setState(claimed.state);
-      setRelicDraftElapsedMs(0);
+      questionStartRef.current = Date.now();
+      setElapsedMs(0);
       if (soundOn) playArenaRelicSound();
       flashKillText(
         autoPicked
@@ -1404,31 +1402,6 @@ export default function BattleArena3D(props: {
     },
     [flashKillText, showBanner, soundOn],
   );
-
-  // Auto-claim first relic after 8s so typing flow is never blocked
-  useEffect(() => {
-    if (
-      state.phase !== "playing" ||
-      state.pendingRelicChoices.length === 0 ||
-      props.sheetOpen ||
-      mistakeScrollOpen ||
-      historyScrollOpen
-    ) {
-      return;
-    }
-    const id = window.setInterval(() => {
-      setRelicDraftElapsedMs((prev) => {
-        const next = prev + 100;
-        if (next >= ARENA_TUNING.RELIC_DRAFT_MS) {
-          const first = stateRef.current.pendingRelicChoices[0];
-          if (first) handleClaimRelic(first, true);
-          return 0;
-        }
-        return next;
-      });
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [handleClaimRelic, historyScrollOpen, mistakeScrollOpen, props.sheetOpen, state.pendingRelicChoices.length, state.phase]);
 
   // Desktop physical keyboard handler
   useEffect(() => {
@@ -1459,17 +1432,16 @@ export default function BattleArena3D(props: {
         return;
       }
 
-      if (
-        cur.pendingRelicChoices.length > 0 &&
-        (ev.key === "1" || ev.key === "2" || ev.key === "3")
-      ) {
-        const idx = Number(ev.key) - 1;
-        const pick = cur.pendingRelicChoices[idx];
-        if (pick) {
-          ev.preventDefault();
-          handleClaimRelic(pick, false);
-          return;
+      if (cur.pendingRelicChoices.length > 0) {
+        if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
+          const idx = Number(ev.key) - 1;
+          const pick = cur.pendingRelicChoices[idx];
+          if (pick) {
+            ev.preventDefault();
+            handleClaimRelic(pick, false);
+          }
         }
+        return;
       }
 
       if (ev.key === "Escape") {
@@ -1562,7 +1534,6 @@ export default function BattleArena3D(props: {
       },
       triggerRelicDraftDemo: () => {
         const choices = drawRelicChoices(stateRef.current.relics);
-        setRelicDraftElapsedMs(0);
         setState((prev) => ({ ...prev, pendingRelicChoices: choices }));
       },
       claimRelicDemo: (index) => {
@@ -1590,7 +1561,6 @@ export default function BattleArena3D(props: {
         const nextFlags = Math.max(1, cur.flags + 1);
         const nextZone = zoneForIndex("fantasy", nextFlags);
         const choices = drawRelicChoices(cur.relics);
-        setRelicDraftElapsedMs(0);
         setState((prev) => ({
           ...prev,
           ultCharge: 0,
@@ -1668,14 +1638,81 @@ export default function BattleArena3D(props: {
   const currentZone = zoneForIndex("fantasy", state.zoneIndex);
   const activeHeroMeta =
     FANTASY_HEROES.find((h) => h.id === state.heroClass) ?? FANTASY_HEROES[0];
-  const relicDraftPct = Math.max(
-    0,
-    Math.min(1, 1 - relicDraftElapsedMs / Math.max(1, ARENA_TUNING.RELIC_DRAFT_MS)),
-  );
   const isReady = state.phase === "ready";
   const readyHeroLabel = activeHeroMeta.label;
   const readyTrackLabel = ARENA_TRACKS.find((t) => t.id === state.track)?.label ?? "常用字";
   const readySec = ((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1);
+  const bgmIcon = (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+      {!bgmOn ? <line x1="3" y1="3" x2="21" y2="21" /> : null}
+    </svg>
+  );
+  const renderClassBar = (inCard = false) => (
+    <div
+      className={"arena3d-class-bar" + (inCard ? " is-in-card" : "")}
+      role="group"
+      aria-label="切換奇幻職業"
+    >
+      {FANTASY_HEROES.map((h) => {
+        const active = state.heroClass === h.id;
+        return (
+          <button
+            key={h.id}
+            type="button"
+            className={"arena3d-class-pill" + (active ? " is-on" : "")}
+            data-testid={`arena3d-hero-${h.id}`}
+            aria-pressed={active}
+            title={`${h.label}：${h.title} / 被動「${h.passiveName}」${h.passiveDesc}`}
+            onClick={() => handleSwitchHeroClass(h.id)}
+          >
+            <span aria-hidden="true">{h.icon}</span>
+            <span>{h.shortLabel}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const renderRelicBelt = (bottom = false) =>
+    state.relicOrder.length > 0 ? (
+      <div
+        className={"arena3d-relic-belt" + (bottom ? " is-mobile-bottom" : "")}
+        data-testid="arena3d-relic-belt"
+        aria-label="已獲得秘寶"
+      >
+        {state.relicOrder.map((rid) => {
+          const spec = getRelicSpec(rid);
+          const stacks = state.relics[rid] ?? 0;
+          if (stacks <= 0) return null;
+          return (
+            <button
+              key={rid}
+              type="button"
+              className="arena3d-relic-chip"
+              title={`${spec.name} Lv.${stacks}：${spec.desc}`}
+              onClick={() =>
+                showBanner(`${spec.icon} ${spec.name} Lv.${stacks}：${spec.shortEffect}`, "ok", 1400)
+              }
+            >
+              <span aria-hidden="true">{spec.icon}</span>
+              <span>×{stacks}</span>
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
 
   return (
     <div
@@ -1729,51 +1766,99 @@ export default function BattleArena3D(props: {
         <div className="arena3d-hud">
           {/* Top-Left: Hearts / Level / Defeated Counter */}
           <div className="arena3d-hud-left">
-            <div className="arena3d-hud-card">
-              <div className="arena3d-hearts" aria-label={state.ruleMode === "zen" ? "護心模式不扣心" : `生命 ${state.hearts} / ${state.maxHearts}`}>
-                {state.ruleMode === "zen" ? (
-                  <span className="arena3d-zen-badge">🛡️ 護心</span>
-                ) : (
-                  Array.from({ length: state.maxHearts }, (_, i) => (
+            {isMobile ? (
+              <div className="arena3d-hud-card is-mobile-compact">
+                <div className="arena3d-hearts" aria-label={state.ruleMode === "zen" ? "護心模式不扣心" : `生命 ${state.hearts} / ${state.maxHearts}`}>
+                  {state.ruleMode === "zen" ? (
+                    <span className="arena3d-zen-badge">🛡️ 護心</span>
+                  ) : (
+                    Array.from({ length: state.maxHearts }, (_, i) => (
+                      <span
+                        key={i}
+                        className={"arena3d-heart" + (i < state.hearts ? " is-full" : " is-empty")}
+                        aria-hidden="true"
+                      >
+                        ♥
+                      </span>
+                    ))
+                  )}
+                  {state.shieldCharges > 0 ? (
                     <span
-                      key={i}
-                      className={"arena3d-heart" + (i < state.hearts ? " is-full" : " is-empty")}
-                      aria-hidden="true"
+                      className="arena3d-shield-pill"
+                      data-testid="arena3d-shield-pill"
+                      title={`聖光護盾 ${state.shieldCharges} 層：抵擋失誤扣心並保留半數連斬`}
                     >
-                      ♥
+                      🛡️×{state.shieldCharges}
                     </span>
-                  ))
-                )}
-                {state.shieldCharges > 0 ? (
-                  <span
-                    className="arena3d-shield-pill"
-                    data-testid="arena3d-shield-pill"
-                    title={`聖光護盾 ${state.shieldCharges} 層：抵擋失誤扣心並保留半數連斬`}
-                  >
-                    🛡️×{state.shieldCharges}
-                  </span>
-                ) : null}
-                <span className="arena3d-lv-pill">Lv.{state.level}</span>
-                <span
-                  className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
-                  data-testid="arena3d-dda-badge"
-                  title={`動態難度：${ddaSpec.name}（限時 ${((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1)}s · 擊破 ${ddaSpec.killMult}×）`}
-                >
-                  {ddaSpec.icon} {ddaSpec.name}
-                  {ddaSpec.killMult > 1 ? ` ${ddaSpec.killMult}×` : ""}
-                </span>
-              </div>
-              <div className="arena3d-kills-row">
-                <div className="arena3d-kills" data-testid="arena3d-kills">
-                  擊破 <strong>{state.totalKills}</strong> 體
+                  ) : null}
                 </div>
-                {state.feverActive ? (
-                  <span className="arena3d-fever-pill" data-testid="arena3d-fever-pill">
-                    🔥 無雙覺醒 ×{ARENA_TUNING.FEVER_KILL_MULT}
-                  </span>
+                <span className="arena3d-lv-pill">Lv.{state.level}</span>
+                {!isReady ? (
+                  <>
+                    <span
+                      className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
+                      data-testid="arena3d-dda-badge"
+                    >
+                      {ddaSpec.icon}{ddaSpec.name}
+                    </span>
+                    <span className="arena3d-kills-inline" data-testid="arena3d-kills">
+                      <strong>{state.totalKills}</strong>斬
+                    </span>
+                    {state.feverActive ? (
+                      <span className="arena3d-fever-pill is-compact" data-testid="arena3d-fever-pill" title={`無雙覺醒 ×${ARENA_TUNING.FEVER_KILL_MULT}`}>
+                        🔥×{ARENA_TUNING.FEVER_KILL_MULT}
+                      </span>
+                    ) : null}
+                  </>
                 ) : null}
               </div>
-            </div>
+            ) : (
+              <div className="arena3d-hud-card">
+                <div className="arena3d-hearts" aria-label={state.ruleMode === "zen" ? "護心模式不扣心" : `生命 ${state.hearts} / ${state.maxHearts}`}>
+                  {state.ruleMode === "zen" ? (
+                    <span className="arena3d-zen-badge">🛡️ 護心</span>
+                  ) : (
+                    Array.from({ length: state.maxHearts }, (_, i) => (
+                      <span
+                        key={i}
+                        className={"arena3d-heart" + (i < state.hearts ? " is-full" : " is-empty")}
+                        aria-hidden="true"
+                      >
+                        ♥
+                      </span>
+                    ))
+                  )}
+                  {state.shieldCharges > 0 ? (
+                    <span
+                      className="arena3d-shield-pill"
+                      data-testid="arena3d-shield-pill"
+                      title={`聖光護盾 ${state.shieldCharges} 層：抵擋失誤扣心並保留半數連斬`}
+                    >
+                      🛡️×{state.shieldCharges}
+                    </span>
+                  ) : null}
+                  <span className="arena3d-lv-pill">Lv.{state.level}</span>
+                  <span
+                    className={`arena3d-dda-badge is-dda-${state.dda.tier}`}
+                    data-testid="arena3d-dda-badge"
+                    title={`動態難度：${ddaSpec.name}（限時 ${((isTouch ? ddaSpec.timeMobileMs : ddaSpec.timeDesktopMs) / 1000).toFixed(1)}s · 擊破 ${ddaSpec.killMult}×）`}
+                  >
+                    {ddaSpec.icon} {ddaSpec.name}
+                    {ddaSpec.killMult > 1 ? ` ${ddaSpec.killMult}×` : ""}
+                  </span>
+                </div>
+                <div className="arena3d-kills-row">
+                  <div className="arena3d-kills" data-testid="arena3d-kills">
+                    擊破 <strong>{state.totalKills}</strong> 體
+                  </div>
+                  {state.feverActive ? (
+                    <span className="arena3d-fever-pill" data-testid="arena3d-fever-pill">
+                      🔥 無雙覺醒 ×{ARENA_TUNING.FEVER_KILL_MULT}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            )}
             {revenge ? (
               <div className="arena3d-revenge-strip" data-testid="arena3d-revenge-strip">
                 <span className="arena3d-revenge-pill">
@@ -1788,7 +1873,7 @@ export default function BattleArena3D(props: {
                   結束復仇
                 </button>
               </div>
-            ) : (
+            ) : !isMobile ? (
               <div className="arena3d-left-pills">
                 <button
                   type="button"
@@ -1810,30 +1895,8 @@ export default function BattleArena3D(props: {
                   📊 紀錄
                 </button>
               </div>
-            )}
-            {state.relicOrder.length > 0 ? (
-              <div className="arena3d-relic-belt" data-testid="arena3d-relic-belt" aria-label="已獲得秘寶">
-                {state.relicOrder.map((rid) => {
-                  const spec = getRelicSpec(rid);
-                  const stacks = state.relics[rid] ?? 0;
-                  if (stacks <= 0) return null;
-                  return (
-                    <button
-                      key={rid}
-                      type="button"
-                      className="arena3d-relic-chip"
-                      title={`${spec.name} Lv.${stacks}：${spec.desc}`}
-                      onClick={() =>
-                        showBanner(`${spec.icon} ${spec.name} Lv.${stacks}：${spec.shortEffect}`, "ok", 1400)
-                      }
-                    >
-                      <span aria-hidden="true">{spec.icon}</span>
-                      <span>×{stacks}</span>
-                    </button>
-                  );
-                })}
-              </div>
             ) : null}
+            {!isMobile ? renderRelicBelt(false) : null}
             {killFlash ? (
               <div className="arena3d-kill-feed" data-testid="arena3d-kill-feed" role="status">
                 {killFlash}
@@ -1841,126 +1904,146 @@ export default function BattleArena3D(props: {
             ) : null}
           </div>
 
-          {/* Top-Right: Ult Gauge + Mode/Audio/BGM/Classic Controls + Fantasy Class Bar */}
+          {/* Top-Right: Mobile single-row controls / Desktop full HUD */}
           <div className="arena3d-hud-right">
-            <div
-              className={"arena3d-ult-card" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
-              data-testid="arena3d-ult-gauge"
-            >
-              <div className="arena3d-ult-head">
-                <span>必殺</span>
-                <strong>{state.ultCharge >= state.ultTarget || state.bossActive ? "MAX!" : `${state.ultCharge}/${state.ultTarget}`}</strong>
-              </div>
-              <div className="arena3d-ult-track">
-                <div className="arena3d-ult-fill" style={{ width: `${ultPct}%` }} />
-              </div>
-            </div>
-            <div className="arena3d-hud-btns">
-              <button
-                type="button"
-                className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
-                data-testid="arena3d-diff-toggle"
-                onClick={handleCycleDiffMode}
-                aria-label="切換動態難度模式"
-                title="點擊循環：自動調階 → 暖身 → 精銳 → 修羅"
-              >
-                {state.dda.mode === "auto" ? "自動" : "鎖"}·{ddaSpec.name}
-              </button>
-              <button
-                type="button"
-                className={"arena3d-chip-btn" + (state.ruleMode === "zen" ? " is-zen" : "")}
-                data-testid="arena3d-rule-toggle"
-                onClick={handleToggleRule}
-                title="切換街機限時 / 護心不扣血"
-              >
-                {state.ruleMode === "arcade" ? "街機" : "護心"}
-              </button>
-              <button
-                type="button"
-                className={"arena3d-chip-btn is-icon" + (soundOn ? " is-on" : "")}
-                data-testid="arena3d-sound-toggle"
-                aria-pressed={soundOn}
-                aria-label={soundOn ? "關閉音效" : "開啟音效"}
-                onClick={props.onToggleSound}
-              >
-                {soundOn ? "🔊" : "🔇"}
-              </button>
-              <button
-                type="button"
-                className={"arena3d-chip-btn is-icon is-bgm" + (bgmOn ? " is-on" : "")}
-                data-testid="arena3d-bgm-toggle"
-                aria-pressed={bgmOn}
-                aria-label={bgmOn ? "關閉背景戰鼓氛圍音" : "開啟背景戰鼓氛圍音"}
-                title={bgmOn ? "背景地城戰鼓：開啟（點擊關閉）" : "背景地城戰鼓：關閉（點擊開啟）"}
-                onClick={handleToggleBgm}
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M9 18V5l12-2v13" />
-                  <circle cx="6" cy="18" r="3" />
-                  <circle cx="18" cy="16" r="3" />
-                  {!bgmOn ? <line x1="3" y1="3" x2="21" y2="21" /> : null}
-                </svg>
-              </button>
-              {!isReady ? (
-                <button
-                  type="button"
-                  className="arena3d-chip-btn is-icon"
-                  data-testid="arena3d-pause-btn"
-                  aria-label={state.phase === "paused" ? "繼續" : "暫停"}
-                  onClick={handleTogglePause}
-                >
-                  {state.phase === "paused" ? "▶" : "⏸"}
-                </button>
-              ) : null}
-              {!isMobile ? (
-                <button
-                  type="button"
-                  className="arena3d-chip-btn is-classic"
-                  data-testid="arena3d-exit-classic"
-                  onClick={() => props.onExitToClassic("chars")}
-                >
-                  經典模式
-                </button>
-              ) : props.onOpenSettings ? (
-                <button
-                  type="button"
-                  className="arena3d-chip-btn is-icon"
-                  aria-label="開啟設定"
-                  onClick={props.onOpenSettings}
-                >
-                  ⚙
-                </button>
-              ) : null}
-            </div>
-            <div className="arena3d-class-bar" role="group" aria-label="切換奇幻職業">
-              {FANTASY_HEROES.map((h) => {
-                const active = state.heroClass === h.id;
-                return (
+            {isMobile ? (
+              isReady ? (
+                <div className="arena3d-hud-btns">
                   <button
-                    key={h.id}
                     type="button"
-                    className={"arena3d-class-pill" + (active ? " is-on" : "")}
-                    data-testid={`arena3d-hero-${h.id}`}
-                    aria-pressed={active}
-                    title={`${h.label}：${h.title} / 被動「${h.passiveName}」${h.passiveDesc}`}
-                    onClick={() => handleSwitchHeroClass(h.id)}
+                    className={"arena3d-chip-btn is-icon" + (soundOn ? " is-on" : "")}
+                    data-testid="arena3d-sound-toggle"
+                    aria-pressed={soundOn}
+                    aria-label={soundOn ? "關閉音效" : "開啟音效"}
+                    onClick={props.onToggleSound}
                   >
-                    <span aria-hidden="true">{h.icon}</span>
-                    <span>{h.shortLabel}</span>
+                    {soundOn ? "🔊" : "🔇"}
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn is-icon is-bgm" + (bgmOn ? " is-on" : "")}
+                    data-testid="arena3d-bgm-toggle"
+                    aria-pressed={bgmOn}
+                    aria-label={bgmOn ? "關閉背景戰鼓氛圍音" : "開啟背景戰鼓氛圍音"}
+                    title={bgmOn ? "背景地城戰鼓：開啟（點擊關閉）" : "背景地城戰鼓：關閉（點擊開啟）"}
+                    onClick={handleToggleBgm}
+                  >
+                    {bgmIcon}
+                  </button>
+                  {props.onOpenSettings ? (
+                    <button
+                      type="button"
+                      className="arena3d-chip-btn is-icon"
+                      aria-label="開啟設定"
+                      onClick={props.onOpenSettings}
+                    >
+                      ⚙
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="arena3d-mobile-top-right">
+                  <div
+                    className={"arena3d-ult-card is-mobile-compact" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
+                    data-testid="arena3d-ult-gauge"
+                  >
+                    <div className="arena3d-ult-head">
+                      <span>⚡</span>
+                      <strong>{state.ultCharge >= state.ultTarget || state.bossActive ? "MAX!" : `${state.ultCharge}/${state.ultTarget}`}</strong>
+                    </div>
+                    <div className="arena3d-ult-track">
+                      <div className="arena3d-ult-fill" style={{ width: `${ultPct}%` }} />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn is-icon" + (sessionUnresolved > 0 ? " has-dot" : "")}
+                    data-testid="arena3d-pause-btn"
+                    aria-label={state.phase === "paused" ? "繼續" : "暫停與選單"}
+                    onClick={handleTogglePause}
+                  >
+                    {state.phase === "paused" ? "▶" : "⏸"}
+                  </button>
+                </div>
+              )
+            ) : (
+              <>
+                <div
+                  className={"arena3d-ult-card" + (state.ultCharge >= state.ultTarget || state.bossActive ? " is-max" : "")}
+                  data-testid="arena3d-ult-gauge"
+                >
+                  <div className="arena3d-ult-head">
+                    <span>必殺</span>
+                    <strong>{state.ultCharge >= state.ultTarget || state.bossActive ? "MAX!" : `${state.ultCharge}/${state.ultTarget}`}</strong>
+                  </div>
+                  <div className="arena3d-ult-track">
+                    <div className="arena3d-ult-fill" style={{ width: `${ultPct}%` }} />
+                  </div>
+                </div>
+                <div className="arena3d-hud-btns">
+                  <button
+                    type="button"
+                    className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
+                    data-testid="arena3d-diff-toggle"
+                    onClick={handleCycleDiffMode}
+                    aria-label="切換動態難度模式"
+                    title="點擊循環：自動調階 → 暖身 → 精銳 → 修羅"
+                  >
+                    {state.dda.mode === "auto" ? "自動" : "鎖"}·{ddaSpec.name}
+                  </button>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn" + (state.ruleMode === "zen" ? " is-zen" : "")}
+                    data-testid="arena3d-rule-toggle"
+                    onClick={handleToggleRule}
+                    title="切換街機限時 / 護心不扣血"
+                  >
+                    {state.ruleMode === "arcade" ? "街機" : "護心"}
+                  </button>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn is-icon" + (soundOn ? " is-on" : "")}
+                    data-testid="arena3d-sound-toggle"
+                    aria-pressed={soundOn}
+                    aria-label={soundOn ? "關閉音效" : "開啟音效"}
+                    onClick={props.onToggleSound}
+                  >
+                    {soundOn ? "🔊" : "🔇"}
+                  </button>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn is-icon is-bgm" + (bgmOn ? " is-on" : "")}
+                    data-testid="arena3d-bgm-toggle"
+                    aria-pressed={bgmOn}
+                    aria-label={bgmOn ? "關閉背景戰鼓氛圍音" : "開啟背景戰鼓氛圍音"}
+                    title={bgmOn ? "背景地城戰鼓：開啟（點擊關閉）" : "背景地城戰鼓：關閉（點擊開啟）"}
+                    onClick={handleToggleBgm}
+                  >
+                    {bgmIcon}
+                  </button>
+                  {!isReady ? (
+                    <button
+                      type="button"
+                      className="arena3d-chip-btn is-icon"
+                      data-testid="arena3d-pause-btn"
+                      aria-label={state.phase === "paused" ? "繼續" : "暫停"}
+                      onClick={handleTogglePause}
+                    >
+                      {state.phase === "paused" ? "▶" : "⏸"}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="arena3d-chip-btn is-classic"
+                    data-testid="arena3d-exit-classic"
+                    onClick={() => props.onExitToClassic("chars")}
+                  >
+                    經典模式
+                  </button>
+                </div>
+                {renderClassBar(false)}
+              </>
+            )}
           </div>
 
           {/* Center-Top Floating Callout Banner */}
@@ -1975,23 +2058,26 @@ export default function BattleArena3D(props: {
             </div>
           ) : null}
 
-          {/* Bottom-Left Zone & Flag Badges */}
+          {/* Bottom-Left Zone & Flag Badges (+ mobile relic belt inline) */}
           {!isReady ? (
             <div className="arena3d-flags-bar" aria-label="目前區域與已奪旗幟">
               <span className="arena3d-zone-pill" data-testid="arena3d-zone-pill">
                 {currentZone.icon} {currentZone.name}
               </span>
-              {flagNames.map((fn, idx) => {
-                const earned = idx < collectedSlotCount;
-                return (
-                  <span key={fn} className={"arena3d-flag" + (earned ? " is-earned" : "")}>
-                    {fn}
-                  </span>
-                );
-              })}
+              {!isMobile
+                ? flagNames.map((fn, idx) => {
+                    const earned = idx < collectedSlotCount;
+                    return (
+                      <span key={fn} className={"arena3d-flag" + (earned ? " is-earned" : "")}>
+                        {fn}
+                      </span>
+                    );
+                  })
+                : null}
               <span className="arena3d-flag-count">
                 {state.flags}/{state.maxFlags}
               </span>
+              {isMobile ? renderRelicBelt(true) : null}
             </div>
           ) : null}
 
@@ -2037,8 +2123,8 @@ export default function BattleArena3D(props: {
           ) : null}
         </div>
 
-        {/* Non-blocking Floating Relic Draft Bar (keys 1 / 2 / 3 or tap; auto-picks #1 in 8s) */}
-        {state.phase === "playing" && state.pendingRelicChoices.length > 0 ? (
+        {/* Desktop Non-blocking Floating Relic Draft Bar (timer & enemies paused; keys 1 / 2 / 3 or click) */}
+        {!isMobile && relicDraftActive ? (
           <div
             className="arena3d-relic-draft"
             data-testid="arena3d-relic-draft"
@@ -2046,8 +2132,8 @@ export default function BattleArena3D(props: {
             aria-label="秘寶三選一"
           >
             <div className="arena3d-relic-draft-head">
-              <span>✨ 秘寶三選一{!isTouch ? "（按 1 / 2 / 3 秒選）" : ""}</span>
-              <span>{((ARENA_TUNING.RELIC_DRAFT_MS - relicDraftElapsedMs) / 1000).toFixed(1)}s</span>
+              <span>✨ 秘寶三選一</span>
+              <span className="arena3d-relic-paused-pill">⏸ 計時已暫停 · 按 1 / 2 / 3 秒選</span>
             </div>
             <div className="arena3d-relic-opts">
               {state.pendingRelicChoices.map((rid, idx) => {
@@ -2072,12 +2158,6 @@ export default function BattleArena3D(props: {
                 );
               })}
             </div>
-            <div className="arena3d-relic-timer-track" aria-hidden="true">
-              <div
-                className="arena3d-relic-timer-fill"
-                style={{ transform: `scaleX(${relicDraftPct.toFixed(4)})` }}
-              />
-            </div>
           </div>
         ) : null}
 
@@ -2090,9 +2170,50 @@ export default function BattleArena3D(props: {
                 {readyHeroLabel} · {readyTrackLabel} · {ddaSpec.badge} ·{" "}
                 {state.ruleMode === "arcade" ? `街機 ${readySec}s` : "護心不扣血"}
               </div>
+              {isMobile ? renderClassBar(true) : null}
               <div className="arena3d-class-passive" data-testid="arena3d-class-passive">
                 被動・<strong>{activeHeroMeta.passiveName}</strong>：{activeHeroMeta.passiveShort}
               </div>
+              {isMobile ? (
+                <div className="arena3d-ready-tools">
+                  <button
+                    type="button"
+                    className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
+                    data-testid="arena3d-diff-toggle"
+                    onClick={handleCycleDiffMode}
+                    aria-label="切換動態難度模式"
+                  >
+                    {state.dda.mode === "auto" ? "自動" : "鎖"}·{ddaSpec.name}
+                  </button>
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn" + (state.ruleMode === "zen" ? " is-zen" : "")}
+                    data-testid="arena3d-rule-toggle"
+                    onClick={handleToggleRule}
+                  >
+                    {state.ruleMode === "arcade" ? "街機" : "護心"}
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      "arena3d-mistake-pill" +
+                      (sessionUnresolved > 0 ? " has-unread" : recentUnresolved > 0 ? " has-recent" : "")
+                    }
+                    data-testid="arena3d-mistakes-btn"
+                    onClick={() => openMistakeScroll()}
+                  >
+                    {mistakesBtnLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="arena3d-mistake-pill arena3d-history-pill"
+                    data-testid="arena3d-history-btn"
+                    onClick={() => openHistoryScroll("overview")}
+                  >
+                    📊 紀錄
+                  </button>
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="arena3d-start-btn"
@@ -2242,14 +2363,16 @@ export default function BattleArena3D(props: {
                       {skillPillLabel}
                     </span>
                   </div>
-                  <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                    {!isNoTimeout
-                      ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
-                      : inCritWindow
-                        ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
-                        : revenge
-                          ? "復仇免扣心"
-                          : "護心計時"}
+                  <span className={"arena3d-timer-text" + (!relicDraftActive && inCritWindow ? " is-crit" : "")}>
+                    {relicDraftActive
+                      ? "⏸ 選秘寶"
+                      : !isNoTimeout
+                        ? `剩餘 ${(remainingMs / 1000).toFixed(1)} 秒`
+                        : inCritWindow
+                          ? `爆擊窗 ${((question.critWindowMs - elapsedMs) / 1000).toFixed(1)} 秒`
+                          : revenge
+                            ? "復仇免扣心"
+                            : "護心計時"}
                   </span>
                 </div>
 
@@ -2436,14 +2559,16 @@ export default function BattleArena3D(props: {
                     >
                       {revenge ? `🔥 復仇 ${revenge.cleared + 1}/${revenge.total}` : skillPillLabel}
                     </span>
-                    <span className={"arena3d-timer-text" + (inCritWindow ? " is-crit" : "")}>
-                      {!isNoTimeout
-                        ? `${(remainingMs / 1000).toFixed(1)}s`
-                        : inCritWindow
-                          ? "⚡爆擊窗"
-                          : revenge
-                            ? "免扣心"
-                            : "護心"}
+                    <span className={"arena3d-timer-text" + (!relicDraftActive && inCritWindow ? " is-crit" : "")}>
+                      {relicDraftActive
+                        ? "⏸ 選秘寶"
+                        : !isNoTimeout
+                          ? `${(remainingMs / 1000).toFixed(1)}s`
+                          : inCritWindow
+                            ? "⚡爆擊窗"
+                            : revenge
+                              ? "免扣心"
+                              : "護心"}
                     </span>
                   </div>
                   <div className="arena3d-code-slots is-mobile">
@@ -2499,12 +2624,121 @@ export default function BattleArena3D(props: {
         )}
       </section>
 
+        {/* Mobile Spacious Centered Relic Draft (timer & enemies paused; zero backdrop-filter; full descriptions) */}
+        {isMobile && relicDraftActive ? (
+          <div className="arena3d-relic-draft-wrap is-mobile">
+            <div
+              className="arena3d-relic-draft"
+              data-testid="arena3d-relic-draft"
+              role="dialog"
+              aria-modal="true"
+              aria-label="秘寶三選一"
+            >
+              <div className="arena3d-relic-draft-head">
+                <span>✨ 秘寶三選一</span>
+                <span className="arena3d-relic-paused-pill">⏸ 計時已暫停</span>
+              </div>
+              <div className="arena3d-relic-opts">
+                {state.pendingRelicChoices.map((rid, idx) => {
+                  const spec = getRelicSpec(rid);
+                  const curLv = state.relics[rid] ?? 0;
+                  const nextLv = Math.min(spec.maxStacks, curLv + 1);
+                  return (
+                    <button
+                      key={rid}
+                      type="button"
+                      className="arena3d-relic-opt"
+                      data-testid={`arena3d-relic-opt-${idx}`}
+                      onClick={() => handleClaimRelic(rid, false)}
+                    >
+                      <div className="arena3d-relic-opt-top">
+                        <span className="arena3d-relic-icon" aria-hidden="true">{spec.icon}</span>
+                        <strong>{spec.name}</strong>
+                        <span className="arena3d-relic-lv">Lv.{curLv} → {nextLv}</span>
+                      </div>
+                      <p className="arena3d-relic-desc">{spec.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* Pause / Game Over Overlay */}
         {state.phase === "paused" ? (
           <div className="arena3d-overlay" data-testid="arena3d-pause-overlay" role="dialog" aria-modal="true" aria-labelledby="arena3d-pause-title">
             <div className="arena3d-overlay-card">
               <h2 id="arena3d-pause-title">戰場暫停</h2>
               <p>已擊破 {state.totalKills} 體 · 最高 {state.maxCombo} 連斬</p>
+              {isMobile ? (
+                <div className="arena3d-pause-controls">
+                  {renderClassBar(true)}
+                  <div className="arena3d-pause-passive">
+                    被動・<strong>{activeHeroMeta.passiveName}</strong>：{activeHeroMeta.passiveShort}
+                  </div>
+                  <div className="arena3d-pause-toggles">
+                    <button
+                      type="button"
+                      className={`arena3d-chip-btn is-dda is-dda-${state.dda.tier}`}
+                      data-testid="arena3d-diff-toggle"
+                      onClick={handleCycleDiffMode}
+                      aria-label="切換動態難度模式"
+                    >
+                      {state.dda.mode === "auto" ? "自動" : "鎖"}·{ddaSpec.name}
+                    </button>
+                    <button
+                      type="button"
+                      className={"arena3d-chip-btn" + (state.ruleMode === "zen" ? " is-zen" : "")}
+                      data-testid="arena3d-rule-toggle"
+                      onClick={handleToggleRule}
+                    >
+                      {state.ruleMode === "arcade" ? "街機" : "護心"}
+                    </button>
+                    <button
+                      type="button"
+                      className={"arena3d-chip-btn" + (soundOn ? " is-on" : "")}
+                      data-testid="arena3d-sound-toggle"
+                      aria-pressed={soundOn}
+                      onClick={props.onToggleSound}
+                    >
+                      {soundOn ? "🔊 音效" : "🔇 靜音"}
+                    </button>
+                    <button
+                      type="button"
+                      className={"arena3d-chip-btn is-bgm" + (bgmOn ? " is-on" : "")}
+                      data-testid="arena3d-bgm-toggle"
+                      aria-pressed={bgmOn}
+                      aria-label={bgmOn ? "關閉背景戰鼓氛圍音" : "開啟背景戰鼓氛圍音"}
+                      onClick={handleToggleBgm}
+                    >
+                      {bgmIcon}
+                      <span>戰鼓</span>
+                    </button>
+                    {isTouch && props.onToggleHaptic ? (
+                      <button
+                        type="button"
+                        className={"arena3d-chip-btn" + (hapticOn !== false ? " is-on" : "")}
+                        data-testid="arena3d-pause-haptic-btn"
+                        aria-pressed={hapticOn !== false}
+                        onClick={props.onToggleHaptic}
+                      >
+                        {hapticOn !== false ? "📳 震動" : "📴 震動"}
+                      </button>
+                    ) : null}
+                    {props.onOpenSettings ? (
+                      <button
+                        type="button"
+                        className="arena3d-chip-btn"
+                        aria-label="開啟設定"
+                        onClick={props.onOpenSettings}
+                      >
+                        ⚙ 設定
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div className="arena3d-overlay-actions">
                 <button type="button" className="arena3d-primary-btn" onClick={handleTogglePause}>
                   繼續戰鬥
@@ -2525,7 +2759,7 @@ export default function BattleArena3D(props: {
                 >
                   📊 戰績
                 </button>
-                {isTouch && props.onToggleHaptic ? (
+                {!isMobile && isTouch && props.onToggleHaptic ? (
                   <button
                     type="button"
                     className="arena3d-ghost-btn"
