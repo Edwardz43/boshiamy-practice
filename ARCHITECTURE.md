@@ -160,7 +160,7 @@ boshiamy-practice/
 │   ├── WordbookPractice.tsx    # 生字本專屬練習元件
 │   ├── HistoryMode.tsx         # 歷程圖表（含無雙模式篩選與戰功卡）、12 週熱圖、弱項排行、跨裝置同步碼與備份匯出入（lazy chunk）
 │   ├── MobileChrome.tsx        # 手機端殼層、標頭一鍵音效開關（IconSoundButton）、模式條與 BottomSheet 設定抽屜
-│   ├── OnScreenKeyboard.tsx    # 觸控螢幕虛擬英文鍵盤（含按壓回饋）
+│   ├── OnScreenKeyboard.tsx    # 觸控螢幕虛擬英文鍵盤（pointerdown 即時上字防漏按、18px 間隙吸附零死區、touch-action: none、第三排 ⌫＋置中大空白鍵佈局、最小 85ms 黑曜金按壓回饋）
 │   ├── KeycapBreakdown.tsx     # 逐鍵拆碼與錯鍵比對鍵帽元件
 │   ├── SimpHintBar.tsx         # 簡體輔助拆碼提示列
 │   └── ThemePicker.tsx         # 桌機／手機主題切換器與品牌 SVG 圖示
@@ -284,6 +284,7 @@ boshiamy-practice/
      - **程序化地城低頻氛圍＋戰鼓 BGM**：於 `arenaAudio.ts` 實作零外部音檔之 Web Audio API 雙振盪器低頻 Pad＋低通濾波＋戰鼓排程器（隨 4 區地城切換 D/C/A/E 調性，並依 `standby`／`normal`／`high` 調整鼓點強度），於頂欄右上角提供高對比 SVG 音符獨立開關（`boshiamy-arena-bgm-v1`，預設關閉）；`sound.ts` 改為 SFX 與 BGM 雙旗標計數管理 iOS `audioSession.type`，僅於兩者皆關或分頁背景／暫停／卸載時釋放回 `"ambient"` 並 `suspend()`。
      - **直式手機視角、黑曜金鍵盤與震動開關**：依視窗寬高比平滑調整直式手機 FOV（`52→62`）與鏡頭構圖（`.arena3d-stage` `min-block-size: 196px`）；`OnScreenKeyboard` 換裝黑曜金按壓回饋（`is-pressed` 與 compositor `arenaKeyPop` 彈跳）；新增共用 `src/haptics.ts`（`boshiamy-haptic-v1`）支援按鍵／命中／爆擊／必殺／失誤震動節奏，並於手機設定抽屜與觸控暫停選單提供開關（iOS Safari 安全 no-op）。
      - **手機版單行 HUD 瘦身與安全區修正**：消除 `.arena3d-mobile-kb-wrap` 重複的 `safe-area-inset-bottom` 空白，並將 `@media (pointer: coarse)` 膠囊放大限定於 `min-width: 768px` 平板／桌機；手機戰鬥中頂欄收斂成單行（左上 `♥♥♥ Lv.X 段位 X斬`、右上迷你必殺條＋暫停選單鈕＋未解錯題紅點），左下僅留區域名稱與旗數（併入已獲秘寶膠囊），實測 `390×844` 頂欄僅 31–33px 高、3D 舞台拉升至 `495px`；職業快切、難度、街機／護心、音效、戰鼓、震動、設定、錯題與戰績統一收納至「備戰中」卡片與「暫停指揮選單」。
+     - **手機觸控鍵盤防漏按重構、置中大空白鍵與智慧自動開火**：全站共用 `OnScreenKeyboard` 之字母鍵與第三排 `⌫` 改為 `pointerdown` 即時觸發上字（移除 `setPointerCapture` 與 `pointerup` 嚴格矩形判定、加入 `85ms` 最小按壓閃爍、防連擊 `click` 去重與原生 `touchend` 防穿透鬼點擊保護），底部動作鍵（`提示`／`空白開火`／`跳過`）於 `pointerdown` 即時震動與亮燈、改於終端 `click` 送出（杜絕最後一字切換畫面時誤觸新按鈕）；`.os-rows` 新增 `18px` 間隙吸附（零死區）、全鍵盤區套用 `touch-action: none` 防 iOS 誤觸捲動或 `pointercancel`；佈局升級為貼近手機輸入習慣的「第三排右側 `⌫`＋第四排置中大空白鍵」。`BattleArena3D` 同步修正 `typedRef` 與 `questionRef` 非同步競態（`setTypedSync`）並於選秘寶期間鎖定鍵盤輸入；新增 `evaluateArenaAutoFire` 智慧自動開火（`boshiamy-arena-autofire-v1`，觸控手機預設開啟、桌機預設關閉，可於手機備戰卡／暫停選單一鍵切換；唯一正解與簡碼立即送出，具自前綴重疊字保留 `240ms` 寬限期防吞字）。
 2. **查碼與生字本（`lookup`）**：
    - 自動辨識正查（輸入中文字，上限 400 字）與反查（輸入英文字碼，上限 12 組；支援無 ReDoS 雙指標 `*`／`?` 萬用字元反查，上限顯示 200 筆並標示符合碼），支援注音式 Ruby 排版檢視與繁簡異體字一併查碼。
    - 內建可收合離線「常用標點符號碼速查表」（`symbolTable.ts`，22 筆 7.0／J 版全形標點、引號書名號與括號連接號），支援分類篩選與一鍵複製符號／拆碼（獨立 `role="status"` 無障礙提示）。

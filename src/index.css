@@ -1726,18 +1726,47 @@ html.mobile-practice #root {
   gap: 6px;
   width: 100%;
   overflow: visible;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.os-rows {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  width: 100%;
+  overflow: visible;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .os-row {
   display: flex;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 2px;
   overflow: visible;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .os-row-1 { padding: 0 16px; }
-.os-row-2 { padding: 0 36px; }
+.os-row-2 { padding: 0 2px; align-items: stretch; }
+
+.os-row-spacer {
+  flex: 0.72 1 0;
+  min-width: 0;
+  pointer-events: none;
+}
 
 .os-key {
   position: relative;
@@ -1754,10 +1783,11 @@ html.mobile-practice #root {
   align-items: center;
   justify-content: center;
   padding: 0 1px;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: pointer;
   overflow: visible;
   transition: transform 0.06s ease, box-shadow 0.06s ease;
@@ -1854,13 +1884,39 @@ html.mobile-practice #root {
   color: var(--text-primary);
   font-size: 15px;
   font-weight: 600;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   transition: transform 0.06s ease-out, filter 0.08s ease-out;
+}
+
+.os-key-back {
+  flex: 1.55 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-key);
+}
+
+.os-action-side {
+  flex: 0.9 1 0;
+  min-width: 0;
+}
+
+.os-action-space {
+  flex: 2.6 1 0;
+  min-width: 0;
+  letter-spacing: 0.04em;
 }
 
 .os-action.is-pressed {
@@ -1907,6 +1963,7 @@ html.mobile-practice #root {
   .os-key { height: 40px; }
   .os-key.has-roots { height: 46px; }
   .os-action { min-height: 42px; font-size: 14px; }
+  .os-key-back { min-height: 0; }
   .keycap-breakdown.is-compact { margin-top: 4px; gap: 4px; }
   .keycap-breakdown.is-compact .keycap-unit { min-width: 42px; max-width: 66px; gap: 2px; }
   .keycap-breakdown.is-compact .keycap-cap { min-width: 32px; height: 30px; padding: 0 6px; }
@@ -1922,11 +1979,13 @@ html.mobile-practice #root {
   .os-key.has-roots { height: 42px; }
   .os-key-letter { font-size: 14px; }
   .os-action { min-height: 38px; font-size: 13px; }
+  .os-key-back { min-height: 0; }
 }
 
 @media (max-height: 520px) {
   .os-key, .os-key.has-roots { height: 32px; }
   .os-action { min-height: 34px; font-size: 12px; }
+  .os-key-back { min-height: 0; }
   .mobile-glyph { font-size: 40px; padding: 4px 12px; }
   .os-key-roots { display: none; }
 }
@@ -8824,6 +8883,10 @@ html.mobile-practice #root {
   color: #f5ebd6;
   border-color: rgba(217, 169, 98, 0.3);
 }
+.arena3d-mobile-kb-wrap .os-key-back {
+  min-height: 0;
+  height: auto;
+}
 .arena3d-mobile-kb-wrap .os-action.is-pressed {
   background: linear-gradient(180deg, rgba(251, 191, 36, 0.92), rgba(217, 119, 6, 0.92));
   color: #1c1008;
@@ -9874,6 +9937,9 @@ html.mobile-practice #root {
   }
   .arena3d-root.is-mobile .arena3d-mobile-kb-wrap .os-action {
     min-height: 38px;
+  }
+  .arena3d-root.is-mobile .arena3d-mobile-kb-wrap .os-key-back {
+    min-height: 0;
   }
 }
 

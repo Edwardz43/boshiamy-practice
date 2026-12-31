@@ -1373,4 +1373,39 @@ console.log("22. raid waves, 4 class passives, fever awakening & relic stacking 
 }
 console.log("23. 3-stage categorized boss pools, canonical dedup & cross-boss anti-repeat ok");
 
+// 24. Smart auto-fire verdict & persistence
+{
+  const {
+    ARENA_AUTOFIRE_KEY,
+    ARENA_AUTOFIRE_DELAY_MS,
+    evaluateArenaAutoFire,
+    loadArenaAutoFire,
+    saveArenaAutoFire,
+  } = mod;
+  assert.equal(ARENA_AUTOFIRE_DELAY_MS, 240);
+  // Exact non-prefix code fires immediately
+  assert.equal(evaluateArenaAutoFire({ codes: ["ix"], isShort: false }, "i"), "none");
+  assert.equal(evaluateArenaAutoFire({ codes: ["ix"], isShort: false }, "ix"), "immediate");
+  assert.equal(evaluateArenaAutoFire({ codes: ["ix"], isShort: false }, "IX "), "immediate");
+  // Self-prefix overlap (e.g., 好: gz / gzj) delays on shorter code and fires immediately on full code
+  assert.equal(evaluateArenaAutoFire({ codes: ["gz", "gzj"], isShort: false }, "gz"), "delayed");
+  assert.equal(evaluateArenaAutoFire({ codes: ["gz", "gzj"], isShort: false }, "gzj"), "immediate");
+  // Short-code track fires immediately even if a longer full code exists
+  assert.equal(evaluateArenaAutoFire({ codes: ["d", "pdna"], isShort: true }, "d"), "immediate");
+  // Select codes also match (non-prefix fires immediately; prefix overlap waits 240ms)
+  assert.equal(evaluateArenaAutoFire({ codes: ["cd"], selectCodes: ["ab"], isShort: false }, "ab"), "immediate");
+  assert.equal(evaluateArenaAutoFire({ codes: ["abx"], selectCodes: ["ab"], isShort: false }, "ab"), "delayed");
+  // Persistence defaults & toggle round-trip
+  const store = new Map();
+  assert.equal(loadArenaAutoFire(() => null, true), true);
+  assert.equal(loadArenaAutoFire(() => null, false), false);
+  saveArenaAutoFire((k, v) => store.set(k, v), false);
+  assert.equal(store.get(ARENA_AUTOFIRE_KEY), "0");
+  assert.equal(loadArenaAutoFire((k) => store.get(k) ?? null, true), false);
+  saveArenaAutoFire((k, v) => store.set(k, v), true);
+  assert.equal(store.get(ARENA_AUTOFIRE_KEY), "1");
+  assert.equal(loadArenaAutoFire((k) => store.get(k) ?? null, false), true);
+}
+console.log("24. smart auto-fire verdict & persistence ok");
+
 console.log("ARENA LOGIC ALL OK");

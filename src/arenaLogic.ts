@@ -231,6 +231,9 @@ export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
 export const ARENA_BGM_KEY = "boshiamy-arena-bgm-v1";
 export const ARENA_BOSS_RECENT_KEY = "boshiamy-arena-boss-recent-v1";
 export const ARENA_BOSS_RECENT_LIMIT = 30;
+export type ArenaAutoFireVerdict = "none" | "immediate" | "delayed";
+export const ARENA_AUTOFIRE_KEY = "boshiamy-arena-autofire-v1";
+export const ARENA_AUTOFIRE_DELAY_MS = 240;
 
 export const ARENA_ROOT_FOCUSES: readonly { id: ArenaRootFocus; label: string }[] = [
   { id: "all", label: "全部字根" },
@@ -3137,4 +3140,37 @@ export function saveArenaBossRecent(
   keys: readonly string[],
 ): void {
   setItem(ARENA_BOSS_RECENT_KEY, JSON.stringify(sanitizeBossRecentList(keys)));
+}
+
+/** Evaluates whether typed input should auto-fire immediately, wait briefly for a longer self-prefix code, or stay idle. */
+export function evaluateArenaAutoFire(
+  q: Pick<ArenaQuestion, "codes" | "selectCodes" | "isShort">,
+  rawTyped: string,
+): ArenaAutoFireVerdict {
+  const code = rawTyped.trim().toLowerCase();
+  if (!code) return "none";
+  const allValid =
+    q.selectCodes && q.selectCodes.length > 0 ? [...q.codes, ...q.selectCodes] : q.codes;
+  if (!allValid.includes(code)) return "none";
+  if (q.isShort) return "immediate";
+  const hasLongerPrefix = allValid.some((c) => c.length > code.length && c.startsWith(code));
+  return hasLongerPrefix ? "delayed" : "immediate";
+}
+
+export function loadArenaAutoFire(
+  getItem: (k: string) => string | null,
+  defaultOn: boolean,
+): boolean {
+  try {
+    const raw = getItem(ARENA_AUTOFIRE_KEY);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+    return defaultOn;
+  } catch {
+    return defaultOn;
+  }
+}
+
+export function saveArenaAutoFire(setItem: (k: string, v: string) => void, on: boolean): void {
+  setItem(ARENA_AUTOFIRE_KEY, on ? "1" : "0");
 }

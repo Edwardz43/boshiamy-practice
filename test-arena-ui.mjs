@@ -769,22 +769,77 @@ if (mobileKnightDiag.backend === "webgl2") {
   assert.ok(mobileKnightDiag.calls < 130, "mobile knight draw calls out of budget: " + mobileKnightDiag.calls);
 }
 
-// Tap real letter keys on mobile OnScreenKeyboard
+// Ergonomic iPhone/Boshiamy keyboard geometry check (Row-3 ⌫ + centered wide Spacebar)
+const kbGeo = await mp.evaluate(() => {
+  const kb = document.querySelector('[data-testid="os-kb"]');
+  const del = kb?.querySelector('.os-row-2 button[aria-label="刪除"]');
+  const mKey = kb?.querySelector('.os-row-2 button[aria-label="m"]');
+  const actions = Array.from(kb?.querySelectorAll(".os-actions .os-action") ?? []);
+  const rects = actions.map((el) => el.getBoundingClientRect());
+  const delRect = del?.getBoundingClientRect();
+  const mRect = mKey?.getBoundingClientRect();
+  return {
+    hasDelInRow2: Boolean(del),
+    delRightOfM: Boolean(delRect && mRect && delRect.left >= mRect.right - 1),
+    delFlushWithM: Boolean(delRect && mRect && Math.abs(delRect.height - mRect.height) <= 2),
+    actionCount: actions.length,
+    leftW: rects[0]?.width ?? 0,
+    spaceW: rects[1]?.width ?? 0,
+    rightW: rects[2]?.width ?? 0,
+    spaceCenterDiff: rects.length === 3 ? Math.abs((rects[1].left + rects[1].right) / 2 - (rects[0].left + rects[2].right) / 2) : 999,
+  };
+});
+console.log("mobile kb geometry:", JSON.stringify(kbGeo));
+assert.equal(kbGeo.hasDelInRow2, true, "backspace button must live in .os-row-2");
+assert.equal(kbGeo.delRightOfM, true, "backspace must sit right of m");
+assert.equal(kbGeo.delFlushWithM, true, "backspace height must match Row-2 letter keys");
+assert.equal(kbGeo.actionCount, 3, "expected 3 actions: 提示 / 空白開火 / 跳過");
+assert.ok(kbGeo.spaceW > kbGeo.leftW * 1.8 && kbGeo.spaceW > kbGeo.rightW * 1.8, "centered Spacebar must be much wider than side actions");
+assert.ok(kbGeo.spaceCenterDiff <= 4, "Spacebar must be horizontally centered between 提示 and 跳過");
+
+// Gap-snapping check: tap exact midpoint between two adjacent Row-0 keys that cannot auto-fire the current question
 const mq = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getQuestion());
+const safePairs = [["q", "w"], ["e", "r"], ["y", "u"], ["o", "p"]];
+const allValid = new Set([...(mq.codes ?? []), ...(mq.selectCodes ?? [])]);
+const [gapA, gapB] = safePairs.find(([a, b]) => !allValid.has(a) && !allValid.has(b)) ?? ["q", "w"];
+const gapPt = await mp.evaluate(([a, b]) => {
+  const rA = document.querySelector(`[data-testid="os-kb"] button[aria-label="${a}"]`).getBoundingClientRect();
+  const rB = document.querySelector(`[data-testid="os-kb"] button[aria-label="${b}"]`).getBoundingClientRect();
+  return { x: (rA.right + rB.left) / 2, y: (rA.top + rA.bottom) / 2 };
+}, [gapA, gapB]);
+await mp.touchscreen.tap(gapPt.x, gapPt.y);
+await mp.waitForTimeout(80);
+const filledAfterGap = await mp.locator(".arena3d-code-slots .arena3d-keyslot.is-filled").allTextContents();
+assert.equal(filledAfterGap.length, 1, "gap tap must snap to nearest key instead of dropping");
+assert.ok([gapA.toUpperCase(), gapB.toUpperCase()].includes(filledAfterGap[0]), "gap tap snapped unexpected key: " + filledAfterGap[0]);
+await mp.locator('[data-testid="os-kb"] button[aria-label="刪除"]').tap();
+await mp.waitForTimeout(60);
+assert.equal(await mp.locator(".arena3d-code-slots .arena3d-keyslot.is-filled").count(), 0, "Row-3 backspace should clear gap-snapped letter");
+
+// Tap real letter keys on mobile OnScreenKeyboard — default-ON Smart Auto-Fire should submit WITHOUT tapping Spacebar!
 for (const ch of mq.codes[0]) {
   await mp.locator(`[data-testid="os-kb"] button[aria-label="${ch}"]`).tap();
 }
-await mp.locator('[data-testid="os-kb"] .os-action.is-primary').tap();
-await mp.waitForTimeout(200);
+await mp.waitForTimeout(320);
 const msAfter = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getState());
-assert.ok(msAfter.totalKills > 0, "mobile tap answer did not score kill");
-console.log("mobile answered:", mq.prompt, mq.codes[0], "kills:", msAfter.totalKills);
+assert.ok(msAfter.totalKills > 0, "mobile smart auto-fire answer did not score kill without tapping Spacebar");
+console.log("mobile auto-fire answered:", mq.prompt, mq.codes[0], "kills:", msAfter.totalKills);
 await mp.screenshot({ path: path.join(SHOT_DIR, "07-mobile-fantasy-knight.png") });
 
-// Verify mobile Pause Command Menu hosts class picker, BGM, haptic, settings, mistakes & history
+// Verify mobile Pause Command Menu hosts class picker, BGM, autofire, haptic, settings, mistakes & history
 await mp.locator('[data-testid="arena3d-pause-btn"]').tap();
 await mp.waitForSelector('[data-testid="arena3d-pause-overlay"]', { timeout: 5000 });
 await mp.waitForTimeout(150);
+const mAutoFire = mp.locator('[data-testid="arena3d-autofire-toggle"]');
+assert.equal(await mAutoFire.getAttribute("aria-pressed"), "true", "auto-fire must default ON on touch mobile");
+await mAutoFire.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mAutoFire.getAttribute("aria-pressed"), "false");
+assert.equal(await mp.evaluate(() => localStorage.getItem("boshiamy-arena-autofire-v1")), "0");
+await mAutoFire.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mAutoFire.getAttribute("aria-pressed"), "true");
+assert.equal(await mp.evaluate(() => localStorage.getItem("boshiamy-arena-autofire-v1")), "1");
 const mBgmPause = mp.locator('[data-testid="arena3d-bgm-toggle"]');
 assert.equal(await mBgmPause.getAttribute("aria-pressed"), "false");
 await mBgmPause.tap();

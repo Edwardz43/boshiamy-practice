@@ -21,6 +21,7 @@ import type { RpgState } from "./rpgLogic";
 import type { ShortCharItem } from "./shortLogic";
 import { loadTable } from "./tableLoader";
 import {
+  ARENA_AUTOFIRE_DELAY_MS,
   ARENA_DDA_TIERS,
   ARENA_DIFF_CYCLE,
   ARENA_FLAGS,
@@ -39,7 +40,9 @@ import {
   createArenaState,
   drawNextArenaQuestion,
   drawRelicChoices,
+  evaluateArenaAutoFire,
   getRelicSpec,
+  loadArenaAutoFire,
   loadArenaBgmOn,
   loadArenaBossRecent,
   loadArenaDda,
@@ -48,6 +51,7 @@ import {
   resolveArenaAnswer,
   resolveArenaSkip,
   resolveArenaTimeout,
+  saveArenaAutoFire,
   saveArenaBgmOn,
   saveArenaBossRecent,
   saveArenaDda,
@@ -320,6 +324,27 @@ export default function BattleArena3D(props: {
   const typedRef = useRef(typed);
   typedRef.current = typed;
 
+  const setTypedSync = useCallback((next: string) => {
+    typedRef.current = next;
+    setTyped(next);
+  }, []);
+
+  const [autoFireOn, setAutoFireOn] = useState<boolean>(() =>
+    loadArenaAutoFire(safeGetItem, isTouch),
+  );
+  const autoFireRef = useRef(autoFireOn);
+  autoFireRef.current = autoFireOn;
+  const autoFireTimerRef = useRef<number | null>(null);
+
+  const clearAutoFireTimer = useCallback(() => {
+    if (autoFireTimerRef.current != null) {
+      window.clearTimeout(autoFireTimerRef.current);
+      autoFireTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearAutoFireTimer, [clearAutoFireTimer]);
+
   const [showHint, setShowHint] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [banner, setBanner] = useState<BannerState | null>(null);
@@ -387,6 +412,7 @@ export default function BattleArena3D(props: {
   }, []);
 
   const openMistakeScroll = useCallback((preferredTab?: MistakeScrollTab) => {
+    clearAutoFireTimer();
     const nextTab: MistakeScrollTab =
       preferredTab ??
       (sessionMistakesRef.current.length > 0
@@ -400,20 +426,21 @@ export default function BattleArena3D(props: {
     }
     setHistoryScrollOpen(false);
     setMistakeScrollOpen(true);
-  }, []);
+  }, [clearAutoFireTimer]);
 
   const handleCloseMistakeScroll = useCallback(() => {
     setMistakeScrollOpen(false);
   }, []);
 
   const openHistoryScroll = useCallback((preferredTab?: ArenaHistoryTab) => {
+    clearAutoFireTimer();
     if (preferredTab) setHistoryScrollTab(preferredTab);
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     setMistakeScrollOpen(false);
     setHistoryScrollOpen(true);
-  }, []);
+  }, [clearAutoFireTimer]);
 
   const handleCloseHistoryScroll = useCallback(() => {
     setHistoryScrollOpen(false);
@@ -523,13 +550,15 @@ export default function BattleArena3D(props: {
         recentBossKeysRef.current = pushArenaBossRecent(recentBossKeysRef.current, draw.key);
         saveArenaBossRecent(safeSetItem, recentBossKeysRef.current);
       }
+      clearAutoFireTimer();
       questionStartRef.current = Date.now();
+      questionRef.current = draw.question;
       setQuestion(draw.question);
-      setTyped("");
+      setTypedSync("");
       setShowHint(false);
       setElapsedMs(0);
     },
-    [isTouch, pushRecent],
+    [clearAutoFireTimer, isTouch, pushRecent, setTypedSync],
   );
 
   const previewWeakDecay = useCallback((q: ArenaQuestion) => {
@@ -698,13 +727,15 @@ export default function BattleArena3D(props: {
         ddaTier: stateRef.current.dda.tier,
         isMobile: isTouch,
       });
+      clearAutoFireTimer();
       questionStartRef.current = Date.now();
+      questionRef.current = rq;
       setQuestion(rq);
-      setTyped("");
+      setTypedSync("");
       setShowHint(keepHint);
       setElapsedMs(0);
     },
-    [isTouch, reps],
+    [clearAutoFireTimer, isTouch, reps, setTypedSync],
   );
 
   const handleStartRevenge = useCallback(
@@ -771,6 +802,7 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     const q = questionRef.current;
     if (cur.phase !== "playing" || cur.ruleMode !== "arcade" || revengeRef.current) return;
+    clearAutoFireTimer();
     const res = resolveArenaTimeout(cur, q, { isMobile: isTouch });
     setState(res.state);
     if (res.shieldBlocked) {
@@ -810,7 +842,7 @@ export default function BattleArena3D(props: {
       slowChars: res.state.dda.slowChars,
       bossHp: q.isBossUlt ? 0 : res.state.bossHp,
     });
-  }, [drawNext, hapticOn, isTouch, props, recordMistakeFor, showBanner, soundOn]);
+  }, [clearAutoFireTimer, drawNext, hapticOn, isTouch, props, recordMistakeFor, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen/relicDraftActive)
   useEffect(() => {
@@ -842,6 +874,7 @@ export default function BattleArena3D(props: {
       if (cur.phase !== "playing") return;
       const raw = (rawOverride ?? typedRef.current).trim();
       if (!raw) return;
+      clearAutoFireTimer();
 
       const ms = Math.max(10, Date.now() - questionStartRef.current);
 
@@ -921,7 +954,7 @@ export default function BattleArena3D(props: {
           const rotated = rotateRevengeOnMissOrSkip(rev);
           setRevenge(rotated);
           if (rev.queue.length <= 1) {
-            setTyped("");
+            setTypedSync("");
             setShowHint(true);
             setState((s) => ({
               ...s,
@@ -1043,8 +1076,9 @@ export default function BattleArena3D(props: {
             showBanner(dec.weakGraduatedBanner, "level", 1600);
           }
           questionStartRef.current = Date.now();
+          questionRef.current = res.nextQuestion;
           setQuestion(res.nextQuestion);
-          setTyped("");
+          setTypedSync("");
           setShowHint(false);
           setElapsedMs(0);
         } else {
@@ -1137,7 +1171,7 @@ export default function BattleArena3D(props: {
           drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars, bossHp: 0 });
         } else if (res.shieldBlocked) {
           showBanner(`🛡️ 聖光護盾抵擋扣心！（保留 ${res.state.combo} 連斬）`, "level", 1450);
-          setTyped("");
+          setTypedSync("");
           if (cur.ruleMode === "arcade") {
             drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
           }
@@ -1146,13 +1180,13 @@ export default function BattleArena3D(props: {
         } else if (res.ddaChanged) {
           const spec = ARENA_DDA_TIERS[res.ddaChanged.to];
           showBanner(`🛡️ 節奏調整：${spec.badge}`, "ok", 1450);
-          setTyped("");
+          setTypedSync("");
           if (cur.ruleMode === "arcade") {
             drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
           }
         } else {
           showBanner(`未命中 · 正解 ${q.displayCode}`, "bad", 1200);
-          setTyped("");
+          setTypedSync("");
           if (cur.ruleMode === "arcade") {
             drawNext({ isBossUlt: false, ddaTier: res.state.dda.tier, slowChars: res.state.dda.slowChars });
           }
@@ -1160,6 +1194,7 @@ export default function BattleArena3D(props: {
       }
     },
     [
+      clearAutoFireTimer,
       drawNext,
       flashKillText,
       hapticOn,
@@ -1169,6 +1204,7 @@ export default function BattleArena3D(props: {
       props,
       recordMistakeFor,
       resolveMistakeId,
+      setTypedSync,
       showBanner,
       showImpactCallout,
       soundOn,
@@ -1180,12 +1216,13 @@ export default function BattleArena3D(props: {
     const cur = stateRef.current;
     const q = questionRef.current;
     if (cur.phase !== "playing") return;
+    clearAutoFireTimer();
     const rev = revengeRef.current;
     if (rev) {
       const rotated = rotateRevengeOnMissOrSkip(rev);
       setRevenge(rotated);
       if (rev.queue.length <= 1) {
-        setTyped("");
+        setTypedSync("");
         setShowHint(true);
         showBanner(`略過（正解 ${q.displayCode} · 最後 1 題已顯示提示）`, "bad", 1350);
       } else {
@@ -1202,9 +1239,10 @@ export default function BattleArena3D(props: {
     }
     showBanner(res.event.label, "bad", 1300);
     drawNext({ isBossUlt: false });
-  }, [drawNext, loadRevengeItem, props, recordMistakeFor, showBanner]);
+  }, [clearAutoFireTimer, drawNext, loadRevengeItem, props, recordMistakeFor, setTypedSync, showBanner]);
 
   const handleRestart = useCallback(() => {
+    clearAutoFireTimer();
     const cur = stateRef.current;
     setRevenge(null);
     setSessionMistakes([]);
@@ -1336,12 +1374,28 @@ export default function BattleArena3D(props: {
     });
   }, [showBanner]);
 
+  const handleToggleAutoFire = useCallback(() => {
+    clearAutoFireTimer();
+    setAutoFireOn((prev) => {
+      const next = !prev;
+      autoFireRef.current = next;
+      saveArenaAutoFire(safeSetItem, next);
+      showBanner(
+        next ? "⚡ 自動開火：已開啟（滿碼即出招）" : "⌨ 自動開火：已關閉（按空白鍵出招）",
+        "ok",
+        1300,
+      );
+      return next;
+    });
+  }, [clearAutoFireTimer, showBanner]);
+
   const handleTogglePause = useCallback(() => {
+    clearAutoFireTimer();
     setState((s) => {
       if (s.phase === "gameover" || s.phase === "ready") return s;
       return { ...s, phase: s.phase === "paused" ? "playing" : "paused" };
     });
-  }, []);
+  }, [clearAutoFireTimer]);
 
   const pressLetter = useCallback(
     (letter: string) => {
@@ -1354,21 +1408,52 @@ export default function BattleArena3D(props: {
       setActiveKey(l);
       lastKeyFlashRef.current = window.setTimeout(() => setActiveKey(null), 160);
 
-      if (stateRef.current.phase !== "playing") return;
-      if (Boolean(questionRef.current.sourceRootKey) && !questionRef.current.isBossUlt) {
-        setTyped(l);
+      const cur = stateRef.current;
+      if (cur.phase !== "playing" || cur.pendingRelicChoices.length > 0) return;
+      clearAutoFireTimer();
+      const q = questionRef.current;
+      if (Boolean(q.sourceRootKey) && !q.isBossUlt) {
+        setTypedSync(l);
         submitAnswer(l);
         return;
       }
-      setTyped((prev) => (prev + l).slice(0, 6));
+      const next = (typedRef.current + l).slice(0, 6);
+      setTypedSync(next);
+
+      if (autoFireRef.current) {
+        const verdict = evaluateArenaAutoFire(q, next);
+        if (verdict === "immediate") {
+          submitAnswer(next);
+        } else if (verdict === "delayed") {
+          const targetQId = q.id;
+          const targetPhraseIdx = q.phraseIndex ?? 0;
+          autoFireTimerRef.current = window.setTimeout(() => {
+            autoFireTimerRef.current = null;
+            const liveState = stateRef.current;
+            const liveQ = questionRef.current;
+            if (
+              liveState.phase !== "playing" ||
+              liveState.pendingRelicChoices.length > 0 ||
+              liveQ.id !== targetQId ||
+              (liveQ.phraseIndex ?? 0) !== targetPhraseIdx ||
+              typedRef.current !== next
+            ) {
+              return;
+            }
+            submitAnswer(next);
+          }, ARENA_AUTOFIRE_DELAY_MS);
+        }
+      }
     },
-    [soundOn, submitAnswer],
+    [clearAutoFireTimer, setTypedSync, soundOn, submitAnswer],
   );
 
   const pressDelete = useCallback(() => {
-    if (stateRef.current.phase !== "playing") return;
-    setTyped((prev) => prev.slice(0, -1));
-  }, []);
+    const cur = stateRef.current;
+    if (cur.phase !== "playing" || cur.pendingRelicChoices.length > 0) return;
+    clearAutoFireTimer();
+    setTypedSync(typedRef.current.slice(0, -1));
+  }, [clearAutoFireTimer, setTypedSync]);
 
   const handleClaimRelic = useCallback(
     (relicId: ArenaRelicId, autoPicked = false) => {
@@ -2206,6 +2291,17 @@ export default function BattleArena3D(props: {
                   >
                     {state.ruleMode === "arcade" ? "街機" : "護心"}
                   </button>
+                  {isTouch ? (
+                    <button
+                      type="button"
+                      className={"arena3d-chip-btn" + (autoFireOn ? " is-on" : "")}
+                      data-testid="arena3d-autofire-toggle"
+                      aria-pressed={autoFireOn}
+                      onClick={handleToggleAutoFire}
+                    >
+                      {autoFireOn ? "⚡ 自動開火" : "⌨ 手動開火"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className={
@@ -2622,7 +2718,15 @@ export default function BattleArena3D(props: {
                 hapticOn={hapticOn}
                 showRoots={Boolean(question.sourceRootKey) || showHint}
                 collapsible={!isTouch}
-                submitLabel={isReady ? "開始戰鬥" : state.bossActive ? "必殺!" : "開火"}
+                submitLabel={
+                  isReady
+                    ? "開始戰鬥"
+                    : state.bossActive
+                      ? "💥 必殺 · 空白"
+                      : autoFireOn && isTouch
+                        ? "⚡ 空白開火"
+                        : "開火 · 空白"
+                }
                 skipLabel="跳過"
                 submitDisabled={isReady ? false : typed.length === 0 && !question.sourceRootKey}
                 hintDisabled={isReady || showHint}
@@ -2708,6 +2812,17 @@ export default function BattleArena3D(props: {
                     >
                       {state.ruleMode === "arcade" ? "街機" : "護心"}
                     </button>
+                    {isTouch ? (
+                      <button
+                        type="button"
+                        className={"arena3d-chip-btn" + (autoFireOn ? " is-on" : "")}
+                        data-testid="arena3d-autofire-toggle"
+                        aria-pressed={autoFireOn}
+                        onClick={handleToggleAutoFire}
+                      >
+                        {autoFireOn ? "⚡ 自動開火" : "⌨ 手動開火"}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className={"arena3d-chip-btn" + (soundOn ? " is-on" : "")}
