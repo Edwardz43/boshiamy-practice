@@ -1,4 +1,4 @@
-// Run: node test-draw.mjs  (bundles src/drawLogic.ts with esbuild, checks CHARS in src/App.tsx)
+// Run: node test-draw.mjs  (bundles src/drawLogic.ts with esbuild, checks CHARS in src/charData.ts)
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -21,9 +21,9 @@ await build({
 });
 const O = await import("/tmp/offlineArticlesForDraw.mjs");
 
-const appSrc = readFileSync("src/App.tsx", "utf8");
+const appSrc = readFileSync("src/charData.ts", "utf8");
 const m = appSrc.match(/const CHARS: CharItem\[\] = (\[.*?\]);/);
-assert.ok(m, "CHARS array not found in src/App.tsx");
+assert.ok(m, "CHARS array not found in src/charData.ts");
 const CHARS = JSON.parse(m[1]);
 
 function makePool(n) {

@@ -5,7 +5,17 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   base: "./",
-  build: { assetsDir: "" },
+  build: {
+    assetsDir: "",
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/three/")) return "three-vendor";
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     {

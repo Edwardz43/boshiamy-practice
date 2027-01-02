@@ -8,6 +8,8 @@ import type { Table } from "./articleText";
 import {
   emptyBests,
   emptyStats,
+  localDate,
+  practiceStreakDays,
   type BackupFile,
   type BackupSettings,
   type DrillMode,
@@ -26,6 +28,8 @@ import {
   ARENA_DIFF_CYCLE,
   ARENA_FLAGS,
   ARENA_HERO_KEY,
+  ARENA_PHRASE_FOCUSES,
+  ARENA_PHRASE_FOCUS_KEY,
   ARENA_ROOT_FOCUSES,
   ARENA_ROOT_FOCUS_KEY,
   ARENA_RULE_KEY,
@@ -62,6 +66,7 @@ import {
   type ArenaAttackKind,
   type ArenaDdaTier,
   type ArenaDiffMode,
+  type ArenaPhraseFocus,
   type ArenaQuestion,
   type ArenaRelicId,
   type ArenaRootFocus,
@@ -73,6 +78,7 @@ import {
   type FantasyHeroClass,
 } from "./arenaLogic";
 import {
+  playArenaAchievementSound,
   playArenaAttackSound,
   playArenaBossBreakSound,
   playArenaBossSpawnSound,
@@ -92,6 +98,11 @@ import { OnScreenKeyboard } from "./OnScreenKeyboard";
 import { useIsTouch } from "./useIsMobile";
 import { ArenaMistakeScroll, type MistakeScrollTab } from "./ArenaMistakeScroll";
 import { ArenaHistoryScroll, type ArenaHistoryTab } from "./ArenaHistoryScroll";
+import { ArenaCustomPhraseDialog } from "./ArenaCustomPhraseDialog";
+import { computeSlowKeyLevels, emptySlowStats, loadKbWeakGlow, saveKbWeakGlow, slowCharsWeightMap, type SlowRankItem, type SlowStats } from "./slowLogic";
+import { advanceArenaDailySession, buildArenaDailyDeck, createArenaDailySession, finalizeArenaDailyRun, formatArenaDailyShareCard, type ArenaDailyRun, type ArenaDailySession } from "./arenaDailyLogic";
+import { evaluateArenaBadges, getEquippedTitleSpec, type ArenaBadgeSpec } from "./arenaAchievementLogic";
+import { lookup } from "./articleText";
 import {
   advanceRevengeOnCorrect,
   clearResolvedArenaMistakes,
@@ -174,6 +185,14 @@ export interface ArenaDebugApi {
   getRevenge: () => ArenaRevengeSession | null;
   openMistakeScroll: (tab?: MistakeScrollTab) => void;
   openHistoryScroll: (tab?: ArenaHistoryTab) => void;
+  triggerChestCelebrate: () => void;
+  triggerBossEntranceDemo: () => void;
+  startDailyRaid: () => void;
+  completeDailyStepDemo: (ok?: boolean, isCrit?: boolean) => void;
+  getSlowStats: () => SlowStats;
+  getAchievements: () => { equippedTitleId?: string; unlocked: string[] };
+  getCustomPhrases: () => string[];
+  openCustomPhraseDialog: () => void;
 }
 
 declare global {
@@ -198,6 +217,8 @@ export default function BattleArena3D(props: {
   bestCombo?: number;
   dailyGoal?: number;
   rpg?: RpgState;
+  slowStats?: SlowStats;
+  customPhrases?: string[];
   charPrimaryCode?: Record<string, string>;
   soundOn: boolean;
   hapticOn?: boolean;
@@ -209,6 +230,10 @@ export default function BattleArena3D(props: {
   onOpenClassicHistory?: () => void;
   onImportBackup?: (data: BackupFile, mode: ImportMode) => void;
   onArenaRecord?: (update: Parameters<typeof recordArenaProgress>[1]) => void;
+  onRecordSlowSample?: (sample: { kind: "char" | "root"; key: string; ms: number; ok: boolean; primaryCode?: string }) => void;
+  onUpdateCustomPhrases?: (list: string[]) => void;
+  onRecordArenaDaily?: (run: ArenaDailyRun) => number;
+  onEquipArenaTitle?: (badgeId: string | null) => void;
   onToggleWordbook?: (ch: string) => void;
   onAddWordbookMany?: (chars: string[]) => void;
   onLookupChar?: (ch: string) => void;
@@ -227,6 +252,14 @@ export default function BattleArena3D(props: {
   const { theme, isMobile, roots, chars, reps, missChars, wordbook, history, soundOn, hapticOn } = props;
   const isTouch = useIsTouch();
   const missRoots = props.missRoots ?? EMPTY_MISS_MAP;
+  const slowStats = useMemo(() => props.slowStats ?? emptySlowStats(), [props.slowStats]);
+  const slowStatsRef = useRef(slowStats);
+  slowStatsRef.current = slowStats;
+  const customPhrases = useMemo(() => props.customPhrases ?? [], [props.customPhrases]);
+  const customPhrasesRef = useRef(customPhrases);
+  customPhrasesRef.current = customPhrases;
+  const [kbWeakGlow, setKbWeakGlow] = useState<boolean>(() => loadKbWeakGlow(safeGetItem));
+  const weakKeyLevels = useMemo(() => computeSlowKeyLevels(slowStats, missRoots), [slowStats, missRoots]);
 
   const initialPrefs = useMemo(() => loadArenaPrefs(safeGetItem), []);
   const initialDda = useMemo(() => loadArenaDda(safeGetItem, history), []);
@@ -273,25 +306,33 @@ export default function BattleArena3D(props: {
     engineRef.current?.setDifficultyScale(ARENA_DDA_TIERS[state.dda.tier].enemySpeedMult);
   }, [state.dda]);
 
-  const poolData = useMemo(
-    () => ({
+  const poolData = useMemo(() => {
+    const diagSlow = slowCharsWeightMap(slowStats);
+    const mergedSlow = Object.assign(Object.create(null) as Record<string, number>, state.dda.slowChars);
+    for (const [k, v] of Object.entries(diagSlow)) {
+      mergedSlow[k] = Math.max(mergedSlow[k] ?? 0, v);
+    }
+    return {
       roots,
       chars,
       reps,
       missChars,
       missRoots,
-      slowChars: state.dda.slowChars,
+      slowChars: mergedSlow,
       wordbook,
+      customPhrases,
       phraseTable,
       ddaTier: state.dda.tier,
       track: state.track,
       rootFocus: state.rootFocus ?? "all",
       shortFocus: state.shortFocus ?? "all",
-    }),
-    [roots, chars, reps, missChars, missRoots, state.dda.slowChars, state.dda.tier, wordbook, phraseTable, state.track, state.rootFocus, state.shortFocus],
-  );
+      phraseFocus: state.phraseFocus ?? "all",
+    };
+  }, [roots, chars, reps, missChars, missRoots, slowStats, state.dda.slowChars, state.dda.tier, wordbook, customPhrases, phraseTable, state.track, state.rootFocus, state.shortFocus, state.phraseFocus]);
   const poolDataRef = useRef(poolData);
   poolDataRef.current = poolData;
+  const bestsRef = useRef(props.bests);
+  bestsRef.current = props.bests;
 
   const [question, setQuestion] = useState<ArenaQuestion>(() => {
     const draw = drawNextArenaQuestion({
@@ -376,6 +417,24 @@ export default function BattleArena3D(props: {
   const [mistakeScrollTab, setMistakeScrollTab] = useState<MistakeScrollTab>("session");
   const [historyScrollOpen, setHistoryScrollOpen] = useState(false);
   const [historyScrollTab, setHistoryScrollTab] = useState<ArenaHistoryTab>("overview");
+  const [customPhraseOpen, setCustomPhraseOpen] = useState(false);
+  const [dailySession, setDailySession] = useState<ArenaDailySession | null>(null);
+  const dailySessionRef = useRef<ArenaDailySession | null>(null);
+  dailySessionRef.current = dailySession;
+  const [dailyResult, setDailyResult] = useState<{ run: ArenaDailyRun; streak: number } | null>(null);
+  const [dailyCopyState, setDailyCopyState] = useState<"idle" | "ok" | "fail">("idle");
+  const [dailyCopyMsg, setDailyCopyMsg] = useState("");
+  const dailyCopyTimerRef = useRef<number | null>(null);
+  const dailyCopyLastMsgRef = useRef("");
+  const [bossEntrance, setBossEntrance] = useState<{ id: number; name: string } | null>(null);
+  const bossEntranceSeqRef = useRef(1);
+  const bossEntranceTimerRef = useRef<number | null>(null);
+  const runNoMissSinceFlagRef = useRef(true);
+  const [achToastQueue, setAchToastQueue] = useState<ArenaBadgeSpec[]>([]);
+  const [achAnnounce, setAchAnnounce] = useState("");
+  const achTimerRef = useRef<number | null>(null);
+  const achFocusedRef = useRef(false);
+  const achSubmittedRef = useRef<Set<string>>(new Set());
 
   const [revenge, setRevenge] = useState<ArenaRevengeSession | null>(null);
   const relicDraftActive = state.phase === "playing" && state.pendingRelicChoices.length > 0;
@@ -498,6 +557,132 @@ export default function BattleArena3D(props: {
     }, tone === "ult" || tone === "arcane" ? 1360 : 1060);
   }, []);
 
+  const showBossEntranceBanner = useCallback((name: string) => {
+    if (bossEntranceTimerRef.current != null) window.clearTimeout(bossEntranceTimerRef.current);
+    setBossEntrance({ id: bossEntranceSeqRef.current++, name });
+    bossEntranceTimerRef.current = window.setTimeout(() => {
+      setBossEntrance(null);
+      bossEntranceTimerRef.current = null;
+    }, 2100);
+  }, []);
+
+  const streakDays = useMemo(() => practiceStreakDays(history ?? EMPTY_HISTORY, localDate()), [history]);
+  const equippedTitle = useMemo(() => getEquippedTitleSpec(props.bests?.arena), [props.bests?.arena]);
+  const todayDailyRun = props.bests?.arenaDaily?.runs[localDate()];
+  const anyDialogOpen = mistakeScrollOpen || historyScrollOpen || customPhraseOpen || Boolean(props.sheetOpen);
+  const activeAchToast = !anyDialogOpen && achToastQueue.length > 0 ? achToastQueue[0] : null;
+
+  // Evaluate achievements whenever arena stats or streak change
+  useEffect(() => {
+    const arenaStats = props.bests?.arena;
+    if (!arenaStats) return;
+    const ev = evaluateArenaBadges({ arena: arenaStats, streakDays, today: localDate() });
+    const fresh = ev.newlyUnlocked.filter((b) => !achSubmittedRef.current.has(b.id));
+    if (fresh.length === 0) return;
+    for (const b of fresh) achSubmittedRef.current.add(b.id);
+    props.onArenaRecord?.({ unlockedBadges: ev.nextUnlockedMap });
+    if (soundOn) playArenaAchievementSound();
+    setAchToastQueue((q) => [...q, ...fresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.bests?.arena, streakDays, soundOn]);
+
+  // Auto-dismiss active achievement toast after 4.2s (paused if focused or behind a modal dialog)
+  useEffect(() => {
+    if (!activeAchToast) return;
+    const msg = `解鎖成就勳章：${activeAchToast.title}（${activeAchToast.desc}）`;
+    const docWithNotify = document as unknown as { ariaNotify?: (t: string) => void };
+    if (typeof docWithNotify.ariaNotify === "function") {
+      try {
+        docWithNotify.ariaNotify(msg);
+      } catch {
+        setAchAnnounce(msg);
+      }
+    } else {
+      setAchAnnounce(msg);
+    }
+    if (achFocusedRef.current) return;
+    if (achTimerRef.current != null) window.clearTimeout(achTimerRef.current);
+    achTimerRef.current = window.setTimeout(() => {
+      setAchToastQueue((q) => q.slice(1));
+      achTimerRef.current = null;
+    }, 4200);
+    return () => {
+      if (achTimerRef.current != null) {
+        window.clearTimeout(achTimerRef.current);
+        achTimerRef.current = null;
+      }
+    };
+  }, [activeAchToast]);
+
+  const recordSlowForQ = useCallback(
+    (q: ArenaQuestion, ms: number, ok: boolean) => {
+      if (!props.onRecordSlowSample) return;
+      if (q.sourceChar) {
+        props.onRecordSlowSample({
+          kind: "char",
+          key: q.sourceChar,
+          ms,
+          ok,
+          primaryCode: q.codes[0],
+        });
+      } else if (q.sourceRootKey) {
+        props.onRecordSlowSample({
+          kind: "root",
+          key: q.sourceRootKey,
+          ms,
+          ok,
+        });
+      }
+    },
+    [props],
+  );
+
+  const handleCopyDailyShare = useCallback(async () => {
+    if (!dailyResult) return;
+    const text = formatArenaDailyShareCard(dailyResult.run, {
+      titleBadge: equippedTitle ? `${equippedTitle.icon} ${equippedTitle.title}` : undefined,
+      streak: dailyResult.streak,
+    });
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } else {
+        throw new Error("no clipboard");
+      }
+    } catch {
+      // Temporary fallback only if Clipboard API fails (never left in DOM)
+      const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+        prevFocus?.focus({ preventScroll: true });
+      }
+    }
+    if (dailyCopyTimerRef.current != null) window.clearTimeout(dailyCopyTimerRef.current);
+    let msg = ok ? "已複製戰績卡" : "複製失敗";
+    if (msg === dailyCopyLastMsgRef.current) msg += "\u00A0";
+    dailyCopyLastMsgRef.current = msg;
+    setDailyCopyState(ok ? "ok" : "fail");
+    setDailyCopyMsg("");
+    requestAnimationFrame(() => setDailyCopyMsg(msg));
+    dailyCopyTimerRef.current = window.setTimeout(() => {
+      setDailyCopyState("idle");
+      setDailyCopyMsg("");
+      dailyCopyTimerRef.current = null;
+    }, 2200);
+  }, [dailyResult, equippedTitle]);
+
   const pushRecent = useCallback((key: string) => {
     recentKeysRef.current = [key, ...recentKeysRef.current.filter((k) => k !== key)].slice(0, 16);
   }, []);
@@ -507,6 +692,7 @@ export default function BattleArena3D(props: {
       track?: ArenaTrack;
       rootFocus?: ArenaRootFocus;
       shortFocus?: ArenaShortFocus;
+      phraseFocus?: ArenaPhraseFocus;
       isBossUlt?: boolean;
       ddaTier?: ArenaDdaTier;
       slowChars?: Record<string, number>;
@@ -529,6 +715,7 @@ export default function BattleArena3D(props: {
           track: nextTrack,
           rootFocus: opts?.rootFocus ?? cur.rootFocus ?? "all",
           shortFocus: opts?.shortFocus ?? cur.shortFocus ?? "all",
+          phraseFocus: opts?.phraseFocus ?? cur.phraseFocus ?? "all",
           ddaTier: nextTier,
           slowChars: nextSlowChars,
           missChars: opts?.missChars ?? poolDataRef.current.missChars,
@@ -633,6 +820,9 @@ export default function BattleArena3D(props: {
       if (feedbackTimerRef.current != null) window.clearTimeout(feedbackTimerRef.current);
       if (impactTimerRef.current != null) window.clearTimeout(impactTimerRef.current);
       if (lastKeyFlashRef.current != null) window.clearTimeout(lastKeyFlashRef.current);
+      if (bossEntranceTimerRef.current != null) window.clearTimeout(bossEntranceTimerRef.current);
+      if (achTimerRef.current != null) window.clearTimeout(achTimerRef.current);
+      if (dailyCopyTimerRef.current != null) window.clearTimeout(dailyCopyTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -650,6 +840,7 @@ export default function BattleArena3D(props: {
       !props.sheetOpen &&
       !mistakeScrollOpen &&
       !historyScrollOpen &&
+      !customPhraseOpen &&
       state.phase !== "paused" &&
       state.phase !== "gameover";
     if (!shouldPlay) {
@@ -670,6 +861,7 @@ export default function BattleArena3D(props: {
     props.sheetOpen,
     mistakeScrollOpen,
     historyScrollOpen,
+    customPhraseOpen,
     state.phase,
     state.bossActive,
     state.feverActive,
@@ -709,9 +901,10 @@ export default function BattleArena3D(props: {
         Boolean(props.sheetOpen) ||
         mistakeScrollOpen ||
         historyScrollOpen ||
+        customPhraseOpen ||
         relicDraftActive,
     );
-  }, [state.phase, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, relicDraftActive]);
+  }, [state.phase, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, customPhraseOpen, relicDraftActive]);
 
   useEffect(() => {
     engineRef.current?.setStandby(state.phase === "ready");
@@ -778,15 +971,189 @@ export default function BattleArena3D(props: {
     showBanner("已返回原本戰場", "ok", 1100);
   }, [drawNext, showBanner]);
 
+  const launchDailyRaid = useCallback(
+    (overrideHero?: FantasyHeroClass) => {
+      const cur = stateRef.current;
+      if (soundOn) unlockAudio();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      setRevenge(null);
+      setDailyResult(null);
+      setSessionMistakes([]);
+      runNoMissSinceFlagRef.current = true;
+      const today = localDate();
+      const deck = buildArenaDailyDeck(today, poolDataRef.current, isTouch);
+      const session = createArenaDailySession(today, deck);
+      dailySessionRef.current = session;
+      setDailySession(session);
+      saveArenaPref(safeSetItem, ARENA_TRACK_KEY, "daily");
+      const nextState = startArenaBattle({
+        ...createArenaState({
+          skin: "fantasy",
+          heroClass: overrideHero ?? cur.heroClass,
+          track: "daily",
+          rootFocus: cur.rootFocus,
+          shortFocus: cur.shortFocus,
+          phraseFocus: cur.phraseFocus,
+          ruleMode: "zen",
+          dda: cur.dda,
+        }),
+        phase: "ready",
+      });
+      setState(nextState);
+      engineRef.current?.setBossActive(false);
+      engineRef.current?.setZoneIndex(0, true);
+      engineRef.current?.setFeverActive(false);
+      props.onArenaRecord?.({ sessionStart: true, ddaTier: cur.dda.tier });
+      if (deck.length > 0) {
+        const firstQ = deck[0].question;
+        clearAutoFireTimer();
+        questionStartRef.current = Date.now();
+        questionRef.current = firstQ;
+        setQuestion(firstQ);
+        setTypedSync("");
+        setShowHint(false);
+        setElapsedMs(0);
+      }
+      showBanner("⚡ 每日快刷副本 15 關！開始迎擊！", "level", 1600);
+    },
+    [clearAutoFireTimer, isTouch, props, setTypedSync, showBanner, soundOn],
+  );
+
+  const handleStartSlowDrill = useCallback(
+    (items: SlowRankItem[]) => {
+      if (items.length === 0) return;
+      const built: ArenaMistakeItem[] = [];
+      for (const it of items) {
+        const fromChars = chars.find((c) => c.c === it.char);
+        const tblEntry = phraseTable ? lookup(phraseTable, it.char) : null;
+        const codes = fromChars?.k ?? tblEntry?.k ?? [];
+        if (codes.length === 0) continue;
+        built.push({
+          id: `char:${it.char}`,
+          track: "chars",
+          prompt: it.char,
+          sourceChar: it.char,
+          codes: codes.map((c) => c.toLowerCase()),
+          selectCodes: (fromChars?.a ?? tblEntry?.a ?? []).map((c) => c.toLowerCase()),
+          displayCode: codes[0].toUpperCase(),
+          subLabel: `慢字特訓 · 均 ${(it.emaMs / 1000).toFixed(1)}s`,
+          hintText: `均 ${(it.emaMs / 1000).toFixed(1)}s · 猶豫 ${it.slowCount} 次`,
+          missCount: Math.max(1, it.slowCount),
+          lastReason: "timeout",
+          lastMissedAt: Date.now(),
+          resolved: false,
+        });
+      }
+      if (built.length === 0) return;
+      const cur = stateRef.current;
+      const returnPhase = cur.phase === "paused" ? "playing" : cur.phase;
+      const session = createRevengeSession(built, "recent", returnPhase);
+      if (!session) return;
+      if (soundOn) unlockAudio();
+      setDailySession(null);
+      dailySessionRef.current = null;
+      setRevenge(session);
+      setState((s) => ({
+        ...s,
+        phase: "playing",
+        bossActive: false,
+        lastFeedback: `🔥 慢字特訓開始！共 ${session.total} 字（1.8s 內快速擊破加速畢業）`,
+        lastVerdict: "ok",
+      }));
+      loadRevengeItem(session.queue[0], false);
+      showBanner(`🔥 慢字特訓！共 ${session.total} 字（免扣心）`, "level", 1600);
+    },
+    [chars, loadRevengeItem, phraseTable, showBanner, soundOn],
+  );
+
+  const advanceDailyStep = useCallback(
+    (outcome: { ok: boolean; isCrit: boolean; ms: number; killsAdded: number; q: ArenaQuestion; reason?: ArenaMistakeReason; typedRaw?: string }) => {
+      const ds = dailySessionRef.current;
+      if (!ds) return;
+      if (!outcome.ok) {
+        recordMistakeFor(outcome.q, outcome.reason ?? "wrong", outcome.typedRaw);
+      }
+      const nextDs = advanceArenaDailySession(ds, {
+        ok: outcome.ok,
+        isCrit: outcome.isCrit,
+        ms: outcome.ms,
+        killsAdded: outcome.killsAdded,
+      });
+      dailySessionRef.current = nextDs;
+      setDailySession(nextDs);
+      if (nextDs.finished) {
+        const run = finalizeArenaDailyRun(nextDs, stateRef.current.heroClass);
+        const streak = props.onRecordArenaDaily ? props.onRecordArenaDaily(run) : 1;
+        setDailyResult({ run, streak });
+        setState((s) => ({
+          ...s,
+          phase: "gameover",
+          bossActive: false,
+          bossHp: 0,
+          totalKills: nextDs.kills,
+          maxCombo: Math.max(s.maxCombo, nextDs.maxCombo),
+          correct: nextDs.ok,
+          answered: nextDs.total,
+          critCount: nextDs.critCount,
+          ultCount: nextDs.bossCleared ? 1 : 0,
+        }));
+        engineRef.current?.setBossActive(false);
+        if (run.bossCleared) engineRef.current?.triggerFlagChestCelebration();
+        if (soundOn) playArenaUltimateSound("fantasy");
+        showBanner(`🏆 每日快刷通關！評價 ${run.grade}！`, "ult", 2200);
+        return;
+      }
+      const nextItem = nextDs.deck[nextDs.index];
+      const enteringBoss = nextItem.stageKind === "boss1" || nextItem.stageKind === "boss2" || nextItem.stageKind === "boss3";
+      const wasBoss = ds.deck[ds.index]?.stageKind?.startsWith("boss") ?? false;
+      setState((s) => ({
+        ...s,
+        bossActive: enteringBoss,
+        bossHp: enteringBoss ? nextDs.bossHp : 0,
+        bossMaxHp: 3,
+        totalKills: nextDs.kills,
+        combo: nextDs.combo,
+        maxCombo: Math.max(s.maxCombo, nextDs.maxCombo),
+        correct: nextDs.ok,
+        answered: nextDs.index,
+        critCount: nextDs.critCount,
+        lastFeedback: outcome.ok
+          ? `✓ ${outcome.isCrit ? "暴擊" : "命中"} · ${nextItem.stageLabel}`
+          : `未命中（正解 ${outcome.q.displayCode}）· ${nextItem.stageLabel}`,
+        lastVerdict: outcome.ok ? (outcome.isCrit ? "crit" : "ok") : "bad",
+      }));
+      if (enteringBoss && !wasBoss) {
+        if (soundOn) playArenaBossSpawnSound();
+        showBossEntranceBanner(stateRef.current.bossName);
+      }
+      clearAutoFireTimer();
+      questionStartRef.current = Date.now();
+      questionRef.current = nextItem.question;
+      setQuestion(nextItem.question);
+      setTypedSync("");
+      setShowHint(false);
+      setElapsedMs(0);
+    },
+    [clearAutoFireTimer, props, recordMistakeFor, setTypedSync, showBanner, showBossEntranceBanner, soundOn],
+  );
+
   const handleStartBattle = useCallback(() => {
     const cur = stateRef.current;
     if (cur.phase !== "ready") return;
+    if (cur.track === "daily") {
+      launchDailyRaid();
+      return;
+    }
     if (soundOn) unlockAudio();
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     setRevenge(null);
+    setDailySession(null);
+    dailySessionRef.current = null;
+    setDailyResult(null);
     setSessionMistakes([]);
+    runNoMissSinceFlagRef.current = true;
     setState((s) => startArenaBattle(s));
     props.onArenaRecord?.({ sessionStart: true, ddaTier: cur.dda.tier });
     drawNext({
@@ -796,7 +1163,7 @@ export default function BattleArena3D(props: {
       slowChars: cur.dda.slowChars,
     });
     showBanner("⚔️ 戰鬥開始！全速迎擊！", "ok", 1100);
-  }, [drawNext, props, showBanner, soundOn]);
+  }, [drawNext, launchDailyRaid, props, showBanner, soundOn]);
 
   const handleTimeout = useCallback(() => {
     const cur = stateRef.current;
@@ -814,6 +1181,8 @@ export default function BattleArena3D(props: {
       if (soundOn) playArenaMissSound();
       if (isTouch) triggerHaptic("miss", hapticOn);
     }
+    runNoMissSinceFlagRef.current = false;
+    recordSlowForQ(q, q.timeLimitMs, false);
     recordMistakeFor(q, "timeout");
     props.onAttempt?.({
       mode: "arena",
@@ -823,6 +1192,10 @@ export default function BattleArena3D(props: {
       ms: q.timeLimitMs,
     });
     props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
+    if (dailySessionRef.current) {
+      advanceDailyStep({ ok: false, isCrit: false, ms: q.timeLimitMs, killsAdded: 0, q, reason: "timeout" });
+      return;
+    }
     if (q.isBossUlt) {
       showBanner(`魔王題逾時 · 免扣心！保留 ${res.state.ultCharge}/${res.state.ultTarget} 能量`, "bad", 1600);
     } else if (res.shieldBlocked) {
@@ -842,11 +1215,11 @@ export default function BattleArena3D(props: {
       slowChars: res.state.dda.slowChars,
       bossHp: q.isBossUlt ? 0 : res.state.bossHp,
     });
-  }, [clearAutoFireTimer, drawNext, hapticOn, isTouch, props, recordMistakeFor, showBanner, soundOn]);
+  }, [advanceDailyStep, clearAutoFireTimer, drawNext, hapticOn, isTouch, props, recordMistakeFor, recordSlowForQ, showBanner, soundOn]);
 
   // Smooth countdown timer (paused on gameover/paused/sheetOpen/mistakeScrollOpen/historyScrollOpen/relicDraftActive)
   useEffect(() => {
-    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen || historyScrollOpen || relicDraftActive) return;
+    if (state.phase !== "playing" || props.sheetOpen || mistakeScrollOpen || historyScrollOpen || customPhraseOpen || relicDraftActive) return;
     questionStartRef.current = Date.now() - elapsedMs;
     const id = window.setInterval(() => {
       if (document.hidden) return;
@@ -865,7 +1238,7 @@ export default function BattleArena3D(props: {
     return () => window.clearInterval(id);
     // Intentionally re-arm when phase, question, phraseIndex, ruleMode, sheet, scroll, or relic draft changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, relicDraftActive, handleTimeout]);
+  }, [state.phase, state.ruleMode, question.id, question.phraseIndex, props.sheetOpen, mistakeScrollOpen, historyScrollOpen, customPhraseOpen, relicDraftActive, handleTimeout]);
 
   const submitAnswer = useCallback(
     (rawOverride?: string) => {
@@ -892,6 +1265,7 @@ export default function BattleArena3D(props: {
           const adv = advanceRevengeOnCorrect(rev);
           const dec = previewWeakDecay(q);
           const weakSuffix = dec.weakNote ? ` · ${dec.weakNote}` : "";
+          recordSlowForQ(q, ms, true);
           resolveMistakeId(adv.clearedItem.id);
           props.onAttempt?.({
             mode: "arena",
@@ -975,9 +1349,59 @@ export default function BattleArena3D(props: {
         return;
       }
 
+      const dsLive = dailySessionRef.current;
+      if (dsLive) {
+        const code = raw.toLowerCase();
+        const isOk = code.length > 0 && (q.codes.includes(code) || (q.selectCodes?.includes(code) ?? false));
+        recordSlowForQ(q, ms, isOk);
+        props.onAttempt?.({ mode: "arena", ch: q.sourceChar, rootKey: q.sourceRootKey, correct: isOk, ms });
+        if (isOk) {
+          const hitShort = Boolean(q.shortCodes?.includes(code));
+          const isCrit = ms <= q.critWindowMs;
+          const killsAdded = q.isBossUlt ? 45 : hitShort ? 28 : isCrit ? 22 : 12;
+          const atkKind: ArenaAttackKind = q.isBossUlt ? "ult" : hitShort ? "iaido" : isCrit ? "crit" : "heavy";
+          engineRef.current?.triggerAttack(atkKind, dsLive.combo + 1, { isCrit });
+          if (soundOn) playArenaAttackSound("fantasy", atkKind, isCrit, 0.6, cur.heroClass);
+          if (isTouch) triggerHaptic(q.isBossUlt ? "ult" : isCrit ? "crit" : "hit", hapticOn);
+          showImpactCallout(q.isBossUlt ? "💥 魔王破盾" : hitShort ? "⚡ 居合" : isCrit ? "⚡ 暴擊" : "🔥 命中", q.isBossUlt ? "ult" : hitShort ? "iaido" : isCrit ? "crit" : "hit", `+${killsAdded}`);
+          if (hitShort) props.onArenaRecord?.({ iaidoKillsDelta: 1 });
+          if (q.phraseChars && q.phraseIndex != null && q.phraseIndex < q.phraseChars.length - 1) {
+            const nextIdx = q.phraseIndex + 1;
+            const nextChar = q.phraseChars[nextIdx];
+            const nextPq: ArenaQuestion = {
+              ...q,
+              prompt: nextChar.ch,
+              codes: nextChar.codes,
+              selectCodes: nextChar.selectCodes,
+              shortCodes: nextChar.shortCodes,
+              displayCode: nextChar.displayCode,
+              hintText: nextChar.hintText,
+              sourceChar: nextChar.ch,
+              phraseIndex: nextIdx,
+            };
+            questionStartRef.current = Date.now();
+            questionRef.current = nextPq;
+            setQuestion(nextPq);
+            setTypedSync("");
+            setShowHint(false);
+            setElapsedMs(0);
+            return;
+          }
+          advanceDailyStep({ ok: true, isCrit, ms, killsAdded, q });
+        } else {
+          engineRef.current?.triggerMiss();
+          if (soundOn) playArenaMissSound();
+          if (isTouch) triggerHaptic("miss", hapticOn);
+          props.onMiss?.({ ch: q.sourceChar, rootKey: q.sourceRootKey });
+          advanceDailyStep({ ok: false, isCrit: false, ms, killsAdded: 0, q, reason: "wrong", typedRaw: raw });
+        }
+        return;
+      }
+
       const res = resolveArenaAnswer(cur, q, raw, ms, { isMobile: isTouch });
 
       if (res.ok) {
+        recordSlowForQ(q, ms, true);
         const dec = previewWeakDecay(q);
         const weakSuffix = dec.weakNote ? ` · ${dec.weakNote}` : "";
         setState(
@@ -997,6 +1421,8 @@ export default function BattleArena3D(props: {
           correct: true,
           ms,
         });
+        const wasCleanFlag = Boolean(res.isUlt && runNoMissSinceFlagRef.current);
+        if (res.isUlt) runNoMissSinceFlagRef.current = true;
         props.onArenaRecord?.({
           killsDelta: res.killsGained,
           runKills: res.state.totalKills,
@@ -1005,6 +1431,9 @@ export default function BattleArena3D(props: {
           flags: res.state.flags,
           ddaTier: res.state.dda.tier,
           level: res.state.level,
+          iaidoKillsDelta: res.attackKind === "iaido" || res.shortUpgraded ? 1 : 0,
+          noHitFlagDelta: wasCleanFlag ? 1 : 0,
+          heroWinClass: res.isUlt ? cur.heroClass : undefined,
         });
         const nextDdaOpts = {
           ddaTier: res.state.dda.tier,
@@ -1021,6 +1450,7 @@ export default function BattleArena3D(props: {
         }
         const passiveTag = res.passiveTriggered ? ` · ${res.passiveTriggered}` : "";
         if (res.isUlt) {
+          engineRef.current?.triggerFlagChestCelebration();
           engineRef.current?.triggerAttack("ult", res.state.combo, {
             isCrit: res.isCrit,
             extraBurst: res.extraBurst,
@@ -1110,6 +1540,7 @@ export default function BattleArena3D(props: {
           showImpactCallout(`${tierSpec.icon} ${res.skillName}`, tone, `+${res.killsGained}`);
           if (res.bossSpawned) {
             if (soundOn) playArenaBossSpawnSound();
+            showBossEntranceBanner(cur.bossName);
             flashKillText(`${tierSpec.icon} ${res.skillName}！擊破 ${res.killsGained} 體${weakSuffix}${passiveTag}`);
             showBanner(`👑 ${cur.bossName} 現身！3 段破盾免扣心戰`, "boss", 2100);
             drawNext({ isBossUlt: true, ...nextDdaOpts });
@@ -1157,6 +1588,8 @@ export default function BattleArena3D(props: {
           if (soundOn) playArenaMissSound();
           if (isTouch) triggerHaptic("miss", hapticOn);
         }
+        runNoMissSinceFlagRef.current = false;
+        recordSlowForQ(q, ms, false);
         recordMistakeFor(q, "wrong", raw);
         props.onAttempt?.({
           mode: "arena",
@@ -1194,6 +1627,7 @@ export default function BattleArena3D(props: {
       }
     },
     [
+      advanceDailyStep,
       clearAutoFireTimer,
       drawNext,
       flashKillText,
@@ -1203,9 +1637,11 @@ export default function BattleArena3D(props: {
       previewWeakDecay,
       props,
       recordMistakeFor,
+      recordSlowForQ,
       resolveMistakeId,
       setTypedSync,
       showBanner,
+      showBossEntranceBanner,
       showImpactCallout,
       soundOn,
       updateMistakeTyped,
@@ -1231,6 +1667,11 @@ export default function BattleArena3D(props: {
       }
       return;
     }
+    if (dailySessionRef.current) {
+      advanceDailyStep({ ok: false, isCrit: false, ms: Math.max(10, Date.now() - questionStartRef.current), killsAdded: 0, q, reason: "skip" });
+      return;
+    }
+    runNoMissSinceFlagRef.current = false;
     const res = resolveArenaSkip(cur, q);
     setState(res.state);
     recordMistakeFor(q, "skip");
@@ -1239,19 +1680,28 @@ export default function BattleArena3D(props: {
     }
     showBanner(res.event.label, "bad", 1300);
     drawNext({ isBossUlt: false });
-  }, [clearAutoFireTimer, drawNext, loadRevengeItem, props, recordMistakeFor, setTypedSync, showBanner]);
+  }, [advanceDailyStep, clearAutoFireTimer, drawNext, loadRevengeItem, props, recordMistakeFor, setTypedSync, showBanner]);
 
   const handleRestart = useCallback(() => {
     clearAutoFireTimer();
     const cur = stateRef.current;
+    if (cur.track === "daily") {
+      launchDailyRaid();
+      return;
+    }
     setRevenge(null);
+    setDailySession(null);
+    dailySessionRef.current = null;
+    setDailyResult(null);
     setSessionMistakes([]);
+    runNoMissSinceFlagRef.current = true;
     const next = createArenaState({
       skin: cur.skin,
       heroClass: cur.heroClass,
       track: cur.track,
       rootFocus: cur.rootFocus,
       shortFocus: cur.shortFocus,
+      phraseFocus: cur.phraseFocus,
       ruleMode: cur.ruleMode,
       dda: cur.dda,
     });
@@ -1264,6 +1714,7 @@ export default function BattleArena3D(props: {
       track: cur.track,
       rootFocus: cur.rootFocus,
       shortFocus: cur.shortFocus,
+      phraseFocus: cur.phraseFocus,
       isBossUlt: false,
       ddaTier: cur.dda.tier,
       slowChars: cur.dda.slowChars,
@@ -1272,7 +1723,7 @@ export default function BattleArena3D(props: {
       relics: {},
     });
     showBanner("🔥 戰場重啟！全速開轟！", "ok", 1100);
-  }, [drawNext, props, showBanner]);
+  }, [clearAutoFireTimer, drawNext, launchDailyRaid, props, showBanner]);
 
   const applyDiffMode = useCallback(
     (nextMode: ArenaDiffMode) => {
@@ -1329,12 +1780,45 @@ export default function BattleArena3D(props: {
   const handleSwitchTrack = useCallback(
     (nextTrack: ArenaTrack) => {
       if (revengeRef.current) setRevenge(null);
+      if (nextTrack === "daily") {
+        if (stateRef.current.phase === "ready") {
+          saveArenaPref(safeSetItem, ARENA_TRACK_KEY, "daily");
+          setState((s) => ({ ...s, track: "daily" }));
+          return;
+        }
+        launchDailyRaid();
+        return;
+      }
+      if (dailySessionRef.current) {
+        setDailySession(null);
+        dailySessionRef.current = null;
+        setDailyResult(null);
+      }
       saveArenaPref(safeSetItem, ARENA_TRACK_KEY, nextTrack);
       setState((s) => ({ ...s, track: nextTrack }));
       drawNext({ track: nextTrack, isBossUlt: false });
     },
+    [drawNext, launchDailyRaid],
+  );
+
+  const handleSwitchPhraseFocus = useCallback(
+    (nextFocus: ArenaPhraseFocus) => {
+      if (revengeRef.current) setRevenge(null);
+      saveArenaPref(safeSetItem, ARENA_PHRASE_FOCUS_KEY, nextFocus);
+      setState((s) => ({ ...s, phraseFocus: nextFocus }));
+      drawNext({ track: "phrases", phraseFocus: nextFocus, isBossUlt: false });
+    },
     [drawNext],
   );
+
+  const handleToggleKbWeakGlow = useCallback(() => {
+    setKbWeakGlow((prev) => {
+      const next = !prev;
+      saveKbWeakGlow(safeSetItem, next);
+      showBanner(next ? "✨ 弱鍵微光：已開啟" : "弱鍵微光：已關閉", "ok", 1100);
+      return next;
+    });
+  }, [showBanner]);
 
   const handleSwitchRootFocus = useCallback(
     (nextFocus: ArenaRootFocus) => {
@@ -1484,7 +1968,7 @@ export default function BattleArena3D(props: {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-      if (props.sheetOpen || mistakeScrollOpen || historyScrollOpen || isEditableTarget(ev.target)) return;
+      if (props.sheetOpen || mistakeScrollOpen || historyScrollOpen || customPhraseOpen || isEditableTarget(ev.target)) return;
 
       const cur = stateRef.current;
       if (cur.phase === "ready") {
@@ -1548,7 +2032,7 @@ export default function BattleArena3D(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleClaimRelic, handleRestart, handleSkip, handleStartBattle, handleTogglePause, historyScrollOpen, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
+  }, [customPhraseOpen, handleClaimRelic, handleRestart, handleSkip, handleStartBattle, handleTogglePause, historyScrollOpen, mistakeScrollOpen, pressDelete, pressLetter, props.sheetOpen, submitAnswer]);
 
   // Register safe QA debug hooks for Playwright visual inspection
   useEffect(() => {
@@ -1660,11 +2144,32 @@ export default function BattleArena3D(props: {
       getRevenge: () => revengeRef.current,
       openMistakeScroll: (tab) => openMistakeScroll(tab),
       openHistoryScroll: (tab) => openHistoryScroll(tab),
+      triggerChestCelebrate: () => engineRef.current?.triggerFlagChestCelebration(),
+      triggerBossEntranceDemo: () => {
+        setState((prev) => ({ ...prev, bossActive: true, bossHp: prev.bossMaxHp }));
+        engineRef.current?.setBossActive(true);
+        showBossEntranceBanner(stateRef.current.bossName);
+      },
+      startDailyRaid: () => launchDailyRaid(),
+      completeDailyStepDemo: (ok = true, isCrit = true) => {
+        const ds = dailySessionRef.current;
+        if (!ds) return;
+        const curItem = ds.deck[ds.index];
+        if (!curItem) return;
+        advanceDailyStep({ ok, isCrit, ms: 900, killsAdded: ok ? 24 : 0, q: curItem.question });
+      },
+      getSlowStats: () => slowStatsRef.current,
+      getAchievements: () => ({
+        equippedTitleId: bestsRef.current?.arena?.equippedTitleId,
+        unlocked: Object.keys(bestsRef.current?.arena?.unlockedBadges ?? {}),
+      }),
+      getCustomPhrases: () => customPhrasesRef.current,
+      openCustomPhraseDialog: () => setCustomPhraseOpen(true),
     };
     return () => {
       delete window.__ARENA3D_DEBUG__;
     };
-  }, [applyDiffMode, bgmOn, drawNext, flashKillText, handleClaimRelic, handleStartBattle, handleSwitchHeroClass, openHistoryScroll, openMistakeScroll, showBanner, showImpactCallout, soundOn]);
+  }, [advanceDailyStep, applyDiffMode, bgmOn, drawNext, flashKillText, handleClaimRelic, handleStartBattle, handleSwitchHeroClass, launchDailyRaid, openHistoryScroll, openMistakeScroll, showBanner, showBossEntranceBanner, showImpactCallout, soundOn]);
 
   const ddaSpec = ARENA_DDA_TIERS[state.dda.tier];
   const isNoTimeout = Boolean(revenge) || state.ruleMode === "zen";
@@ -2144,6 +2649,49 @@ export default function BattleArena3D(props: {
             )}
           </div>
 
+          {/* Non-blocking Boss Entrance Banner (zero backdrop-filter) */}
+          {bossEntrance ? (
+            <div key={bossEntrance.id} className="arena3d-boss-entrance" data-testid="arena3d-boss-entrance" aria-live="polite">
+              <span className="arena3d-boss-ent-kicker">BOSS ARRIVED</span>
+              <strong>👑 魔王降臨 · {bossEntrance.name}</strong>
+            </div>
+          ) : null}
+
+          {/* Non-blocking Achievement Unlock Toast + Persistent Live Region */}
+          <div role="region" aria-label="成就通知" className="arena3d-ach-region">
+            <div className="sr-only" aria-live="polite">{achAnnounce}</div>
+            {activeAchToast ? (
+              <div
+                className="arena3d-ach-toast"
+                data-testid="arena3d-ach-toast"
+                onFocus={() => {
+                  achFocusedRef.current = true;
+                  if (achTimerRef.current != null) {
+                    window.clearTimeout(achTimerRef.current);
+                    achTimerRef.current = null;
+                  }
+                }}
+                onBlur={() => {
+                  achFocusedRef.current = false;
+                }}
+              >
+                <span className="arena3d-ach-icon" aria-hidden="true">{activeAchToast.icon}</span>
+                <div className="arena3d-ach-copy">
+                  <strong>解鎖勳章：{activeAchToast.title}</strong>
+                  <span>{activeAchToast.desc}</span>
+                </div>
+                <button
+                  type="button"
+                  className="arena3d-ach-close"
+                  aria-label="關閉成就通知"
+                  onClick={() => setAchToastQueue((q) => q.slice(1))}
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
+          </div>
+
           {/* Center-Top Floating Callout Banner */}
           {banner ? (
             <div
@@ -2263,7 +2811,19 @@ export default function BattleArena3D(props: {
         {isReady ? (
           <div className="arena3d-ready-dock" data-testid="arena3d-ready-dock">
             <div className="arena3d-ready-card">
-              <div className="arena3d-ready-title">⚔️ 蝦米無雙 3D · 備戰中</div>
+              <div className="arena3d-ready-title">
+                ⚔️ 蝦米無雙 3D · 備戰中
+                {equippedTitle ? (
+                  <span className="arena3d-equipped-title" data-testid="arena3d-equipped-title">
+                    {equippedTitle.icon} {equippedTitle.title}
+                  </span>
+                ) : null}
+              </div>
+              {todayDailyRun ? (
+                <div className="arena3d-ready-daily-badge" data-testid="arena3d-ready-daily-done">
+                  ✓ 今日快刷 {todayDailyRun.grade}（{todayDailyRun.ok}/{todayDailyRun.total}）
+                </div>
+              ) : null}
               <div className="arena3d-ready-meta">
                 {readyHeroLabel} · {readyTrackLabel} · {ddaSpec.badge} ·{" "}
                 {state.ruleMode === "arcade" ? `街機 ${readySec}s` : "護心不扣血"}
@@ -2302,6 +2862,15 @@ export default function BattleArena3D(props: {
                       {autoFireOn ? "⚡ 自動開火" : "⌨ 手動開火"}
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    className={"arena3d-chip-btn" + (kbWeakGlow ? " is-on" : "")}
+                    data-testid="arena3d-weakglow-toggle"
+                    aria-pressed={kbWeakGlow}
+                    onClick={handleToggleKbWeakGlow}
+                  >
+                    {kbWeakGlow ? "✨ 弱鍵微光" : "微光關"}
+                  </button>
                   <button
                     type="button"
                     className={
@@ -2373,12 +2942,12 @@ export default function BattleArena3D(props: {
           )}
         </div>
 
-        {(state.track === "roots" || state.track === "short") ? (
+        {(state.track === "roots" || state.track === "short" || state.track === "phrases") ? (
           <div
             className="arena3d-subfilter-row"
             data-testid="arena3d-subfilter-row"
             role="group"
-            aria-label={state.track === "roots" ? "字根專攻篩選" : "簡碼記憶分群"}
+            aria-label={state.track === "roots" ? "字根專攻篩選" : state.track === "short" ? "簡碼記憶分群" : "詞彙篩選與自訂詞庫"}
           >
             {state.track === "roots"
               ? ARENA_ROOT_FOCUSES.map((f) => {
@@ -2396,21 +2965,69 @@ export default function BattleArena3D(props: {
                     </button>
                   );
                 })
-              : ARENA_SHORT_FOCUSES.map((f) => {
-                  const on = state.shortFocus === f.id;
-                  return (
+              : state.track === "short"
+                ? ARENA_SHORT_FOCUSES.map((f) => {
+                    const on = state.shortFocus === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        data-testid={"arena3d-short-focus-" + f.id}
+                        aria-pressed={on}
+                        className={"arena3d-subfilter-pill" + (on ? " is-on" : "")}
+                        onClick={() => handleSwitchShortFocus(f.id)}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })
+                : (
+                  <>
+                    {ARENA_PHRASE_FOCUSES.map((f) => {
+                      const on = (state.phraseFocus ?? "all") === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          data-testid={"arena3d-phrase-focus-" + f.id}
+                          aria-pressed={on}
+                          className={"arena3d-subfilter-pill" + (on ? " is-on" : "")}
+                          onClick={() => handleSwitchPhraseFocus(f.id)}
+                        >
+                          {f.label}
+                          {f.id === "custom" && customPhrases.length > 0 ? ` (${customPhrases.length})` : ""}
+                        </button>
+                      );
+                    })}
                     <button
-                      key={f.id}
                       type="button"
-                      data-testid={"arena3d-short-focus-" + f.id}
-                      aria-pressed={on}
-                      className={"arena3d-subfilter-pill" + (on ? " is-on" : "")}
-                      onClick={() => handleSwitchShortFocus(f.id)}
+                      className="arena3d-subfilter-pill is-action"
+                      data-testid="arena3d-custom-phrase-btn"
+                      onClick={() => setCustomPhraseOpen(true)}
                     >
-                      {f.label}
+                      ✏️ 自訂詞庫
                     </button>
-                  );
-                })}
+                  </>
+                )}
+          </div>
+        ) : null}
+
+        {dailySession && state.phase !== "gameover" ? (
+          <div className="arena3d-daily-strip" data-testid="arena3d-daily-strip">
+            <span className="arena3d-daily-strip-label">
+              ⚡ 每日副本 {Math.min(dailySession.index + 1, dailySession.total)}/{dailySession.total} · {dailySession.deck[dailySession.index]?.stageLabel ?? "結算"}
+            </span>
+            <div className="arena3d-daily-dots" aria-hidden="true">
+              {Array.from({ length: dailySession.total }, (_, idx) => {
+                const tile = dailySession.tiles[idx];
+                return (
+                  <span
+                    key={idx}
+                    className={"arena3d-daily-dot" + (tile ? ` is-${tile}` : idx === dailySession.index ? " is-cur" : "")}
+                  />
+                );
+              })}
+            </div>
           </div>
         ) : null}
 
@@ -2717,6 +3334,8 @@ export default function BattleArena3D(props: {
                 reps={reps}
                 hapticOn={hapticOn}
                 showRoots={Boolean(question.sourceRootKey) || showHint}
+                weakKeyLevels={weakKeyLevels}
+                showWeakGlow={kbWeakGlow}
                 collapsible={!isTouch}
                 submitLabel={
                   isReady
@@ -2843,6 +3462,15 @@ export default function BattleArena3D(props: {
                       {bgmIcon}
                       <span>戰鼓</span>
                     </button>
+                    <button
+                      type="button"
+                      className={"arena3d-chip-btn" + (kbWeakGlow ? " is-on" : "")}
+                      data-testid="arena3d-weakglow-toggle"
+                      aria-pressed={kbWeakGlow}
+                      onClick={handleToggleKbWeakGlow}
+                    >
+                      {kbWeakGlow ? "✨ 弱鍵微光" : "微光關"}
+                    </button>
                     {isTouch && props.onToggleHaptic ? (
                       <button
                         type="button"
@@ -2912,7 +3540,41 @@ export default function BattleArena3D(props: {
         {state.phase === "gameover" ? (
           <div className="arena3d-overlay" data-testid="arena3d-gameover-overlay" role="dialog" aria-modal="true" aria-labelledby="arena3d-gameover-title">
             <div className="arena3d-overlay-card is-over">
-              <h2 id="arena3d-gameover-title">防線失守・戰績結算</h2>
+              <h2 id="arena3d-gameover-title">
+                {dailyResult ? `⚡ 每日快刷通關 · 評價 ${dailyResult.run.grade}` : "防線失守・戰績結算"}
+              </h2>
+              {equippedTitle ? (
+                <div className="arena3d-go-title-badge">{equippedTitle.icon} {equippedTitle.title}</div>
+              ) : null}
+              {dailyResult ? (
+                <div className="arena3d-daily-result" data-testid="arena3d-daily-result">
+                  <div className="arena3d-daily-tiles" aria-label="15 關戰果">
+                    {dailyResult.run.tiles.map((t, idx) => (
+                      <span key={idx} className={`arena3d-daily-tile is-${t}`}>
+                        {t === "crit" ? "⚡" : t === "ok" ? "🟩" : "🟥"}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="arena3d-daily-meta">
+                    <span>{dailyResult.run.ok}/{dailyResult.run.total} 命中</span>
+                    <span>{(dailyResult.run.ms / 1000).toFixed(1)}s</span>
+                    <span>連刷 {dailyResult.streak} 天</span>
+                  </div>
+                  <div className="arena3d-copy-wrap">
+                    <button
+                      type="button"
+                      className="arena3d-primary-btn"
+                      data-testid="arena3d-daily-copy-btn"
+                      data-copied={dailyCopyState === "ok" ? "" : undefined}
+                      data-failed={dailyCopyState === "fail" ? "" : undefined}
+                      onClick={() => void handleCopyDailyShare()}
+                    >
+                      {dailyCopyState === "ok" ? "✓ 已複製戰績卡" : "📋 複製 Emoji 戰績卡"}
+                    </button>
+                    <span className="arena3d-copy-tip" role="status">{dailyCopyMsg}</span>
+                  </div>
+                </div>
+              ) : null}
               <div className="arena3d-summary-grid">
                 <div><span>總擊破</span><strong>{state.totalKills} 體</strong></div>
                 <div><span>最高連斬</span><strong>{state.maxCombo}</strong></div>
@@ -2996,36 +3658,40 @@ export default function BattleArena3D(props: {
                 >
                   📊 戰績
                 </button>
-                <button
-                  type="button"
-                  className="arena3d-ghost-btn"
-                  onClick={() => {
-                    saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
-                    setRevenge(null);
-                    setSessionMistakes([]);
-                    props.onArenaRecord?.({ sessionStart: true, ddaTier: stateRef.current.dda.tier });
-                    setState((s) => ({
-                      ...createArenaState({
-                        skin: "fantasy",
-                        heroClass: s.heroClass,
-                        track: s.track,
-                        rootFocus: s.rootFocus,
-                        shortFocus: s.shortFocus,
-                        ruleMode: "zen",
-                        dda: s.dda,
-                      }),
-                    }));
-                    drawNext({
-                      rootFocus: stateRef.current.rootFocus,
-                      shortFocus: stateRef.current.shortFocus,
-                      isBossUlt: false,
-                      ddaTier: stateRef.current.dda.tier,
-                      slowChars: stateRef.current.dda.slowChars,
-                    });
-                  }}
-                >
-                  切護心模式續戰
-                </button>
+                {!dailyResult ? (
+                  <button
+                    type="button"
+                    className="arena3d-ghost-btn"
+                    onClick={() => {
+                      saveArenaPref(safeSetItem, ARENA_RULE_KEY, "zen");
+                      setRevenge(null);
+                      setSessionMistakes([]);
+                      props.onArenaRecord?.({ sessionStart: true, ddaTier: stateRef.current.dda.tier });
+                      setState((s) => ({
+                        ...createArenaState({
+                          skin: "fantasy",
+                          heroClass: s.heroClass,
+                          track: s.track,
+                          rootFocus: s.rootFocus,
+                          shortFocus: s.shortFocus,
+                          phraseFocus: s.phraseFocus,
+                          ruleMode: "zen",
+                          dda: s.dda,
+                        }),
+                      }));
+                      drawNext({
+                        rootFocus: stateRef.current.rootFocus,
+                        shortFocus: stateRef.current.shortFocus,
+                        phraseFocus: stateRef.current.phraseFocus,
+                        isBossUlt: false,
+                        ddaTier: stateRef.current.dda.tier,
+                        slowChars: stateRef.current.dda.slowChars,
+                      });
+                    }}
+                  >
+                    切護心模式續戰
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>
@@ -3063,6 +3729,8 @@ export default function BattleArena3D(props: {
         dailyGoal={props.dailyGoal ?? 50}
         wordbook={wordbook}
         rpg={props.rpg}
+        slowStats={slowStats}
+        customPhrases={customPhrases}
         reps={reps}
         charPrimaryCode={props.charPrimaryCode}
         onClose={handleCloseHistoryScroll}
@@ -3073,11 +3741,22 @@ export default function BattleArena3D(props: {
             setState((s) => ({ ...s, phase: "playing" }));
           }
         }}
+        onStartSlowDrill={handleStartSlowDrill}
+        onEquipTitle={props.onEquipArenaTitle}
         onOpenClassicHistory={props.onOpenClassicHistory}
         onLookupChar={props.onLookupChar}
         onToggleWordbook={props.onToggleWordbook}
         onAddWordbookMany={props.onAddWordbookMany}
         onImportBackup={props.onImportBackup}
+      />
+
+      <ArenaCustomPhraseDialog
+        open={customPhraseOpen}
+        isMobile={isMobile}
+        phrases={customPhrases}
+        table={phraseTable}
+        onUpdate={(next) => props.onUpdateCustomPhrases?.(next)}
+        onClose={() => setCustomPhraseOpen(false)}
       />
 
       {isMobile ? props.mobileSheets : null}

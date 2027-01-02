@@ -1,12 +1,13 @@
-// Pure helpers and curated Taiwan phrase/idiom bank for 詞彙連打 (no React).
+// Pure helpers and curated Taiwan phrase/idiom bank for 詞彙連打 & 蝦米無雙 3D (no React).
 
 import { lookup, type Table } from "./articleText";
 
 export type PhraseCategory = "daily" | "idiom" | "tech" | "all";
+export type ArenaPhraseFocus = "all" | "weak" | "daily" | "idiom" | "tech" | "custom";
 
 export type PhraseItem = {
   text: string;
-  cat: Exclude<PhraseCategory, "all">;
+  cat: Exclude<PhraseCategory, "all"> | "custom";
 };
 
 export type ResolvedChar = {
@@ -17,15 +18,51 @@ export type ResolvedChar = {
 
 export type ResolvedPhrase = {
   text: string;
-  cat: Exclude<PhraseCategory, "all">;
+  cat: Exclude<PhraseCategory, "all"> | "custom";
   chars: ResolvedChar[];
 };
+
+export const CUSTOM_PHRASES_KEY = "boshiamy-custom-phrases-v1";
+export const MAX_CUSTOM_PHRASES = 200;
+export const MIN_CUSTOM_PHRASE_LEN = 2;
+export const MAX_CUSTOM_PHRASE_LEN = 8;
+
+const CJK_PHRASE_RE = /^[\u4e00-\u9fff]{2,8}$/;
+const INVISIBLE_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\ufeff]/g;
+const SPLIT_RE = /[\r\n\t ,，、;；]+/;
 
 export const PHRASE_CATEGORIES: { v: PhraseCategory; label: string; shortLabel: string }[] = [
   { v: "daily", label: "日常雙字詞", shortLabel: "日常詞" },
   { v: "idiom", label: "四字成語", shortLabel: "成語" },
   { v: "tech", label: "科技與職場", shortLabel: "科技職場" },
   { v: "all", label: "全部詞彙", shortLabel: "全部" },
+];
+
+export const CUSTOM_PHRASE_PRESETS: readonly {
+  id: string;
+  label: string;
+  phrases: readonly string[];
+}[] = [
+  {
+    id: "workplace",
+    label: "台灣職場",
+    phrases: ["跨部門", "時程表", "簡報檔", "會議紀錄", "驗收標準", "上線檢核", "主管審核", "專案經理", "進度報告"],
+  },
+  {
+    id: "dev",
+    label: "程式開發",
+    phrases: ["型別檢查", "單元測試", "非同步", "錯誤處理", "效能調校", "版本分支", "部署流程", "資料結構", "架構重構"],
+  },
+  {
+    id: "travel",
+    label: "旅遊美食",
+    phrases: ["高鐵站", "牛肉麵", "滷肉飯", "珍珠奶茶", "夜市小吃", "民宿訂房", "行李託運", "登山步道", "海邊看日落"],
+  },
+  {
+    id: "dailyLife",
+    label: "生活常用",
+    phrases: ["下班回家", "記得帶傘", "早點休息", "超商取貨", "行動支付", "健保卡", "垃圾分類", "整理房間", "買杯咖啡"],
+  },
 ];
 
 const DAILY_WORDS: string[] = [
@@ -114,4 +151,190 @@ export function gradePhraseChar(
 
 export function phraseCategoryLabel(cat: PhraseCategory): string {
   return PHRASE_CATEGORIES.find((x) => x.v === cat)?.label ?? "詞彙";
+}
+
+// ---- Custom phrase bank & weakness-prioritized arena selection ----
+
+export function isValidCustomPhrase(s: unknown): s is string {
+  return typeof s === "string" && CJK_PHRASE_RE.test(s);
+}
+
+export function sanitizeCustomPhrases(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const cleaned = entry.replace(INVISIBLE_RE, "").trim();
+    if (!CJK_PHRASE_RE.test(cleaned)) continue;
+    if (seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= MAX_CUSTOM_PHRASES) break;
+  }
+  return out;
+}
+
+export function mergeCustomPhrases(a: readonly string[], b: readonly string[]): string[] {
+  const ca = sanitizeCustomPhrases(a);
+  const cb = sanitizeCustomPhrases(b);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of [...ca, ...cb]) {
+    if (seen.has(p)) continue;
+    seen.add(p);
+    out.push(p);
+    if (out.length >= MAX_CUSTOM_PHRASES) break;
+  }
+  return out;
+}
+
+export function parseCustomPhraseInput(
+  raw: string,
+  table?: Table | null,
+): { valid: string[]; invalid: string[]; unsupported: string[] } {
+  if (typeof raw !== "string") return { valid: [], invalid: [], unsupported: [] };
+  const tokens = raw
+    .split(SPLIT_RE)
+    .map((t) => t.replace(INVISIBLE_RE, "").trim())
+    .filter(Boolean);
+  const valid: string[] = [];
+  const invalid: string[] = [];
+  const unsupported: string[] = [];
+  const seenValid = new Set<string>();
+  const seenInvalid = new Set<string>();
+  const seenUnsupported = new Set<string>();
+
+  for (const tok of tokens) {
+    if (!CJK_PHRASE_RE.test(tok)) {
+      if (!seenInvalid.has(tok)) {
+        seenInvalid.add(tok);
+        invalid.push(tok);
+      }
+      continue;
+    }
+    if (table) {
+      const ok = Array.from(tok).every((c) => {
+        const e = lookup(table, c);
+        return Boolean(e && e.k.length > 0);
+      });
+      if (!ok) {
+        if (!seenUnsupported.has(tok)) {
+          seenUnsupported.add(tok);
+          unsupported.push(tok);
+        }
+        continue;
+      }
+    }
+    if (!seenValid.has(tok)) {
+      seenValid.add(tok);
+      valid.push(tok);
+      if (valid.length >= MAX_CUSTOM_PHRASES) break;
+    }
+  }
+  return { valid, invalid, unsupported };
+}
+
+export function scorePhraseWeakness(
+  phrase: ResolvedPhrase,
+  opts: {
+    missChars?: Record<string, number>;
+    slowChars?: Record<string, number>;
+    wordbook?: ReadonlySet<string>;
+  },
+): number {
+  let score = 0;
+  const seen = new Set<string>();
+  for (const ch of phrase.chars) {
+    if (seen.has(ch.c)) continue;
+    seen.add(ch.c);
+    const miss = opts.missChars?.[ch.c] ?? 0;
+    const slow = opts.slowChars?.[ch.c] ?? 0;
+    if (miss > 0) score += Math.min(miss, 10) * 3;
+    if (slow > 0) score += Math.min(slow, 10) * 2;
+    if (opts.wordbook?.has(ch.c)) score += 4;
+  }
+  return score;
+}
+
+export function buildArenaPhrasePool(
+  focus: ArenaPhraseFocus,
+  table: Table,
+  opts?: {
+    customPhrases?: readonly string[];
+    missChars?: Record<string, number>;
+    slowChars?: Record<string, number>;
+    wordbook?: readonly string[];
+  },
+): { pool: ResolvedPhrase[]; isCustomFallback?: boolean; isWeakMatched?: boolean } {
+  const customClean = sanitizeCustomPhrases(opts?.customPhrases ?? []);
+  const customItems: PhraseItem[] = customClean.map((text) => ({ text, cat: "custom" }));
+
+  const resolveItems = (items: PhraseItem[]): ResolvedPhrase[] => {
+    const out: ResolvedPhrase[] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (seen.has(item.text)) continue;
+      const r = resolvePhrase(item, table);
+      if (r) {
+        seen.add(item.text);
+        out.push(r);
+      }
+    }
+    return out;
+  };
+
+  if (focus === "custom") {
+    const resolvedCustom = resolveItems(customItems);
+    if (resolvedCustom.length > 0) return { pool: resolvedCustom, isCustomFallback: false };
+    return { pool: buildPhrasePool("all", table), isCustomFallback: true };
+  }
+
+  if (focus === "daily" || focus === "idiom" || focus === "tech") {
+    return { pool: buildPhrasePool(focus, table) };
+  }
+
+  const combined = resolveItems([...customItems, ...PHRASE_BANK]);
+  if (focus === "weak") {
+    const wbSet = opts?.wordbook ? new Set(opts.wordbook) : undefined;
+    const scored = combined
+      .map((phrase) => ({
+        phrase,
+        score: scorePhraseWeakness(phrase, {
+          missChars: opts?.missChars,
+          slowChars: opts?.slowChars,
+          wordbook: wbSet,
+        }),
+      }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.phrase.text.localeCompare(b.phrase.text)));
+    if (scored.length > 0) {
+      return { pool: scored.map((x) => x.phrase), isWeakMatched: true };
+    }
+    return { pool: combined, isWeakMatched: false };
+  }
+
+  return { pool: combined };
+}
+
+export function isArenaPhraseFocus(v: string | null | undefined): v is ArenaPhraseFocus {
+  return v === "all" || v === "weak" || v === "daily" || v === "idiom" || v === "tech" || v === "custom";
+}
+
+export function loadCustomPhrases(getItem: (k: string) => string | null): string[] {
+  try {
+    const raw = getItem(CUSTOM_PHRASES_KEY);
+    if (!raw) return [];
+    return sanitizeCustomPhrases(JSON.parse(raw) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPhrases(setItem: (k: string, v: string) => void, phrases: readonly string[]): void {
+  try {
+    setItem(CUSTOM_PHRASES_KEY, JSON.stringify(sanitizeCustomPhrases(phrases)));
+  } catch {
+    /* ignore storage quota / private mode */
+  }
 }

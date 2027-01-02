@@ -21,9 +21,9 @@ await build({
 const S = await import("/tmp/simplifiedLogic.mjs");
 const D = await import("/tmp/simplifiedData.mjs");
 
-const appSrc = readFileSync("src/App.tsx", "utf8");
+const appSrc = readFileSync("src/charData.ts", "utf8");
 const m = appSrc.match(/const CHARS: CharItem\[\] = (\[.*?\]);/);
-assert.ok(m, "CHARS array not found in src/App.tsx");
+assert.ok(m, "CHARS array not found in src/charData.ts");
 const CHARS = JSON.parse(m[1]);
 const byChar = new Map(CHARS.map((x) => [x.c, x]));
 const table = JSON.parse(readFileSync("public/liu-table.json", "utf8"));

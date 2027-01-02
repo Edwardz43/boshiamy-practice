@@ -2,6 +2,11 @@
 
 import { mergeWordbook, sanitizeWordbook } from "./wordbookLogic";
 import { mergeRpgStates, sanitizeRpgState, type RpgState } from "./rpgLogic";
+import { mergeSlowStats, sanitizeSlowStats, hasSlowStatsData, type SlowStats } from "./slowLogic";
+import { mergeCustomPhrases, sanitizeCustomPhrases } from "./phraseLogic";
+import { mergeArenaDailyStores, recordArenaDailyRun, sanitizeArenaDailyStore, type ArenaDailyGrade, type ArenaDailyRun, type ArenaDailyStore } from "./arenaDailyLogic";
+import { isBetterDailyGrade, isValidArenaBadgeId } from "./arenaAchievementLogic";
+import type { FantasyHeroClass } from "./arenaLogic";
 
 export const STATS_KEY = "boshiamy-practice-stats-v1";
 export const HISTORY_KEY = "boshiamy-practice-history-v1";
@@ -173,6 +178,14 @@ export type ArenaBestStats = {
   bestLevel: number;
   sessions: number;
   lastPlayedDate?: string;
+  iaidoKills?: number;
+  noHitFlags?: number;
+  weakGraduated?: number;
+  heroWins?: Partial<Record<FantasyHeroClass, number>>;
+  dailyClears?: number;
+  dailyBestGrade?: ArenaDailyGrade;
+  unlockedBadges?: Record<string, string>;
+  equippedTitleId?: string;
 };
 
 export type PersonalBests = {
@@ -182,6 +195,7 @@ export type PersonalBests = {
   rainBest?: RainBest;
   dailyChallenge?: DailyChallengeStore;
   arena?: ArenaBestStats;
+  arenaDaily?: ArenaDailyStore;
 };
 
 const VALID_THEMES = new Set(["ink", "studio", "playful", "minimal"]);
@@ -235,6 +249,8 @@ export type BackupFile = {
   wordbook?: string[];
   bestCombo?: number;
   rpg?: RpgState;
+  slowStats?: SlowStats;
+  customPhrases?: string[];
 };
 
 export function localDate(d: Date = new Date()): string {
@@ -774,6 +790,8 @@ export function makeBackup(input: {
   wordbook?: string[];
   bestCombo?: number;
   rpg?: RpgState;
+  slowStats?: SlowStats;
+  customPhrases?: string[];
   exportedAt?: string;
 }): BackupFile {
   const out: BackupFile = {
@@ -791,7 +809,8 @@ export function makeBackup(input: {
       cleanBests.articleBestCpm != null ||
       cleanBests.rainBest != null ||
       cleanBests.dailyChallenge != null ||
-      cleanBests.arena != null
+      cleanBests.arena != null ||
+      cleanBests.arenaDaily != null
     ) {
       out.bests = cleanBests;
     }
@@ -810,6 +829,14 @@ export function makeBackup(input: {
   }
   if (input.rpg !== undefined) {
     out.rpg = sanitizeRpgState(input.rpg);
+  }
+  if (input.slowStats !== undefined) {
+    const cleanSlow = sanitizeSlowStats(input.slowStats);
+    if (hasSlowStatsData(cleanSlow)) out.slowStats = cleanSlow;
+  }
+  if (input.customPhrases !== undefined) {
+    const cleanPhrases = sanitizeCustomPhrases(input.customPhrases);
+    if (cleanPhrases.length > 0) out.customPhrases = cleanPhrases;
   }
   return out;
 }
@@ -837,6 +864,8 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     wordbook?: unknown;
     bestCombo?: unknown;
     rpg?: unknown;
+    slowStats?: unknown;
+    customPhrases?: unknown;
   };
   if (typeof p.version !== "number" || p.version < 1 || p.version > BACKUP_VERSION) {
     return { ok: false, error: "這個備份檔版本無法匯入。" };
@@ -852,6 +881,8 @@ export function parseBackup(raw: string): { ok: true; data: BackupFile } | { ok:
     wordbook: p.wordbook !== undefined ? sanitizeWordbook(p.wordbook) : undefined,
     bestCombo: p.bestCombo !== undefined ? sanitizeBestCombo(p.bestCombo) : undefined,
     rpg: p.rpg !== undefined ? sanitizeRpgState(p.rpg) : undefined,
+    slowStats: p.slowStats !== undefined ? sanitizeSlowStats(p.slowStats) : undefined,
+    customPhrases: p.customPhrases !== undefined ? sanitizeCustomPhrases(p.customPhrases) : undefined,
     exportedAt: typeof p.exportedAt === "string" ? p.exportedAt : new Date().toISOString(),
   });
   return { ok: true, data };
@@ -868,6 +899,8 @@ export function applyBackup(
     wordbook?: string[];
     bestCombo?: number;
     rpg?: RpgState;
+    slowStats?: SlowStats;
+    customPhrases?: string[];
   },
   incoming: BackupFile,
   mode: ImportMode,
@@ -879,6 +912,8 @@ export function applyBackup(
   wordbook: string[];
   bestCombo: number;
   rpg?: RpgState;
+  slowStats?: SlowStats;
+  customPhrases?: string[];
 } {
   const curBests = sanitizeBests(current.bests);
   const incBests = sanitizeBests(incoming.bests);
@@ -888,6 +923,10 @@ export function applyBackup(
   const incBestCombo = sanitizeBestCombo(incoming.bestCombo) ?? 0;
   const curRpg = current.rpg !== undefined ? sanitizeRpgState(current.rpg) : undefined;
   const incRpg = incoming.rpg !== undefined ? sanitizeRpgState(incoming.rpg) : undefined;
+  const curSlow = current.slowStats !== undefined ? sanitizeSlowStats(current.slowStats) : undefined;
+  const incSlow = incoming.slowStats !== undefined ? sanitizeSlowStats(incoming.slowStats) : undefined;
+  const curPhrases = current.customPhrases !== undefined ? sanitizeCustomPhrases(current.customPhrases) : undefined;
+  const incPhrases = incoming.customPhrases !== undefined ? sanitizeCustomPhrases(incoming.customPhrases) : undefined;
   if (mode === "replace") {
     return {
       stats: sanitizeStats(incoming.stats),
@@ -897,10 +936,16 @@ export function applyBackup(
       wordbook: incWordbook,
       bestCombo: incBestCombo,
       ...(incRpg !== undefined ? { rpg: incRpg } : {}),
+      ...(incSlow !== undefined ? { slowStats: incSlow } : {}),
+      ...(incPhrases !== undefined ? { customPhrases: incPhrases } : {}),
     };
   }
   const mergedRpg =
     curRpg && incRpg ? mergeRpgStates(curRpg, incRpg) : incRpg ?? curRpg;
+  const mergedSlow =
+    curSlow && incSlow ? mergeSlowStats(curSlow, incSlow) : incSlow ?? curSlow;
+  const mergedPhrases =
+    curPhrases && incPhrases ? mergeCustomPhrases(curPhrases, incPhrases) : incPhrases ?? curPhrases;
   if (mode === "sync") {
     const syncedHistory = syncHistory(current.history, incoming.history);
     const histTotals = sumHistoryTotals(syncedHistory);
@@ -922,6 +967,8 @@ export function applyBackup(
       wordbook: mergeWordbook(curWordbook, incWordbook),
       bestCombo: Math.max(curBestCombo, incBestCombo),
       ...(mergedRpg !== undefined ? { rpg: mergedRpg } : {}),
+      ...(mergedSlow !== undefined ? { slowStats: mergedSlow } : {}),
+      ...(mergedPhrases !== undefined ? { customPhrases: mergedPhrases } : {}),
     };
   }
   return {
@@ -932,6 +979,8 @@ export function applyBackup(
     wordbook: mergeWordbook(curWordbook, incWordbook),
     bestCombo: Math.max(curBestCombo, incBestCombo),
     ...(mergedRpg !== undefined ? { rpg: mergedRpg } : {}),
+    ...(mergedSlow !== undefined ? { slowStats: mergedSlow } : {}),
+    ...(mergedPhrases !== undefined ? { customPhrases: mergedPhrases } : {}),
   };
 }
 
@@ -1183,6 +1232,38 @@ function isBetterDailyRun(a: DailyRunRecord, b: DailyRunRecord): boolean {
   return a.ms < b.ms;
 }
 
+const VALID_HERO_CLASSES = new Set<FantasyHeroClass>(["knight", "mage", "barbarian", "rogue"]);
+const VALID_DAILY_GRADES = new Set<ArenaDailyGrade>(["S+", "S", "A", "B", "C"]);
+
+function sanitizeHeroWins(raw: unknown): Partial<Record<FantasyHeroClass, number>> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Partial<Record<FantasyHeroClass, number>> = Object.create(null) as Partial<Record<FantasyHeroClass, number>>;
+  let any = false;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_HERO_CLASSES.has(k as FantasyHeroClass)) continue;
+    const n = clampInt(v);
+    if (n > 0) {
+      out[k as FantasyHeroClass] = n;
+      any = true;
+    }
+  }
+  return any ? out : undefined;
+}
+
+function sanitizeUnlockedBadges(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out = Object.create(null) as Record<string, string>;
+  let any = false;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isSafeMapKey(k) || !isValidArenaBadgeId(k)) continue;
+    if (typeof v === "string" && isDateKey(v)) {
+      out[k] = v;
+      any = true;
+    }
+  }
+  return any ? out : undefined;
+}
+
 export function sanitizeArenaBests(raw: unknown): ArenaBestStats | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Partial<ArenaBestStats>;
@@ -1197,6 +1278,24 @@ export function sanitizeArenaBests(raw: unknown): ArenaBestStats | undefined {
   const sessions = clampInt(r.sessions);
   const lastPlayedDate =
     typeof r.lastPlayedDate === "string" && isDateKey(r.lastPlayedDate) ? r.lastPlayedDate : undefined;
+  const iaidoKills = clampInt(r.iaidoKills);
+  const noHitFlags = clampInt(r.noHitFlags);
+  const weakGraduated = clampInt(r.weakGraduated);
+  const heroWins = sanitizeHeroWins(r.heroWins);
+  const dailyClears = clampInt(r.dailyClears);
+  const dailyBestGrade =
+    typeof r.dailyBestGrade === "string" && VALID_DAILY_GRADES.has(r.dailyBestGrade as ArenaDailyGrade)
+      ? (r.dailyBestGrade as ArenaDailyGrade)
+      : undefined;
+  const unlockedBadges = sanitizeUnlockedBadges(r.unlockedBadges);
+  const equippedTitleId =
+    typeof r.equippedTitleId === "string" &&
+    isValidArenaBadgeId(r.equippedTitleId) &&
+    unlockedBadges &&
+    Object.prototype.hasOwnProperty.call(unlockedBadges, r.equippedTitleId)
+      ? r.equippedTitleId
+      : undefined;
+
   if (
     bestKills === 0 &&
     totalKills === 0 &&
@@ -1205,7 +1304,14 @@ export function sanitizeArenaBests(raw: unknown): ArenaBestStats | undefined {
     bestFlags === 0 &&
     bestDdaTier === 0 &&
     bestLevel === 0 &&
-    sessions === 0
+    sessions === 0 &&
+    iaidoKills === 0 &&
+    noHitFlags === 0 &&
+    weakGraduated === 0 &&
+    !heroWins &&
+    dailyClears === 0 &&
+    !dailyBestGrade &&
+    !unlockedBadges
   ) {
     return undefined;
   }
@@ -1220,6 +1326,14 @@ export function sanitizeArenaBests(raw: unknown): ArenaBestStats | undefined {
     sessions,
   };
   if (lastPlayedDate) out.lastPlayedDate = lastPlayedDate;
+  if (iaidoKills > 0) out.iaidoKills = iaidoKills;
+  if (noHitFlags > 0) out.noHitFlags = noHitFlags;
+  if (weakGraduated > 0) out.weakGraduated = weakGraduated;
+  if (heroWins) out.heroWins = heroWins;
+  if (dailyClears > 0) out.dailyClears = dailyClears;
+  if (dailyBestGrade) out.dailyBestGrade = dailyBestGrade;
+  if (unlockedBadges) out.unlockedBadges = unlockedBadges;
+  if (equippedTitleId) out.equippedTitleId = equippedTitleId;
   return out;
 }
 
@@ -1228,6 +1342,36 @@ export function mergeArenaBests(a?: ArenaBestStats, b?: ArenaBestStats): ArenaBe
   const cb = sanitizeArenaBests(b);
   if (!ca) return cb;
   if (!cb) return ca;
+  const heroWins = Object.create(null) as Partial<Record<FantasyHeroClass, number>>;
+  let anyHero = false;
+  for (const h of VALID_HERO_CLASSES) {
+    const v = Math.max(ca.heroWins?.[h] ?? 0, cb.heroWins?.[h] ?? 0);
+    if (v > 0) {
+      heroWins[h] = v;
+      anyHero = true;
+    }
+  }
+  const unlockedBadges = Object.create(null) as Record<string, string>;
+  let anyBadge = false;
+  for (const src of [ca.unlockedBadges, cb.unlockedBadges]) {
+    if (!src) continue;
+    for (const [k, d] of Object.entries(src)) {
+      if (!isValidArenaBadgeId(k) || !isDateKey(d)) continue;
+      if (!unlockedBadges[k] || d < unlockedBadges[k]) {
+        unlockedBadges[k] = d;
+        anyBadge = true;
+      }
+    }
+  }
+  const dailyBestGrade = isBetterDailyGrade(cb.dailyBestGrade, ca.dailyBestGrade)
+    ? cb.dailyBestGrade
+    : ca.dailyBestGrade;
+  const equippedRaw = ca.equippedTitleId ?? cb.equippedTitleId;
+  const equippedTitleId =
+    equippedRaw && anyBadge && Object.prototype.hasOwnProperty.call(unlockedBadges, equippedRaw)
+      ? equippedRaw
+      : undefined;
+
   const out: ArenaBestStats = {
     bestKills: Math.max(ca.bestKills, cb.bestKills),
     totalKills: Math.max(ca.totalKills, cb.totalKills),
@@ -1243,6 +1387,18 @@ export function mergeArenaBests(a?: ArenaBestStats, b?: ArenaBestStats): ArenaBe
   } else if (ca.lastPlayedDate || cb.lastPlayedDate) {
     out.lastPlayedDate = ca.lastPlayedDate ?? cb.lastPlayedDate;
   }
+  const iaidoKills = Math.max(ca.iaidoKills ?? 0, cb.iaidoKills ?? 0);
+  const noHitFlags = Math.max(ca.noHitFlags ?? 0, cb.noHitFlags ?? 0);
+  const weakGraduated = Math.max(ca.weakGraduated ?? 0, cb.weakGraduated ?? 0);
+  const dailyClears = Math.max(ca.dailyClears ?? 0, cb.dailyClears ?? 0);
+  if (iaidoKills > 0) out.iaidoKills = iaidoKills;
+  if (noHitFlags > 0) out.noHitFlags = noHitFlags;
+  if (weakGraduated > 0) out.weakGraduated = weakGraduated;
+  if (anyHero) out.heroWins = heroWins;
+  if (dailyClears > 0) out.dailyClears = dailyClears;
+  if (dailyBestGrade) out.dailyBestGrade = dailyBestGrade;
+  if (anyBadge) out.unlockedBadges = unlockedBadges;
+  if (equippedTitleId) out.equippedTitleId = equippedTitleId;
   return out;
 }
 
@@ -1272,6 +1428,8 @@ export function sanitizeBests(raw: unknown): PersonalBests {
   if (daily) out.dailyChallenge = daily;
   const arena = sanitizeArenaBests(r.arena);
   if (arena) out.arena = arena;
+  const arenaDaily = sanitizeArenaDailyStore(r.arenaDaily);
+  if (arenaDaily) out.arenaDaily = arenaDaily;
   return out;
 }
 
@@ -1323,11 +1481,13 @@ export function mergeBests(a: PersonalBests, b: PersonalBests): PersonalBests {
     }
   }
   const arena = mergeArenaBests(cleanA.arena, cleanB.arena);
+  const arenaDaily = mergeArenaDailyStores(cleanA.arenaDaily, cleanB.arenaDaily);
   const next: PersonalBests = { timedBestByDiff, timedRecent };
   if (articleBestCpm) next.articleBestCpm = articleBestCpm;
   if (rainBest) next.rainBest = rainBest;
   if (dailyChallenge) next.dailyChallenge = dailyChallenge;
   if (arena) next.arena = arena;
+  if (arenaDaily) next.arenaDaily = arenaDaily;
   return next;
 }
 
@@ -1342,6 +1502,14 @@ export function recordArenaProgress(
     flags?: number;
     ddaTier?: number;
     level?: number;
+    iaidoKillsDelta?: number;
+    noHitFlagDelta?: number;
+    weakGraduatedDelta?: number;
+    heroWinClass?: FantasyHeroClass;
+    dailyClearDelta?: number;
+    dailyGrade?: ArenaDailyGrade;
+    unlockedBadges?: Record<string, string>;
+    equippedTitleId?: string | null;
     date?: string;
   },
 ): PersonalBests {
@@ -1361,6 +1529,37 @@ export function recordArenaProgress(
     typeof update.ddaTier === "number" && Number.isFinite(update.ddaTier)
       ? Math.max(0, Math.min(5, Math.floor(update.ddaTier)))
       : 0;
+  const heroWins = Object.create(null) as Partial<Record<FantasyHeroClass, number>>;
+  if (prev.heroWins) {
+    for (const h of VALID_HERO_CLASSES) {
+      if ((prev.heroWins[h] ?? 0) > 0) heroWins[h] = prev.heroWins[h];
+    }
+  }
+  if (update.heroWinClass && VALID_HERO_CLASSES.has(update.heroWinClass)) {
+    heroWins[update.heroWinClass] = clampInt((heroWins[update.heroWinClass] ?? 0) + 1);
+  }
+  const unlockedBadges = Object.create(null) as Record<string, string>;
+  if (prev.unlockedBadges) {
+    for (const [k, d] of Object.entries(prev.unlockedBadges)) {
+      if (isValidArenaBadgeId(k) && isDateKey(d)) unlockedBadges[k] = d;
+    }
+  }
+  if (update.unlockedBadges) {
+    for (const [k, d] of Object.entries(update.unlockedBadges)) {
+      if (!isValidArenaBadgeId(k) || !isDateKey(d)) continue;
+      if (!unlockedBadges[k] || d < unlockedBadges[k]) unlockedBadges[k] = d;
+    }
+  }
+  const nextDailyBestGrade = isBetterDailyGrade(update.dailyGrade, prev.dailyBestGrade)
+    ? update.dailyGrade
+    : prev.dailyBestGrade;
+  const nextEquipped =
+    update.equippedTitleId === null
+      ? undefined
+      : update.equippedTitleId !== undefined
+        ? update.equippedTitleId
+        : prev.equippedTitleId;
+
   const nextArenaRaw: ArenaBestStats = {
     bestKills: Math.max(prev.bestKills, clampInt(update.runKills)),
     totalKills: clampInt(prev.totalKills + clampInt(update.killsDelta)),
@@ -1371,6 +1570,14 @@ export function recordArenaProgress(
     bestLevel: Math.max(prev.bestLevel, clampInt(update.level)),
     sessions: clampInt(prev.sessions + (update.sessionStart ? 1 : 0)),
     lastPlayedDate: date,
+    iaidoKills: clampInt((prev.iaidoKills ?? 0) + clampInt(update.iaidoKillsDelta)),
+    noHitFlags: clampInt((prev.noHitFlags ?? 0) + clampInt(update.noHitFlagDelta)),
+    weakGraduated: clampInt((prev.weakGraduated ?? 0) + clampInt(update.weakGraduatedDelta)),
+    heroWins,
+    dailyClears: clampInt((prev.dailyClears ?? 0) + clampInt(update.dailyClearDelta)),
+    dailyBestGrade: nextDailyBestGrade,
+    unlockedBadges,
+    equippedTitleId: nextEquipped,
   };
   const nextArena = sanitizeArenaBests(nextArenaRaw);
   const next: PersonalBests = {
@@ -1381,7 +1588,31 @@ export function recordArenaProgress(
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   if (nextArena) next.arena = nextArena;
+  if (clean.arenaDaily) next.arenaDaily = clean.arenaDaily;
   return next;
+}
+
+export function recordArenaDailyProgress(
+  bests: PersonalBests,
+  run: ArenaDailyRun,
+): { bests: PersonalBests; isNewClearToday: boolean; isBetterToday: boolean; streak: number } {
+  const clean = sanitizeBests(bests);
+  const res = recordArenaDailyRun(clean.arenaDaily, run);
+  const next: PersonalBests = {
+    timedBestByDiff: clean.timedBestByDiff,
+    timedRecent: clean.timedRecent,
+    arenaDaily: res.store,
+  };
+  if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
+  if (clean.rainBest) next.rainBest = clean.rainBest;
+  if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
+  if (clean.arena) next.arena = clean.arena;
+  return {
+    bests: next,
+    isNewClearToday: res.isNewClearToday,
+    isBetterToday: res.isBetterToday,
+    streak: res.streak,
+  };
 }
 
 export function recordTimedRun(
@@ -1410,6 +1641,7 @@ export function recordTimedRun(
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   if (clean.arena) next.arena = clean.arena;
+  if (clean.arenaDaily) next.arenaDaily = clean.arenaDaily;
   return { bests: next, isNewBest, prevBest };
 }
 
@@ -1433,6 +1665,7 @@ export function recordArticleRun(
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   if (clean.arena) next.arena = clean.arena;
+  if (clean.arenaDaily) next.arenaDaily = clean.arenaDaily;
   return { bests: next, isNewBest: true, prevBest };
 }
 
@@ -1458,6 +1691,7 @@ export function recordRainRun(
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.dailyChallenge) next.dailyChallenge = clean.dailyChallenge;
   if (clean.arena) next.arena = clean.arena;
+  if (clean.arenaDaily) next.arenaDaily = clean.arenaDaily;
   return { bests: next, isNewBest: true, prevBest };
 }
 
@@ -1515,6 +1749,7 @@ export function recordDailyRun(
   if (clean.articleBestCpm) next.articleBestCpm = clean.articleBestCpm;
   if (clean.rainBest) next.rainBest = clean.rainBest;
   if (clean.arena) next.arena = clean.arena;
+  if (clean.arenaDaily) next.arenaDaily = clean.arenaDaily;
   return { bests: next, recorded: true, alreadyDone: false, streak, bestStreak, isNewBestStreak };
 }
 

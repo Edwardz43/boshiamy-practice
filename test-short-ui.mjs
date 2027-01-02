@@ -7,9 +7,9 @@ const BASE = "http://127.0.0.1:4180/";
 const OUT = path.resolve("mobile-shots");
 fs.mkdirSync(OUT, { recursive: true });
 
-const appSrc = fs.readFileSync("src/App.tsx", "utf8");
+const appSrc = fs.readFileSync("src/charData.ts", "utf8");
 const m = appSrc.match(/const CHARS: CharItem\[\] = (\[.*?\]);/);
-assert.ok(m, "CHARS array not found in src/App.tsx");
+assert.ok(m, "CHARS array not found in src/charData.ts");
 const CHARS = JSON.parse(m[1]);
 const byChar = new Map(CHARS.map((x) => [x.c, x]));
 const shortCodeOf = (ch) => byChar.get(ch).k.find((x) => x.length <= 2);

@@ -12,9 +12,9 @@ await build({
 });
 const D = await import("/tmp/dailyChallengeLogic.mjs");
 
-const appSrc = fs.readFileSync("src/App.tsx", "utf8");
+const appSrc = fs.readFileSync("src/charData.ts", "utf8");
 const charsMatch = appSrc.match(/const CHARS: CharItem\[\] = (\[[^\n]+\]);/);
-assert.ok(charsMatch, "Could not locate CHARS in src/App.tsx");
+assert.ok(charsMatch, "Could not locate CHARS in src/charData.ts");
 const CHARS = JSON.parse(charsMatch[1]);
 const TABLE = JSON.parse(fs.readFileSync("public/liu-table.json", "utf8"));
 

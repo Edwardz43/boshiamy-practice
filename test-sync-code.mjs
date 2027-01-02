@@ -461,6 +461,54 @@ async function compressRawText(text) {
   assert.deepEqual(dst2.bests.arena, dst.bests.arena);
 }
 
+// 9) BSM1 round-trip with slowStats, customPhrases, arenaDaily & badges
+{
+  const d = "2027-01-02";
+  const b = H.recordArenaDailyProgress(
+    H.recordArenaProgress(H.emptyBests(), {
+      sessionStart: true,
+      killsDelta: 50,
+      runKills: 50,
+      combo: 15,
+      iaidoKillsDelta: 4,
+      dailyClearDelta: 1,
+      dailyGrade: "S+",
+      unlockedBadges: { first_blood: d, combo_15: d, daily_s_plus: d },
+      equippedTitleId: "daily_s_plus",
+      date: d,
+    }),
+    {
+      date: d,
+      grade: "S+",
+      ok: 15,
+      total: 15,
+      critCount: 12,
+      maxCombo: 15,
+      kills: 240,
+      ms: 22000,
+      bossCleared: true,
+      heroClass: "rogue",
+      tiles: Array.from({ length: 15 }, () => "crit"),
+    },
+  ).bests;
+  const fullBackup = H.makeBackup({
+    stats: { ok: 15, tried: 15, streak: 15, missChars: {}, missRoots: {} },
+    history: H.recordAttempt(H.emptyHistory(), "arena", { tried: 15, ok: 15, ms: 22000 }, d, "dev_cccc3333"),
+    settings: { autoNext: false },
+    bests: b,
+    slowStats: { chars: { 體: { emaMs: 2900, slowCount: 1, fastStreak: 0, samples: 1 } }, roots: {} },
+    customPhrases: ["跨部門", "建築師"],
+    exportedAt: "2027-01-02T00:00:00.000Z",
+  });
+  const encoded = await S.encodeSyncCode(fullBackup);
+  const dec = await S.decodeSyncCode(encoded);
+  assert.equal(dec.ok, true);
+  assert.equal(dec.data.bests.arena.equippedTitleId, "daily_s_plus");
+  assert.equal(dec.data.bests.arenaDaily.runs[d].grade, "S+");
+  assert.deepEqual(dec.data.customPhrases, ["跨部門", "建築師"]);
+  assert.equal(dec.data.slowStats.chars["體"].emaMs, 2900);
+}
+
 await new Promise((r) => setTimeout(r, 20));
 assert.equal(unhandled, null, "no unhandled rejections during stream/zip-bomb tests");
 console.log("ALL OK");

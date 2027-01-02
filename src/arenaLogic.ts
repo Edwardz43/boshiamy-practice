@@ -5,14 +5,15 @@ import type { Table } from "./articleText";
 import { BOSS_CHARS } from "./dailyChallengeLogic";
 import type { HistoryStore } from "./historyLogic";
 import { OFFLINE_ARTICLES } from "./offlineArticles";
-import { PHRASE_BANK, buildPhrasePool, phraseCategoryLabel, type ResolvedPhrase } from "./phraseLogic";
+import { PHRASE_BANK, buildArenaPhrasePool, buildPhrasePool, isArenaPhraseFocus, phraseCategoryLabel, scorePhraseWeakness, type ArenaPhraseFocus, type ResolvedPhrase } from "./phraseLogic";
+export type { ArenaPhraseFocus } from "./phraseLogic";
 import { filterShortByTierAndGroup, filterShortPool, isShortCodeChar, shortCodesOf, shortMemoryRuleHint, type ShortCharItem, type ShortMemoryGroup } from "./shortLogic";
 import { confusableTipForRoot, filterRootsByCategory } from "./rootFilterLogic";
 import { formatCodeRoots } from "./simplifiedLogic";
 
 export type ArenaSkin = "fantasy";
 export type FantasyHeroClass = "knight" | "mage" | "barbarian" | "rogue";
-export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak" | "raid";
+export type ArenaTrack = "roots" | "chars" | "short" | "phrases" | "weak" | "raid" | "daily";
 export type ArenaRootFocus = "all" | "硬背" | "簡速" | "易混";
 export type ArenaShortFocus = ShortMemoryGroup;
 export type ArenaRuleMode = "arcade" | "zen";
@@ -161,6 +162,7 @@ export type ArenaState = {
   track: ArenaTrack;
   rootFocus?: ArenaRootFocus;
   shortFocus?: ArenaShortFocus;
+  phraseFocus?: ArenaPhraseFocus;
   ruleMode: ArenaRuleMode;
   dda: ArenaDdaState;
   hearts: number;
@@ -226,6 +228,7 @@ export const ARENA_HERO_KEY = "boshiamy-arena-hero-v1";
 export const ARENA_TRACK_KEY = "boshiamy-arena-track-v1";
 export const ARENA_ROOT_FOCUS_KEY = "boshiamy-arena-root-focus-v1";
 export const ARENA_SHORT_FOCUS_KEY = "boshiamy-arena-short-focus-v1";
+export const ARENA_PHRASE_FOCUS_KEY = "boshiamy-arena-phrase-focus-v1";
 export const ARENA_RULE_KEY = "boshiamy-arena-rule-v1";
 export const ARENA_DDA_KEY = "boshiamy-arena-dda-v1";
 export const ARENA_BGM_KEY = "boshiamy-arena-bgm-v1";
@@ -240,6 +243,15 @@ export const ARENA_ROOT_FOCUSES: readonly { id: ArenaRootFocus; label: string }[
   { id: "簡速", label: "簡速字根" },
   { id: "易混", label: "易混淆" },
   { id: "硬背", label: "硬背" },
+];
+
+export const ARENA_PHRASE_FOCUSES: readonly { id: ArenaPhraseFocus; label: string }[] = [
+  { id: "all", label: "全部詞彙" },
+  { id: "weak", label: "弱點優先" },
+  { id: "daily", label: "日常詞" },
+  { id: "idiom", label: "成語" },
+  { id: "tech", label: "科技職場" },
+  { id: "custom", label: "自訂詞庫" },
 ];
 
 export const ARENA_SHORT_FOCUSES: readonly { id: ArenaShortFocus; label: string }[] = [
@@ -447,6 +459,7 @@ export const ARENA_TRACKS: {
   { id: "phrases", label: "詞彙", powerLabel: "3×", skillTier: "arcane", desc: "奧義連攜 3.0× · 逐字蓄力完詞引爆全場大招" },
   { id: "weak", label: "弱點", powerLabel: "1.8×", skillTier: "purify", desc: "破邪淨化 1.8× · 錯字＋生字本專攻＋雙倍集氣" },
   { id: "raid", label: "副本", powerLabel: "混戰", skillTier: "heavy", desc: "副本混戰 · 常用字清怪 → 菁英簡碼居合 → 魔王詞彙連攜" },
+  { id: "daily", label: "每日", powerLabel: "15關", skillTier: "ult", desc: "每日快刷副本 · 固定種子 15 關（暖身→居合→弱點→詞彙→3段魔王）" },
 ];
 
 export const FANTASY_HEROES: {
@@ -609,7 +622,7 @@ export function isFantasyHeroClass(v: string | null | undefined): v is FantasyHe
 }
 
 export function isArenaTrack(v: string | null | undefined): v is ArenaTrack {
-  return v === "roots" || v === "chars" || v === "short" || v === "phrases" || v === "weak" || v === "raid";
+  return v === "roots" || v === "chars" || v === "short" || v === "phrases" || v === "weak" || v === "raid" || v === "daily";
 }
 
 export function isArenaRuleMode(v: string | null | undefined): v is ArenaRuleMode {
@@ -686,6 +699,7 @@ export function createArenaState(opts?: {
   track?: ArenaTrack;
   rootFocus?: ArenaRootFocus;
   shortFocus?: ArenaShortFocus;
+  phraseFocus?: ArenaPhraseFocus;
   ruleMode?: ArenaRuleMode;
   dda?: ArenaDdaState;
 }): ArenaState {
@@ -695,6 +709,7 @@ export function createArenaState(opts?: {
   const track = opts?.track ?? "chars";
   const rootFocus = opts?.rootFocus ?? "all";
   const shortFocus = opts?.shortFocus ?? "all";
+  const phraseFocus = opts?.phraseFocus ?? "all";
   const ruleMode = opts?.ruleMode ?? "arcade";
   const dda = opts?.dda
     ? { ...opts.dda, slowChars: { ...opts.dda.slowChars } }
@@ -706,6 +721,7 @@ export function createArenaState(opts?: {
     track,
     rootFocus,
     shortFocus,
+    phraseFocus,
     ruleMode,
     dda,
     hearts: ARENA_TUNING.MAX_HEARTS,
@@ -928,7 +944,7 @@ function trueShortCodes(item: { c: string; k: string[]; a?: string[] }): string[
   return shortCodesOf(like).map((c) => c.toLowerCase());
 }
 
-function makeCharQuestion(
+export function makeCharQuestion(
   id: number,
   item: ShortCharItem,
   reps: Record<string, string>,
@@ -1036,7 +1052,7 @@ function makePhraseSubLabel(index: number, total: number, catLabel: string): str
   return `奧義蓄力 ${index + 1}/${total} · ${catLabel}`;
 }
 
-function makePhraseQuestion(
+export function makePhraseQuestion(
   id: number,
   phrase: ResolvedPhrase,
   index: number,
@@ -1061,7 +1077,7 @@ function makePhraseQuestion(
   });
   const clampedIdx = Math.max(0, Math.min(phraseChars.length - 1, index));
   const cur = phraseChars[clampedIdx];
-  const catLabel = phraseCategoryLabel(phrase.cat);
+  const catLabel = phrase.cat === "custom" ? "自訂詞庫" : phraseCategoryLabel(phrase.cat);
 
   return {
     id,
@@ -1121,11 +1137,13 @@ export type ArenaPoolData = {
   missRoots?: Record<string, number>;
   slowChars?: Record<string, number>;
   wordbook?: readonly string[];
+  customPhrases?: readonly string[];
   phraseTable?: Table | null;
   ddaTier?: ArenaDdaTier;
   track: ArenaTrack;
   rootFocus?: ArenaRootFocus;
   shortFocus?: ArenaShortFocus;
+  phraseFocus?: ArenaPhraseFocus;
 };
 
 export function buildArenaPool(data: ArenaPoolData): {
@@ -1268,6 +1286,24 @@ export function buildArenaPool(data: ArenaPoolData): {
   }
 
   if (data.track === "phrases") {
+    const pFocus: ArenaPhraseFocus = data.phraseFocus ?? "all";
+    let focusedPhrases: ResolvedPhrase[] = tierPhrases;
+    if (data.phraseTable) {
+      const res = buildArenaPhrasePool(pFocus, data.phraseTable, {
+        customPhrases: data.customPhrases,
+        missChars: data.missChars,
+        slowChars: data.slowChars,
+        wordbook: data.wordbook,
+      });
+      if (res.pool.length > 0) {
+        focusedPhrases = pFocus === "all" && ddaTier <= 2 && !(data.customPhrases?.length)
+          ? tierPhrases
+          : res.pool;
+      }
+    } else if (pFocus === "daily" || pFocus === "idiom" || pFocus === "tech") {
+      const catFiltered = allPhrases.filter((p) => p.cat === pFocus);
+      if (catFiltered.length > 0) focusedPhrases = catFiltered;
+    }
     return {
       track: "phrases",
       ddaTier,
@@ -1276,7 +1312,7 @@ export function buildArenaPool(data: ArenaPoolData): {
       weakChars,
       weakRoots,
       dailyAdvancedChars,
-      phrases: tierPhrases,
+      phrases: focusedPhrases,
       ...sharedBossPools,
     };
   }
@@ -1730,21 +1766,37 @@ export function drawNextArenaQuestion(opts: {
   }
 
   if (opts.data.track === "phrases" && built.phrases.length > 0) {
+    const pFocus = opts.data.phraseFocus ?? "all";
+    const wbSet = opts.data.wordbook ? new Set(opts.data.wordbook) : undefined;
     const idioms = built.phrases.filter((p) => p.cat === "idiom");
     const phrase =
-      ddaTier === 5 && idioms.length > 0 && rng() < 0.75
-        ? pickFromList(idioms, (p) => `phrase:${p.text}`, recent, rng)
-        : ddaTier >= 4
-          ? pickWeighted(
-              built.phrases,
-              (p) => `phrase:${p.text}`,
-              (p) => (p.cat === "idiom" || p.chars.length >= 3 ? 2.6 : 1.0),
-              recent,
-              rng,
-            )
-          : pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng);
+      pFocus === "weak"
+        ? pickWeighted(
+            built.phrases,
+            (p) => `phrase:${p.text}`,
+            (p) => 1 + scorePhraseWeakness(p, { missChars, slowChars, wordbook: wbSet }) * 0.8,
+            recent,
+            rng,
+          )
+        : pFocus === "custom"
+          ? pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng)
+          : ddaTier === 5 && idioms.length > 0 && rng() < 0.75
+            ? pickFromList(idioms, (p) => `phrase:${p.text}`, recent, rng)
+            : ddaTier >= 4
+              ? pickWeighted(
+                  built.phrases,
+                  (p) => `phrase:${p.text}`,
+                  (p) => (p.cat === "idiom" || p.chars.length >= 3 ? 2.6 : 1.0),
+                  recent,
+                  rng,
+                )
+              : pickFromList(built.phrases, (p) => `phrase:${p.text}`, recent, rng);
+    const pq = makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile);
     return {
-      question: applyCrit(makePhraseQuestion(opts.id, phrase, 0, opts.data.reps, ddaTier, opts.isMobile)),
+      question: applyCrit({
+        ...pq,
+        ...(pFocus === "weak" ? { subLabel: pq.subLabel ? pq.subLabel + " · 弱點" : "弱點詞彙" } : {}),
+      }),
       key: `phrase:${phrase.text}`,
     };
   }
@@ -3060,12 +3112,14 @@ export function loadArenaPrefs(getItem: (k: string) => string | null): {
   track: ArenaTrack;
   rootFocus: ArenaRootFocus;
   shortFocus: ArenaShortFocus;
+  phraseFocus: ArenaPhraseFocus;
   ruleMode: ArenaRuleMode;
 } {
   const h = getItem(ARENA_HERO_KEY);
   const t = getItem(ARENA_TRACK_KEY);
   const rf = getItem(ARENA_ROOT_FOCUS_KEY);
   const sf = getItem(ARENA_SHORT_FOCUS_KEY);
+  const pf = getItem(ARENA_PHRASE_FOCUS_KEY);
   const r = getItem(ARENA_RULE_KEY);
   return {
     skin: "fantasy",
@@ -3073,6 +3127,7 @@ export function loadArenaPrefs(getItem: (k: string) => string | null): {
     track: isArenaTrack(t) ? t : "chars",
     rootFocus: rf && VALID_ROOT_FOCUSES.has(rf as ArenaRootFocus) ? (rf as ArenaRootFocus) : "all",
     shortFocus: sf && VALID_SHORT_FOCUSES.has(sf as ArenaShortFocus) ? (sf as ArenaShortFocus) : "all",
+    phraseFocus: isArenaPhraseFocus(pf) ? pf : "all",
     ruleMode: isArenaRuleMode(r) ? r : "arcade",
   };
 }
@@ -3097,6 +3152,7 @@ export function saveArenaPref(
     | typeof ARENA_TRACK_KEY
     | typeof ARENA_ROOT_FOCUS_KEY
     | typeof ARENA_SHORT_FOCUS_KEY
+    | typeof ARENA_PHRASE_FOCUS_KEY
     | typeof ARENA_RULE_KEY
     | typeof ARENA_BGM_KEY,
   value: string,

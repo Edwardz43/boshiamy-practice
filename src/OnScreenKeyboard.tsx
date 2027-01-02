@@ -22,6 +22,7 @@ type KeyProps = {
   letter: string;
   roots?: string;
   showRoots: boolean;
+  weakLevel?: 1 | 2;
   disabled?: boolean;
   hapticOn?: boolean;
   onPress: (letter: string) => void;
@@ -154,14 +155,16 @@ function LetterKey(props: KeyProps): JSX.Element {
     triggerId: props.letter,
     registerTrigger: props.registerTrigger,
   });
+  const weakClass = props.weakLevel === 2 ? " is-weak-2" : props.weakLevel === 1 ? " is-weak-1" : "";
 
   return (
     <button
       type="button"
-      className={"os-key" + (pressed ? " is-pressed" : "") + (props.showRoots ? " has-roots" : "")}
+      className={"os-key" + (pressed ? " is-pressed" : "") + (props.showRoots ? " has-roots" : "") + weakClass}
       disabled={props.disabled}
       aria-label={props.letter}
       data-os-trigger={props.letter}
+      data-weak-level={props.weakLevel ?? undefined}
       onPointerDown={onPointerDown}
       onClick={onClick}
     >
@@ -183,6 +186,8 @@ export function OnScreenKeyboard(props: {
   theme: GrokTheme;
   reps: Record<string, string>;
   showRoots: boolean;
+  weakKeyLevels?: Record<string, 1 | 2>;
+  showWeakGlow?: boolean;
   collapsible?: boolean;
   disabled?: boolean;
   hapticOn?: boolean;
@@ -255,6 +260,7 @@ export function OnScreenKeyboard(props: {
                   letter={k}
                   roots={(props.reps[k] ?? "").replace(/\s+/g, "")}
                   showRoots={props.showRoots}
+                  weakLevel={props.showWeakGlow ? props.weakKeyLevels?.[k] : undefined}
                   disabled={props.disabled}
                   hapticOn={props.hapticOn}
                   onPress={props.onLetter}

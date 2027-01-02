@@ -668,6 +668,123 @@ console.log("desktop reload mistake scroll:", JSON.stringify(reloadScroll));
 assert.equal(reloadScroll.recentSelected, "true", "ready screen with no session mistakes should default to recent tab");
 assert.ok(reloadScroll.items >= 1, "recent mistakes should persist across reload");
 await p.click('[data-testid="arena3d-mistake-close-btn"]');
+await p.waitForFunction(() => !document.querySelector('[data-testid="arena3d-mistake-dialog"]')?.open, { timeout: 5000 });
+
+// 26. Desktop v2.0 Phrases Sub-Filters & Custom Phrase Bank Dialog
+await p.click('[data-testid="arena3d-start-btn"]');
+await p.waitForSelector('[data-testid="arena3d-prompt"]', { timeout: 10000 });
+if ((await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().ruleMode)) !== "zen") {
+  await p.click('[data-testid="arena3d-rule-toggle"]');
+  await p.waitForTimeout(100);
+}
+await p.click('[data-testid="arena3d-track-phrases"]');
+await p.waitForSelector('[data-testid="arena3d-subfilter-row"]', { timeout: 5000 });
+await p.click('[data-testid="arena3d-phrase-focus-weak"]');
+await p.waitForTimeout(100);
+await p.click('[data-testid="arena3d-custom-phrase-btn"]');
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]')?.open), { timeout: 5000 });
+const cpTag = await p.evaluate(() => document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]')?.tagName);
+assert.equal(cpTag, "DIALOG", "custom phrase dialog must be native <dialog>");
+await p.fill('[data-testid="arena3d-custom-phrase-input"]', "跨部門, 會議紀錄\n排程表");
+await p.waitForSelector('[data-testid="arena3d-custom-phrase-add"]:not([disabled])', { timeout: 10000 });
+await p.click('[data-testid="arena3d-custom-phrase-add"]');
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="arena3d-custom-phrase-chip"]').length >= 3, { timeout: 5000 });
+const cpList = await p.evaluate(() => window.__ARENA3D_DEBUG__.getCustomPhrases());
+assert.ok(cpList.includes("跨部門"), "expected custom phrase 跨部門 saved, got: " + JSON.stringify(cpList));
+await p.screenshot({ path: path.join(SHOT_DIR, "26-desktop-custom-phrases.png") });
+await p.click('[data-testid="arena3d-custom-phrase-close"]');
+await p.waitForFunction(() => !document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]')?.open, { timeout: 5000 });
+await p.click('[data-testid="arena3d-phrase-focus-custom"]');
+await p.waitForSelector('[data-testid="arena3d-phrase-strip"]', { timeout: 5000 });
+console.log("desktop custom phrases ok:", JSON.stringify(cpList));
+
+// 27-29. Desktop 3D Visual Polish (Zone 3 Dawn weather, Boss Entrance, Chest Celebration)
+await p.evaluate(() => window.__ARENA3D_DEBUG__.setZoneIndex(3));
+await p.waitForTimeout(280);
+const zone3Diag = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+assert.equal(zone3Diag.weatherZone, 3, "expected weatherZone 3 for dawn sanctuary");
+if (zone3Diag.backend === "webgl2") {
+  assert.ok(zone3Diag.calls < 200, "desktop zone3 draw calls out of budget: " + zone3Diag.calls);
+}
+await p.screenshot({ path: path.join(SHOT_DIR, "27-desktop-zone3-dawn.png") });
+
+await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerBossEntranceDemo());
+await p.waitForSelector('[data-testid="arena3d-boss-entrance"]', { timeout: 5000 });
+const bossEntBlur = await p.evaluate(() => {
+  const el = document.querySelector('[data-testid="arena3d-boss-entrance"]');
+  if (!el) return "missing";
+  const cs = getComputedStyle(el);
+  return cs.backdropFilter || cs.webkitBackdropFilter || "none";
+});
+assert.equal(bossEntBlur, "none", "boss entrance banner must not use backdrop-filter over WebGL canvas");
+await p.waitForTimeout(160);
+await p.screenshot({ path: path.join(SHOT_DIR, "28-desktop-boss-entrance.png") });
+
+await p.evaluate(() => window.__ARENA3D_DEBUG__.triggerChestCelebrate());
+await p.waitForTimeout(140);
+const chestDiag = await p.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
+assert.equal(chestDiag.chestCelebrating, true, "expected chestCelebrating true right after trigger");
+await p.screenshot({ path: path.join(SHOT_DIR, "29-desktop-chest-celebrate.png") });
+await p.evaluate(() => {
+  window.__ARENA3D_DEBUG__.setBossActive(false);
+  window.__ARENA3D_DEBUG__.setZoneIndex(0);
+});
+console.log("desktop 3D polish (zone3 dawn, boss entrance, chest celebrate) ok, zone3 calls:", zone3Diag.calls);
+
+// 30-31. Desktop Daily Fast-Raid (15 stages -> Boss -> Victory Card -> Share Copy)
+await p.evaluate(() => window.__ARENA3D_DEBUG__.startDailyRaid());
+await p.waitForSelector('[data-testid="arena3d-daily-strip"]', { timeout: 5000 });
+await p.waitForTimeout(220);
+await p.screenshot({ path: path.join(SHOT_DIR, "30-desktop-daily-progress.png") });
+let sawDailyBoss = false;
+for (let i = 0; i < 15; i++) {
+  await p.evaluate(() => window.__ARENA3D_DEBUG__.completeDailyStepDemo(true, true));
+  await p.waitForTimeout(45);
+  if (i === 11) {
+    sawDailyBoss = await p.evaluate(() => window.__ARENA3D_DEBUG__.getState().bossActive);
+  }
+}
+assert.equal(sawDailyBoss, true, "daily fast-raid stage 13 (index 12) must activate boss");
+await p.waitForSelector('[data-testid="arena3d-daily-result"]', { timeout: 5000 });
+const dailyTitle = await p.locator("#arena3d-gameover-title").textContent();
+assert.match(dailyTitle ?? "", /每日快刷通關 · 評價 (S\+|S|A|B|C)/, "unexpected daily victory title: " + dailyTitle);
+await p.click('[data-testid="arena3d-daily-copy-btn"]');
+await p.waitForFunction(
+  () => (document.querySelector('.arena3d-copy-tip[role="status"]')?.textContent ?? "").trim().length > 0,
+  { timeout: 5000 },
+);
+const dailyCopyTip = (await p.locator('.arena3d-copy-tip[role="status"]').textContent()) ?? "";
+assert.ok(dailyCopyTip.trim().length > 0, "expected copy status tip feedback");
+await p.screenshot({ path: path.join(SHOT_DIR, "31-desktop-daily-victory.png") });
+console.log("desktop daily fast-raid ok:", dailyTitle, "copyTip:", dailyCopyTip.trim());
+
+// 32-33. Desktop Achievements & Titles Tab + Slow-Char Diagnostics Card
+await p.evaluate(() => window.__ARENA3D_DEBUG__.openHistoryScroll("badges"));
+await p.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-history-dialog"]')?.open), { timeout: 5000 });
+await p.waitForSelector('[data-testid="arena-h-rank-card"]', { timeout: 5000 });
+const badgeCardCount = await p.locator('[data-testid="arena-h-badge-grid"] article').count();
+assert.equal(badgeCardCount, 16, "expected 16 achievement badge cards, got: " + badgeCardCount);
+await p.waitForFunction(() => window.__ARENA3D_DEBUG__.getAchievements().unlocked.length >= 1, { timeout: 5000 });
+const firstEquip = p.locator('[data-testid^="arena-h-equip-"]').first();
+await firstEquip.click();
+await p.waitForTimeout(120);
+assert.equal(await firstEquip.getAttribute("aria-pressed"), "true", "equipping badge title should flip aria-pressed to true");
+await p.screenshot({ path: path.join(SHOT_DIR, "32-desktop-badges-tab.png") });
+
+await p.click('[data-testid="arena3d-history-tab-weakness"]');
+await p.waitForSelector('[data-testid="arena-h-slow-card"]', { timeout: 5000 });
+await p.waitForTimeout(120);
+await p.screenshot({ path: path.join(SHOT_DIR, "33-desktop-slow-card.png") });
+
+await p.click('[data-testid="arena3d-history-close-btn"]');
+await p.waitForFunction(() => !document.querySelector('[data-testid="arena3d-history-dialog"]')?.open, { timeout: 5000 });
+const achAfter = await p.evaluate(() => ({
+  equipped: window.__ARENA3D_DEBUG__.getAchievements().equippedTitleId,
+  goBadgeVisible: Boolean(document.querySelector(".arena3d-go-title-badge")),
+}));
+assert.ok(achAfter.equipped, "expected equippedTitleId persisted after equipping");
+assert.equal(achAfter.goBadgeVisible, true, "expected equipped title badge visible on Game Over card");
+console.log("desktop badges & slow card ok:", JSON.stringify(achAfter));
 
 const desktopCsp = await p.evaluate(() => window.__cspViolations || []);
 await ctx.close();
@@ -848,6 +965,14 @@ assert.equal(await mBgmPause.getAttribute("aria-pressed"), "true");
 await mBgmPause.tap();
 await mp.waitForTimeout(80);
 assert.equal(await mBgmPause.getAttribute("aria-pressed"), "false");
+const mWeakGlow = mp.locator('[data-testid="arena3d-weakglow-toggle"]');
+const wgBefore = await mWeakGlow.getAttribute("aria-pressed");
+await mWeakGlow.tap();
+await mp.waitForTimeout(80);
+assert.notEqual(await mWeakGlow.getAttribute("aria-pressed"), wgBefore, "mobile weakglow toggle should flip aria-pressed");
+await mWeakGlow.tap();
+await mp.waitForTimeout(80);
+assert.equal(await mWeakGlow.getAttribute("aria-pressed"), wgBefore, "mobile weakglow toggle should restore aria-pressed");
 await mp.locator('[data-testid="arena3d-pause-haptic-btn"]').waitFor({ state: "visible", timeout: 5000 });
 await mp.screenshot({ path: path.join(SHOT_DIR, "07b-mobile-pause-menu.png") });
 
@@ -927,7 +1052,7 @@ const mobilePhraseMetrics = await mp.evaluate(() => ({
   tracks: document.querySelectorAll('[data-testid^="arena3d-track-"]').length,
 }));
 assert.equal(mobilePhraseMetrics.inputs, 0, "mobile phrases arena MUST have zero <input>/<textarea>");
-assert.equal(mobilePhraseMetrics.tracks, 6, "expected 6 arena tracks on mobile");
+assert.equal(mobilePhraseMetrics.tracks, 7, "expected 7 arena tracks on mobile");
 assert.ok(mobilePhraseMetrics.scrollW <= mobilePhraseMetrics.innerW + 1, "mobile phrases overflow: " + JSON.stringify(mobilePhraseMetrics));
 const mobilePhraseDiag = await mp.evaluate(() => window.__ARENA3D_DEBUG__.getDiagnostics());
 console.log("mobile phrase metrics:", JSON.stringify(mobilePhraseMetrics), "diag:", JSON.stringify(mobilePhraseDiag));
@@ -935,6 +1060,33 @@ if (mobilePhraseDiag.backend === "webgl2") {
   assert.ok(mobilePhraseDiag.calls < 130, "mobile phrase draw calls out of budget: " + mobilePhraseDiag.calls);
 }
 await mp.screenshot({ path: path.join(SHOT_DIR, "11-mobile-phrases.png") });
+
+// 34. Mobile Custom Phrase Dialog (strictly zero <input>/<textarea>, preset pack add, zero overflow)
+await mp.locator('[data-testid="arena3d-custom-phrase-btn"]').tap();
+await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]')?.open), { timeout: 5000 });
+await mp.waitForTimeout(160);
+const mCpBefore = await mp.evaluate(() => {
+  const dlg = document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]');
+  return {
+    open: Boolean(dlg?.open),
+    inputs: document.querySelectorAll("input, textarea").length,
+    scrollW: document.documentElement.scrollWidth,
+    innerW: window.innerWidth,
+    dlgScrollW: dlg ? dlg.scrollWidth : 0,
+    dlgClientW: dlg ? dlg.clientWidth : 0,
+  };
+});
+assert.equal(mCpBefore.open, true);
+assert.equal(mCpBefore.inputs, 0, "mobile custom phrase dialog MUST have zero <input>/<textarea>");
+assert.ok(mCpBefore.scrollW <= mCpBefore.innerW + 1, "mobile custom phrase page overflow: " + JSON.stringify(mCpBefore));
+assert.ok(mCpBefore.dlgScrollW <= mCpBefore.dlgClientW + 1, "mobile custom phrase dialog overflow: " + JSON.stringify(mCpBefore));
+await mp.locator('[data-testid^="arena3d-preset-"]').first().tap();
+await mp.waitForTimeout(140);
+assert.ok(await mp.locator('[data-testid="arena3d-custom-phrase-chip"]').count() > 0, "tapping preset pack should add phrase chips");
+await mp.screenshot({ path: path.join(SHOT_DIR, "34-mobile-custom-phrases.png") });
+await mp.locator('[data-testid="arena3d-custom-phrase-close"]').tap();
+await mp.waitForFunction(() => !document.querySelector('[data-testid="arena3d-custom-phrase-dialog"]')?.open, { timeout: 5000 });
+console.log("mobile custom phrase dialog ok");
 
 // 13. Mobile Shura DDA check (via Pause Command Menu)
 await mp.locator('[data-testid="arena3d-track-chars"]').tap();
@@ -1015,11 +1167,11 @@ await mp.screenshot({ path: path.join(SHOT_DIR, "17-mobile-mistake-scroll.png") 
 await mp.locator('[data-testid="arena3d-mistake-close-btn"]').tap();
 await mp.waitForTimeout(120);
 
-// 22. Mobile War Record Scroll (via Pause menu; zero <input>/<textarea> across all 3 tabs, zero overflow, draw calls < 130)
+// 22. Mobile War Record Scroll (via Pause menu; zero <input>/<textarea> across all 4 tabs, zero overflow, draw calls < 130)
 await mp.locator('[data-testid="arena3d-pause-history-btn"]').tap();
 await mp.waitForFunction(() => Boolean(document.querySelector('[data-testid="arena3d-history-dialog"]')?.open), { timeout: 5000 });
 await mp.waitForTimeout(200);
-for (const tab of ["overview", "weakness", "sync"]) {
+for (const tab of ["overview", "weakness", "badges", "sync"]) {
   await mp.locator(`[data-testid="arena3d-history-tab-${tab}"]`).tap();
   await mp.waitForTimeout(120);
   const mm = await mp.evaluate(() => {
@@ -1037,6 +1189,9 @@ for (const tab of ["overview", "weakness", "sync"]) {
   assert.equal(mm.inputs, 0, `mobile history scroll (${tab}) MUST have zero <input>/<textarea>`);
   assert.ok(mm.scrollW <= mm.innerW + 1, `mobile history scroll (${tab}) page overflow: ` + JSON.stringify(mm));
   assert.ok(mm.dlgScrollW <= mm.dlgClientW + 1, `mobile history scroll (${tab}) dialog overflow: ` + JSON.stringify(mm));
+  if (tab === "badges") {
+    await mp.screenshot({ path: path.join(SHOT_DIR, "35-mobile-badges.png") });
+  }
 }
 await mp.locator('[data-testid="arena3d-history-tab-overview"]').tap();
 await mp.waitForTimeout(120);

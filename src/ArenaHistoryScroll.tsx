@@ -35,8 +35,10 @@ import { buildKeyboardWeakness, QWERTY_ROWS, type HeatmapMode } from "./weakness
 import { decodeSyncCode, encodeSyncCode, isSyncCodeSupported } from "./syncCodeLogic";
 import { ARENA_DDA_TIERS, type ArenaDdaTier, type ArenaSkin } from "./arenaLogic";
 import type { RpgState } from "./rpgLogic";
+import { topSlowChars, type SlowRankItem, type SlowStats } from "./slowLogic";
+import { computeMartialRank, evaluateArenaBadges, getEquippedTitleSpec } from "./arenaAchievementLogic";
 
-export type ArenaHistoryTab = "overview" | "weakness" | "sync";
+export type ArenaHistoryTab = "overview" | "weakness" | "badges" | "sync";
 
 type RangeLen = 7 | 30;
 type Filter = DrillMode | "all";
@@ -205,10 +207,14 @@ export function ArenaHistoryScroll(props: {
   dailyGoal: number;
   wordbook: readonly string[];
   rpg?: RpgState;
+  slowStats?: SlowStats;
+  customPhrases?: readonly string[];
   reps: Record<string, string>;
   charPrimaryCode?: Record<string, string>;
   onClose: () => void;
   onStartWeakTrack: () => void;
+  onStartSlowDrill?: (items: SlowRankItem[]) => void;
+  onEquipTitle?: (badgeId: string | null) => void;
   onOpenClassicHistory?: () => void;
   onLookupChar?: (ch: string) => void;
   onToggleWordbook?: (ch: string) => void;
@@ -228,9 +234,13 @@ export function ArenaHistoryScroll(props: {
     dailyGoal,
     wordbook,
     rpg,
+    slowStats,
+    customPhrases,
     reps,
     onClose,
     onStartWeakTrack,
+    onStartSlowDrill,
+    onEquipTitle,
     onOpenClassicHistory,
     onLookupChar,
     onToggleWordbook,
@@ -245,6 +255,7 @@ export function ArenaHistoryScroll(props: {
   const titleId = useId();
   const tabOverviewId = useId();
   const tabWeakId = useId();
+  const tabBadgesId = useId();
   const tabSyncId = useId();
 
   const [range, setRange] = useState<RangeLen>(7);
@@ -355,6 +366,22 @@ export function ArenaHistoryScroll(props: {
     [open, activeTab, stats.missChars, stats.missRoots, props.charPrimaryCode, kbMode],
   );
 
+  const slowTop = useMemo(
+    () => (open && activeTab === "weakness" && slowStats ? topSlowChars(slowStats, 10) : []),
+    [open, activeTab, slowStats],
+  );
+  const badgeEval = useMemo(
+    () => (open && activeTab === "badges" ? evaluateArenaBadges({ arena: bests.arena, streakDays, today }) : null),
+    [open, activeTab, bests.arena, streakDays, today],
+  );
+  const rankInfo = useMemo(
+    () => (open && activeTab === "badges" ? computeMartialRank(bests.arena) : null),
+    [open, activeTab, bests.arena],
+  );
+  const equippedTitle = useMemo(
+    () => (open ? getEquippedTitleSpec(bests.arena) : null),
+    [open, bests.arena],
+  );
   const arenaStats = bests.arena;
   const bestDdaBadge =
     arenaStats && arenaStats.bestDdaTier >= 1 && arenaStats.bestDdaTier <= 5
@@ -372,6 +399,8 @@ export function ArenaHistoryScroll(props: {
       wordbook: [...wordbook],
       bestCombo,
       rpg,
+      slowStats,
+      customPhrases: customPhrases ? [...customPhrases] : undefined,
     });
 
   async function doCopySyncCode(): Promise<void> {
@@ -590,6 +619,17 @@ export function ArenaHistoryScroll(props: {
             </button>
             <button
               type="button"
+              id={tabBadgesId}
+              role="tab"
+              aria-selected={activeTab === "badges"}
+              data-testid="arena3d-history-tab-badges"
+              className={`arena3d-scroll-tab${activeTab === "badges" ? " is-on" : ""}`}
+              onClick={() => onTabChange("badges")}
+            >
+              🏅 稱號勳章
+            </button>
+            <button
+              type="button"
               id={tabSyncId}
               role="tab"
               aria-selected={activeTab === "sync"}
@@ -616,6 +656,8 @@ export function ArenaHistoryScroll(props: {
                     <div><span>魔王討伐</span><strong>{arenaStats?.bossKills ?? 0} 次</strong></div>
                     <div><span>最高奪旗</span><strong>{arenaStats?.bestFlags ?? 0} 面</strong></div>
                     <div><span>最高段位</span><strong>{bestDdaBadge}</strong></div>
+                    <div><span>每日快刷</span><strong>{arenaStats?.dailyClears ?? 0} 次{arenaStats?.dailyBestGrade ? ` (${arenaStats.dailyBestGrade})` : ""}</strong></div>
+                    <div><span>配戴稱號</span><strong>{equippedTitle ? `${equippedTitle.icon} ${equippedTitle.title}` : "未配戴"}</strong></div>
                   </div>
                 </section>
 
@@ -910,6 +952,44 @@ export function ArenaHistoryScroll(props: {
                   </div>
                 ) : null}
 
+                <div className="arena-h-card" data-testid="arena-h-slow-card">
+                  <div className="arena-h-sec-head">
+                    <h2>🐢 慢字／猶豫診斷{slowTop.length > 0 ? ` Top ${slowTop.length}` : ""}</h2>
+                    {slowTop.length > 0 && onStartSlowDrill ? (
+                      <button
+                        type="button"
+                        className="arena3d-primary-btn arena-h-cta"
+                        data-testid="arena3d-slow-drill-btn"
+                        onClick={() => {
+                          const d = dialogRef.current;
+                          if (d?.open) d.close();
+                          onStartSlowDrill(slowTop);
+                        }}
+                      >
+                        🔥 慢字特訓
+                      </button>
+                    ) : null}
+                  </div>
+                  {slowTop.length === 0 ? (
+                    <p className="arena-h-muted">目前沒有超過 2.5 秒猶豫的慢字，出招很俐落！</p>
+                  ) : (
+                    <div className="arena-h-slow-grid">
+                      {slowTop.map((item) => {
+                        const pCode = props.charPrimaryCode?.[item.char]?.toUpperCase() ?? "";
+                        return (
+                          <div key={item.char} className="arena-h-slow-item">
+                            <span className="arena-h-weak-glyph">{item.char}</span>
+                            <span className="arena-h-slow-meta">
+                              {pCode ? <code>{pCode}</code> : null}
+                              <span>均 {(item.emaMs / 1000).toFixed(1)}s · 猶豫 {item.slowCount} 次</span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 <div className="arena-h-card">
                   <div className="arena-h-sec-head">
                     <h2>弱點排行{weakRank.length > 0 ? ` Top ${weakRank.length}` : ""}</h2>
@@ -978,6 +1058,69 @@ export function ArenaHistoryScroll(props: {
               </div>
             ) : null}
 
+            {activeTab === "badges" && badgeEval && rankInfo ? (
+              <div role="tabpanel" aria-labelledby={tabBadgesId} className="arena-h-panel">
+                <section className="arena-h-rank-card" data-testid="arena-h-rank-card">
+                  <div className="arena-h-rank-top">
+                    <div>
+                      <div className="arena-h-rank-label">武道段位</div>
+                      <div className="arena-h-rank-title">{rankInfo.icon} {rankInfo.title}</div>
+                    </div>
+                    <div className="arena-h-rank-meta">
+                      <span>勳章 {badgeEval.statuses.filter((b) => b.unlocked).length}/{badgeEval.statuses.length}</span>
+                      <span>{rankInfo.nextPoints != null ? `戰功 ${rankInfo.points}/${rankInfo.nextPoints}` : `戰功 ${rankInfo.points} (MAX)`}</span>
+                    </div>
+                  </div>
+                  <div className="arena-h-goal-track" aria-hidden="true">
+                    <div className="arena-h-goal-fill" style={{ transform: `scaleX(${Math.min(1, rankInfo.pct / 100)})` }} />
+                  </div>
+                  <div className="arena-h-rank-equipped">
+                    <span>目前稱號：{equippedTitle ? `${equippedTitle.icon} ${equippedTitle.title}` : "尚未配戴（點擊已解鎖勳章配戴）"}</span>
+                    {equippedTitle && onEquipTitle ? (
+                      <button type="button" className="arena3d-scroll-chip-btn" onClick={() => onEquipTitle(null)}>
+                        卸下
+                      </button>
+                    ) : null}
+                  </div>
+                </section>
+                <div className="arena-h-badge-grid" data-testid="arena-h-badge-grid">
+                  {badgeEval.statuses.map((st) => {
+                    const isEquipped = arenaStats?.equippedTitleId === st.spec.id;
+                    return (
+                      <article
+                        key={st.spec.id}
+                        className={`arena-h-badge-card${st.unlocked ? " is-unlocked" : " is-locked"}${isEquipped ? " is-equipped" : ""}`}
+                      >
+                        <div className="arena-h-badge-head">
+                          <span className="arena-h-badge-icon" aria-hidden="true">{st.spec.icon}</span>
+                          <div className="arena-h-badge-info">
+                            <strong>{st.spec.title}</strong>
+                            <span>{st.spec.desc}</span>
+                          </div>
+                        </div>
+                        <div className="arena-h-badge-foot">
+                          <span className="arena-h-badge-prog">
+                            {st.unlocked ? `✓ ${st.unlockedDate ?? "已解鎖"}` : `${st.progress}/${st.target}`}
+                          </span>
+                          {st.unlocked && onEquipTitle ? (
+                            <button
+                              type="button"
+                              data-testid={`arena-h-equip-${st.spec.id}`}
+                              aria-pressed={isEquipped}
+                              className={`arena3d-scroll-chip-btn${isEquipped ? " is-on" : ""}`}
+                              onClick={() => onEquipTitle(isEquipped ? null : st.spec.id)}
+                            >
+                              {isEquipped ? "配戴中" : "配戴稱號"}
+                            </button>
+                          ) : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             {activeTab === "sync" ? (
               <div role="tabpanel" aria-labelledby={tabSyncId} className="arena-h-panel">
                 <div className="arena-h-card">
@@ -985,7 +1128,7 @@ export function ArenaHistoryScroll(props: {
                     <h2>☁️ 跨裝置同步碼（BSM1:）</h2>
                   </div>
                   <p className="arena-h-muted">
-                    免帳號、純前端壓縮。把同步碼複製到另一台裝置貼上即可智慧合併，反覆同步絕不重複加總（含無雙戰功）。
+                    免帳號、純前端壓縮。把同步碼複製到另一台裝置貼上即可智慧合併，反覆同步絕不重複加總（含無雙戰功、稱號勳章、每日副本、慢字診斷與自訂詞庫）。
                   </p>
                   {syncSupported ? (
                     <div className="arena-h-actions">

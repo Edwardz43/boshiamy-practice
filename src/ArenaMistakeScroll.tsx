@@ -25,6 +25,7 @@ const TRACK_LABELS: Record<ArenaTrack, string> = {
   phrases: "詞彙",
   weak: "弱點",
   raid: "副本",
+  daily: "每日",
 };
 
 const REASON_LABELS: Record<ArenaMistakeReason, string> = {

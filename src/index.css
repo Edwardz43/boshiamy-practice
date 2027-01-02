@@ -11291,3 +11291,626 @@ dialog.arena3d-history-dialog .kb-hm-key.is-lv4 {
 
 
 
+
+/* ===== v2.0 Complete Upgrade: Weak-Key Glow, Daily Fast-Raid, Titles/Badges, Slow Diagnostics, Custom Phrases, Boss Entrance ===== */
+
+/* Modern Web Guidance: prevent scroll chaining beneath native modal dialogs */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Weak-key hesitation glow on OnScreenKeyboard (zero layout shift, zero backdrop-filter) */
+.os-key.is-weak-1 {
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.38), 0 0 8px rgba(251, 191, 36, 0.22);
+}
+.os-key.is-weak-2 {
+  border-color: rgba(249, 115, 22, 0.88);
+  box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.55), 0 0 10px rgba(249, 115, 22, 0.34);
+}
+.os-key.is-weak-1 .os-key-letter {
+  color: #fde68a;
+}
+.os-key.is-weak-2 .os-key-letter {
+  color: #fdba74;
+}
+
+/* 7-track bar responsiveness on 390px mobile: crisp single scrollable strip, zero page overflow */
+.arena3d-root.is-mobile .arena3d-track-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  padding-inline: 2px;
+}
+.arena3d-root.is-mobile .arena3d-track-row::-webkit-scrollbar {
+  display: none;
+}
+.arena3d-root.is-mobile .arena3d-track-pill {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+/* Ready card title badge & daily completion badge */
+.arena3d-equipped-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(120, 53, 15, 0.52);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.arena3d-ready-daily-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(6, 95, 70, 0.58);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  font-size: 11px;
+  font-weight: 700;
+}
+.arena3d-go-title-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: -4px auto 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(120, 53, 15, 0.48);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Sub-filter action pill (custom phrase button) */
+.arena3d-subfilter-pill.is-action {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.38);
+}
+
+/* Daily Fast-Raid Progress Strip */
+.arena3d-daily-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  background: rgba(15, 23, 42, 0.88);
+}
+.arena3d-daily-strip-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+.arena3d-daily-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.arena3d-daily-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+}
+.arena3d-daily-dot.is-cur {
+  background: #fde68a;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+}
+.arena3d-daily-dot.is-crit {
+  background: #fbbf24;
+}
+.arena3d-daily-dot.is-ok {
+  background: #34d399;
+}
+.arena3d-daily-dot.is-miss {
+  background: #fb7185;
+}
+
+/* Daily Victory Card & Copy Live Region */
+.arena3d-daily-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  background: rgba(15, 23, 42, 0.84);
+}
+.arena3d-daily-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 4px;
+  font-size: 18px;
+  line-height: 1.1;
+}
+.arena3d-daily-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.75);
+}
+.arena3d-daily-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+.arena3d-copy-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.arena3d-copy-tip {
+  font-size: 12px;
+  font-weight: 700;
+  color: #a7f3d0;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+.arena3d-copy-tip:not(:empty) {
+  opacity: 1;
+}
+
+/* Non-blocking Boss Entrance Banner (zero backdrop-filter, pointer-events none) */
+.arena3d-boss-entrance {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 26;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 24px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(248, 113, 113, 0.85);
+  background: linear-gradient(135deg, rgba(15, 10, 14, 0.94), rgba(127, 29, 29, 0.9));
+  color: #fef2f2;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+  animation: arenaBossEntrance 2.1s ease both;
+}
+.arena3d-boss-ent-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #fca5a5;
+}
+.arena3d-boss-entrance strong {
+  font-size: clamp(16px, 3vw, 22px);
+  letter-spacing: 0.04em;
+}
+@keyframes arenaBossEntrance {
+  0% { opacity: 0.35; transform: translate(-50%, -50%) scale(0.92); }
+  8% { opacity: 1; transform: translate(-50%, -50%) scale(1.03); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(0.98); }
+}
+
+/* Non-blocking Achievement Toast Region (zero backdrop-filter) */
+.arena3d-ach-region {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  width: min(92%, 340px);
+  pointer-events: none;
+}
+@media (max-width: 960px) {
+  .arena3d-ach-region {
+    top: 10px;
+    width: min(86%, 276px);
+  }
+}
+.arena3d-root.is-mobile .arena3d-ach-region {
+  top: 48px;
+  width: min(92%, 320px);
+}
+.arena3d-ach-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(251, 191, 36, 0.78);
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+.arena3d-ach-icon {
+  font-size: 22px;
+  flex: 0 0 auto;
+}
+.arena3d-ach-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.arena3d-ach-copy strong {
+  font-size: 13px;
+  color: #fde68a;
+}
+.arena3d-ach-copy span {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+.arena3d-ach-close {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  border-radius: 8px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  cursor: pointer;
+}
+
+/* War Record Scroll: Slow-Char Diagnosis & Badges Codex */
+.arena-h-slow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.arena-h-slow-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(249, 115, 22, 0.38);
+  background: rgba(30, 41, 59, 0.65);
+}
+.arena-h-slow-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+.arena-h-slow-meta code {
+  color: #fdba74;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.arena-h-rank-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(69, 26, 3, 0.55));
+}
+.arena-h-rank-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.arena-h-rank-label {
+  font-size: 11px;
+  color: #fde68a;
+  font-weight: 700;
+}
+.arena-h-rank-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fef3c7;
+}
+.arena-h-rank-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 12px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+.arena-h-rank-equipped {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #e2e8f0;
+  flex-wrap: wrap;
+}
+.arena-h-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+.arena-h-badge-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+}
+.arena-h-badge-card.is-unlocked {
+  border-color: rgba(251, 191, 36, 0.58);
+  background: rgba(30, 41, 59, 0.88);
+}
+.arena-h-badge-card.is-equipped {
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.8);
+}
+.arena-h-badge-card.is-locked {
+  opacity: 0.72;
+}
+.arena-h-badge-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.arena-h-badge-icon {
+  font-size: 22px;
+  flex: 0 0 auto;
+}
+.arena-h-badge-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.arena-h-badge-info strong {
+  font-size: 13px;
+  color: #f8fafc;
+}
+.arena-h-badge-info span {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+.arena-h-badge-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.arena-h-badge-prog {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Phrase Bank Native <dialog> */
+.arena-cp-dialog {
+  width: min(94vw, 620px);
+  max-height: 88dvh;
+  padding: 0;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 16px;
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+.arena-cp-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.72);
+}
+.arena-cp-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+}
+.arena-cp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+.arena-cp-title {
+  margin: 0;
+  font-size: 17px;
+  color: #fde68a;
+}
+.arena-cp-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.arena-cp-close {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f8fafc;
+  border-radius: 10px;
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  cursor: pointer;
+}
+.arena-cp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+}
+.arena-cp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(30, 41, 59, 0.55);
+}
+.arena-cp-label,
+.arena-cp-sec-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+.arena-cp-note,
+.arena-cp-empty,
+.arena-cp-parse-info {
+  margin: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.arena-cp-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  padding: 8px 10px;
+  font-size: 14px;
+  resize: vertical;
+}
+.arena-cp-actions,
+.arena-cp-presets,
+.arena-cp-list-head,
+.arena-cp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.arena-cp-actions,
+.arena-cp-list-head {
+  justify-content: space-between;
+}
+.arena-cp-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-block-size: 32px;
+}
+.arena-cp-btn.is-primary {
+  border-color: rgba(251, 191, 36, 0.72);
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #fffbeb;
+}
+.arena-cp-btn.is-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.arena-cp-btn.is-danger.is-confirm {
+  background: #b91c1c;
+  color: #fff;
+}
+.arena-cp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.arena-cp-notice {
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.arena-cp-notice.is-ok {
+  background: rgba(6, 95, 70, 0.55);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+.arena-cp-notice.is-err {
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+.arena-cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: rgba(15, 23, 42, 0.85);
+  color: #fef3c7;
+  font-size: 12px;
+}
+.arena-cp-chip-x {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #fca5a5;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena3d-boss-entrance {
+    animation: none;
+  }
+  .arena3d-copy-tip {
+    transition: none;
+  }
+}

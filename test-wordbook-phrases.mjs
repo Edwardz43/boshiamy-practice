@@ -116,4 +116,29 @@ if (parsed.ok) {
   assert.deepEqual(replaced.wordbook, ["嘸", "蝦", "米"]);
 }
 
+// ---- 4. Custom phrase bank, presets & weakness priority ----
+const san = P.sanitizeCustomPhrases(["  跨部門  ", "a", "1234", "跨部門", "一二三四五六七八九", "時程表\u200b"]);
+assert.deepEqual(san, ["跨部門", "時程表"]);
+const parsedInput = P.parseCustomPhraseInput("跨部門, 會議紀錄；a\n壞詞123 牛肉麵", table);
+assert.deepEqual(parsedInput.valid, ["跨部門", "會議紀錄", "牛肉麵"]);
+assert.ok(parsedInput.invalid.includes("a") && parsedInput.invalid.includes("壞詞123"));
+assert.equal(P.CUSTOM_PHRASE_PRESETS.length, 4);
+
+const customRes = P.buildArenaPhrasePool("custom", table, { customPhrases: ["跨部門", "時程表"] });
+assert.equal(customRes.isCustomFallback, false);
+assert.equal(customRes.pool.length, 2);
+assert.equal(customRes.pool[0].cat, "custom");
+
+const customEmpty = P.buildArenaPhrasePool("custom", table, { customPhrases: [] });
+assert.equal(customEmpty.isCustomFallback, true);
+assert.ok(customEmpty.pool.length > 0);
+
+const weakRes = P.buildArenaPhrasePool("weak", table, {
+  customPhrases: ["跨部門"],
+  missChars: { 跨: 5 },
+  slowChars: { 腦: 2 },
+});
+assert.equal(weakRes.isWeakMatched, true);
+assert.equal(weakRes.pool[0].text, "跨部門", "highest weakness phrase should rank first");
+
 console.log("test-wordbook-phrases: ALL PASSED (" + P.PHRASE_BANK.length + " phrases verified)");

@@ -57,6 +57,8 @@ export type ArenaDiagnostics = {
   bloomEnabled: boolean;
   modelsLoaded: boolean;
   modelError: string | null;
+  weatherZone?: number;
+  chestCelebrating?: boolean;
 };
 
 export interface ArenaEngineHandle {
@@ -77,6 +79,7 @@ export interface ArenaEngineHandle {
   triggerBossHit: (remainingHp: number, maxHp: number, isCrit: boolean) => void;
   triggerShieldBlock: () => void;
   triggerMiss: () => void;
+  triggerFlagChestCelebration: () => void;
   getDiagnostics: () => ArenaDiagnostics;
   dispose: () => void;
 }
@@ -888,6 +891,7 @@ function createCanvas2DFallback(
       flashColor = "244,63,94";
       flash = 0.5;
     },
+    triggerFlagChestCelebration: () => undefined,
     getDiagnostics: () => ({
       backend: "canvas2d",
       calls: 1,
@@ -903,6 +907,8 @@ function createCanvas2DFallback(
       bloomEnabled: false,
       modelsLoaded: true,
       modelError: null,
+      weatherZone: 0,
+      chestCelebrating: false,
     }),
     dispose: () => {
       disposed = true;
@@ -1179,6 +1185,57 @@ export function createArena3DEngine(
   }
   scene.add(motesMesh);
 
+  // Zone 3 Dawn Sunbeams (1 draw call, visible only in zone 3 & !reducedMotion)
+  const sunbeamGeo = new THREE.CylinderGeometry(0.55, 1.35, 11.5, 12, 1, true);
+  const sunbeamMat = new THREE.MeshBasicMaterial({
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0.08,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sunbeamMesh = new THREE.InstancedMesh(sunbeamGeo, sunbeamMat, 3);
+  const sunbeamPositions: [number, number, number, number][] = [
+    [-3.6, 4.8, -2.5, 0.24],
+    [0.2, 5.2, -3.4, 0.19],
+    [3.8, 4.6, -2.2, 0.28],
+  ];
+  const sbPos = new THREE.Vector3();
+  const sbEuler = new THREE.Euler();
+  const sbQuat = new THREE.Quaternion();
+  const sbScale = new THREE.Vector3(1, 1, 1);
+  const sbMat = new THREE.Matrix4();
+  for (let i = 0; i < sunbeamPositions.length; i++) {
+    const [bx, by, bz, tilt] = sunbeamPositions[i];
+    sbPos.set(bx, by, bz);
+    sbEuler.set(0.18, 0, tilt);
+    sbQuat.setFromEuler(sbEuler);
+    sbMat.compose(sbPos, sbQuat, sbScale);
+    sunbeamMesh.setMatrixAt(i, sbMat);
+  }
+  sunbeamMesh.instanceMatrix.needsUpdate = true;
+  sunbeamMesh.visible = false;
+  scene.add(sunbeamMesh);
+
+  // Lightweight golden light beams for the 2 mounted flag chests (0 draw calls when idle)
+  const chestBeamGeo = new THREE.CylinderGeometry(0.18, 0.72, 4.8, 12, 1, true);
+  const chestBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const chestBeams: THREE.Mesh[] = [];
+  for (let i = 0; i < 2; i++) {
+    const cm = new THREE.Mesh(chestBeamGeo, chestBeamMat);
+    cm.visible = false;
+    scene.add(cm);
+    chestBeams.push(cm);
+  }
+
   // Shards Pool
   const shardGeo = new THREE.TetrahedronGeometry(0.14, 0);
   const shardMat = new THREE.MeshBasicMaterial({ color: initialPalette.heroGlow });
@@ -1445,6 +1502,8 @@ export function createArena3DEngine(
   let bossHitFlash = 0;
   let mountedActorMaterials: THREE.MeshStandardMaterial[] = [];
   let enemies: EnemyActor[] = [];
+  let chestPivots: THREE.Group[] = [];
+  const chestBasePos: [number, number, number][] = [[-5.6, 0, -6.2], [5.6, 0, -6.2]];
 
   function cloneActorMaterials(root: THREE.Object3D): ActorFlashMat[] {
     const out: ActorFlashMat[] = [];
@@ -1500,6 +1559,8 @@ export function createArena3DEngine(
     bossHitFlash = 0;
     for (const e of enemies) e.rig.dispose();
     enemies = [];
+    chestPivots = [];
+    for (const cb of chestBeams) cb.visible = false;
     for (const m of mountedActorMaterials) m.dispose();
     mountedActorMaterials = [];
     // Free Three.js skeleton boneTextures created by SkeletonUtils.clone()
@@ -1672,14 +1733,18 @@ export function createArena3DEngine(
         b.rotation.y = Math.atan2(-x, -z);
         skinRootGroup.add(b);
       });
-      // 2 Gold Chests flanking the rear dungeon alcove
+      // 2 Gold Chests flanking the rear dungeon alcove (animated on flag capture!)
       if (pack.props.chest) {
-        for (const [cx, cz] of [[-5.6, -6.2], [5.6, -6.2]]) {
+        chestBasePos.forEach(([cx, , cz], ci) => {
           const ch = wrapAndGroundModel(pack.props.chest.scene.clone(true), 1.15, 1.6);
           ch.position.set(cx, 0, cz);
           ch.rotation.y = Math.atan2(-cx, 2.0 - cz);
+          ch.userData.baseRotY = ch.rotation.y;
           skinRootGroup.add(ch);
-        }
+          chestPivots[ci] = ch;
+          const beam = chestBeams[ci];
+          if (beam) beam.position.set(cx, 2.6, cz);
+        });
       }
       // 2 Decorated Barrels on sides
       if (pack.props.barrel) {
@@ -1915,6 +1980,10 @@ export function createArena3DEngine(
   let heroLungeDirX = 0;
   let heroLungeDirZ = -1;
   let bossDropProgress = 0;
+  let bossEntranceTimer = 0;
+  let bossLandingBurstDone = false;
+  let chestCelebrateTimer = 0;
+  let chestCelebrateMax = 1.5;
   let shardCursor = 0;
   let missShake = 0;
 
@@ -2452,7 +2521,9 @@ export function createArena3DEngine(
       camZoomPunch <= 0.001 &&
       Math.abs(camRoll) <= 0.0005 &&
       missShake <= 0.001 &&
-      flashLight.intensity <= 0.001
+      flashLight.intensity <= 0.001 &&
+      bossEntranceTimer <= 0.001 &&
+      chestCelebrateTimer <= 0.001
     ) {
       return;
     }
@@ -2552,6 +2623,13 @@ export function createArena3DEngine(
         baseLookAt.set(0.0, 1.3, -1.0);
       }
     }
+    if (bossEntranceTimer > 0 && !reducedMotion) {
+      bossEntranceTimer = Math.max(0, bossEntranceTimer - effectiveDt);
+      const entProgress = 1 - bossEntranceTimer / 0.85;
+      const entWave = Math.sin(Math.min(1, entProgress) * Math.PI);
+      baseCamPos.z -= entWave * 0.9;
+      baseLookAt.y += entWave * 0.32;
+    }
     curCamPos.lerp(baseCamPos, Math.min(1, rawDt * 4.5));
     curLookAt.lerp(baseLookAt, Math.min(1, rawDt * 4.5));
 
@@ -2603,6 +2681,13 @@ export function createArena3DEngine(
         if (wasLow) bossRig.playOnce("taunt", "idle", 1.15);
         const easeOut = 1 - Math.pow(1 - bossDropProgress, 3);
         bossPivot.position.y = THREE.MathUtils.lerp(9.0, 0.0, easeOut);
+        if (bossDropProgress >= 0.85 && !bossLandingBurstDone) {
+          bossLandingBurstDone = true;
+          spawnRing(BOSS_BASE_X, BOSS_BASE_Z, 0xef4444, 6.2, 0.48);
+          spawnRing(BOSS_BASE_X, BOSS_BASE_Z, 0x991b1b, 8.4, 0.62);
+          spawnShards(BOSS_BASE_X, 0.6, BOSS_BASE_Z, 32, 0xef4444);
+          trauma = Math.max(trauma, reducedMotion ? 0.08 : 0.35);
+        }
         const hpColor =
           bossHpRatio <= 0.35
             ? 0xfef08a
@@ -2724,23 +2809,106 @@ export function createArena3DEngine(
       eliteAuraMesh.visible = false;
     }
 
-    // Ambient floating motes
+    // 4-Zone Atmospheric Weather Particles (0 extra draw calls; reuses motes InstancedMesh)
     const moteSpeedMult = feverActive ? 1.85 : 1.0;
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i];
-      m.angle += m.speed * moteSpeedMult * effectiveDt;
-      tmpPos.set(
-        Math.cos(m.angle) * m.radius,
-        m.y + Math.sin(simTime * 1.4 + m.phase) * 0.35,
-        Math.sin(m.angle) * m.radius,
-      );
+      let mx = 0;
+      let my = m.y;
+      let mz = 0;
+      let ms = m.scale;
+      if (zoneIndex === 0) {
+        // Embers rising upward & flickering fast
+        m.angle += m.speed * 1.35 * moteSpeedMult * effectiveDt;
+        m.y += (0.55 + m.speed * 2.2) * moteSpeedMult * effectiveDt;
+        if (m.y > 6.8) m.y = 0.35;
+        mx = Math.cos(m.angle) * m.radius;
+        my = m.y;
+        mz = Math.sin(m.angle) * m.radius;
+        ms = m.scale * (0.72 + Math.abs(Math.sin(simTime * 6.5 + m.phase)) * 0.55);
+      } else if (zoneIndex === 1) {
+        // Arcane stardust spiraling smoothly
+        m.angle += m.speed * 1.6 * moteSpeedMult * effectiveDt;
+        const spiralR = m.radius * (0.85 + Math.sin(simTime * 0.9 + m.phase) * 0.15);
+        mx = Math.cos(m.angle) * spiralR;
+        my = m.y + Math.sin(simTime * 2.0 + m.phase) * 0.6;
+        mz = Math.sin(m.angle) * spiralR;
+        ms = m.scale * (0.8 + Math.sin(simTime * 3.0 + m.phase) * 0.25);
+      } else if (zoneIndex === 2) {
+        // Frost snow drifting downward with lateral sine sway
+        m.angle += m.speed * 0.4 * effectiveDt;
+        m.y -= (0.45 + m.speed * 1.5) * effectiveDt;
+        if (m.y < 0.3) m.y = 6.8;
+        mx = Math.cos(m.angle) * m.radius + Math.sin(simTime * 1.2 + m.phase) * 0.65;
+        my = m.y;
+        mz = Math.sin(m.angle) * m.radius + Math.cos(simTime * 0.95 + m.phase) * 0.35;
+        ms = m.scale * 0.92;
+      } else {
+        // Dawn golden motes floating downward gently
+        m.angle += m.speed * 0.65 * moteSpeedMult * effectiveDt;
+        m.y -= (0.28 + m.speed * 0.85) * effectiveDt;
+        if (m.y < 0.35) m.y = 6.8;
+        mx = Math.cos(m.angle) * m.radius;
+        my = m.y + Math.sin(simTime * 1.1 + m.phase) * 0.25;
+        mz = Math.sin(m.angle) * m.radius;
+        ms = m.scale * (0.85 + Math.sin(simTime * 2.2 + m.phase) * 0.28);
+      }
+      tmpPos.set(mx, my, mz);
       tmpEuler.set(simTime + m.phase, m.angle, 0);
       tmpQuat.setFromEuler(tmpEuler);
-      tmpScale.setScalar(m.scale);
+      tmpScale.setScalar(ms);
       tmpMat.compose(tmpPos, tmpQuat, tmpScale);
       motesMesh.setMatrixAt(i, tmpMat);
     }
     motesMesh.instanceMatrix.needsUpdate = true;
+
+    // Zone 3 Dawn Sunbeams visibility (+1 draw call in zone 3 only)
+    const showSunbeams = zoneIndex === 3 && !reducedMotion;
+    if (sunbeamMesh.visible !== showSunbeams) sunbeamMesh.visible = showSunbeams;
+    if (showSunbeams) {
+      sunbeamMat.opacity = 0.065 + Math.sin(simTime * 0.9) * 0.02;
+    }
+
+    // Flag-capture chest bounce & golden light beams (0 draw calls at rest)
+    if (chestCelebrateTimer > 0) {
+      chestCelebrateTimer = Math.max(0, chestCelebrateTimer - effectiveDt);
+      const t = 1 - chestCelebrateTimer / Math.max(0.01, chestCelebrateMax);
+      const fade = Math.max(0, 1 - t);
+      chestBeamMat.opacity = fade * 0.42;
+      for (let i = 0; i < chestPivots.length; i++) {
+        const ch = chestPivots[i];
+        if (!ch) continue;
+        const base = chestBasePos[i];
+        if (reducedMotion) {
+          ch.position.set(base[0], 0, base[2]);
+          ch.scale.set(1, 1, 1);
+        } else {
+          const hop = Math.abs(Math.sin(t * Math.PI * 3)) * 0.65 * fade;
+          const stretch = 1 + Math.sin(t * Math.PI * 6) * 0.12 * fade;
+          ch.position.set(base[0], hop, base[2]);
+          ch.scale.set(1 / Math.sqrt(Math.max(0.7, stretch)), stretch, 1 / Math.sqrt(Math.max(0.7, stretch)));
+          ch.rotation.z = Math.sin(t * Math.PI * 10) * 0.14 * fade;
+        }
+        const beam = chestBeams[i];
+        if (beam) {
+          beam.visible = true;
+          beam.scale.set(0.75 + t * 0.45, 0.9 + fade * 0.25, 0.75 + t * 0.45);
+        }
+      }
+      if (chestCelebrateTimer <= 0) {
+        for (let i = 0; i < chestPivots.length; i++) {
+          const ch = chestPivots[i];
+          if (ch) {
+            const base = chestBasePos[i];
+            ch.position.set(base[0], 0, base[2]);
+            ch.scale.set(1, 1, 1);
+            ch.rotation.z = 0;
+          }
+          const beam = chestBeams[i];
+          if (beam) beam.visible = false;
+        }
+      }
+    }
 
     // Pooled combat shards
     for (let i = 0; i < shards.length; i++) {
@@ -2870,13 +3038,22 @@ export function createArena3DEngine(
     },
     setBossActive: (active) => {
       if (disposed) return;
+      const wasActive = bossActive;
       bossActive = active;
       if (active) {
         bossHpRatio = 1;
+        if (!wasActive) {
+          bossLandingBurstDone = false;
+          bossEntranceTimer = reducedMotion ? 0 : 0.85;
+          bossDropProgress = 0.05;
+        }
         if (bossPivot) {
           bossPivot.visible = true;
           bossDropProgress = Math.max(0.05, bossDropProgress);
         }
+      } else {
+        bossEntranceTimer = 0;
+        bossLandingBurstDone = false;
       }
       needsStaticRender = true;
     },
@@ -2936,6 +3113,17 @@ export function createArena3DEngine(
       needsStaticRender = true;
       triggerMiss();
     },
+    triggerFlagChestCelebration: () => {
+      if (disposed) return;
+      chestCelebrateMax = reducedMotion ? 0.45 : 1.5;
+      chestCelebrateTimer = chestCelebrateMax;
+      for (const [cx, , cz] of chestBasePos) {
+        spawnShards(cx, 1.0, cz, reducedMotion ? 6 : 18, 0xfbbf24);
+      }
+      flashLight.color.setHex(0xfbbf24);
+      flashLight.intensity = reducedMotion ? 3 : 8;
+      needsStaticRender = true;
+    },
     getDiagnostics: () => ({
       backend: "webgl2",
       calls: renderer.info.render.calls,
@@ -2951,6 +3139,8 @@ export function createArena3DEngine(
       bloomEnabled,
       modelsLoaded,
       modelError,
+      weatherZone: zoneIndex,
+      chestCelebrating: chestCelebrateTimer > 0,
     }),
     dispose: () => {
       if (disposed) return;
@@ -2991,6 +3181,10 @@ export function createArena3DEngine(
       floorTexCache.fantasy?.dispose();
       moteGeo.dispose();
       moteMat.dispose();
+      sunbeamGeo.dispose();
+      sunbeamMat.dispose();
+      chestBeamGeo.dispose();
+      chestBeamMat.dispose();
       shardGeo.dispose();
       shardMat.dispose();
       beamGeo.dispose();

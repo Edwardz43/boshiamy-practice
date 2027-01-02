@@ -1,4 +1,4 @@
-// Run: node test-short.mjs  (bundles src/shortLogic.ts with esbuild, checks CHARS in src/App.tsx)
+// Run: node test-short.mjs  (bundles src/shortLogic.ts with esbuild, checks CHARS in src/charData.ts)
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -12,9 +12,9 @@ await build({
 });
 const S = await import("/tmp/shortLogic.mjs");
 
-const appSrc = readFileSync("src/App.tsx", "utf8");
+const appSrc = readFileSync("src/charData.ts", "utf8");
 const m = appSrc.match(/const CHARS: CharItem\[\] = (\[.*?\]);/);
-assert.ok(m, "CHARS array not found in src/App.tsx");
+assert.ok(m, "CHARS array not found in src/charData.ts");
 const CHARS = JSON.parse(m[1]);
 const byChar = new Map(CHARS.map((x) => [x.c, x]));
 

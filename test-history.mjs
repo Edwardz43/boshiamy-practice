@@ -689,6 +689,68 @@ assert.equal(parsed1.data.exportedAt, backup.exportedAt);
   assert.equal(parsedA.ok, true);
   assert.equal(parsedA.data.history.days["2026-12-29"].arena.tried, 10);
   assert.deepEqual(parsedA.data.bests.arena, m1.arena);
+  // v2.0 fields: slowStats, customPhrases, arenaDaily, expanded ArenaBestStats
+  const v2Bests = H.recordArenaDailyProgress(
+    H.recordArenaProgress(H.emptyBests(), {
+      sessionStart: true,
+      killsDelta: 120,
+      runKills: 60,
+      combo: 18,
+      bossDelta: 2,
+      flags: 2,
+      ddaTier: 4,
+      iaidoKillsDelta: 5,
+      noHitFlagDelta: 1,
+      weakGraduatedDelta: 2,
+      heroWinClass: "mage",
+      dailyClearDelta: 1,
+      dailyGrade: "S",
+      unlockedBadges: { first_blood: "2027-01-01", boss_slayer: "2027-01-02" },
+      equippedTitleId: "boss_slayer",
+      date: "2027-01-02",
+    }),
+    {
+      date: "2027-01-02",
+      grade: "S",
+      ok: 14,
+      total: 15,
+      critCount: 9,
+      maxCombo: 14,
+      kills: 210,
+      ms: 28000,
+      bossCleared: true,
+      heroClass: "mage",
+      tiles: Array.from({ length: 15 }, (_, i) => (i === 14 ? "ok" : "crit")),
+    },
+  ).bests;
+  const v2Backup = H.makeBackup({
+    stats: statsA,
+    history: hArena,
+    settings: { autoNext: false },
+    bests: v2Bests,
+    slowStats: { chars: { 龍: { emaMs: 3200, slowCount: 2, fastStreak: 0, samples: 2 } }, roots: {} },
+    customPhrases: ["跨部門", "時程表"],
+    exportedAt: "2027-01-02T00:00:00.000Z",
+  });
+  const parsedV2 = H.parseBackup(H.backupToJson(v2Backup));
+  assert.equal(parsedV2.ok, true);
+  assert.equal(parsedV2.data.bests.arena.iaidoKills, 5);
+  assert.equal(parsedV2.data.bests.arena.equippedTitleId, "boss_slayer");
+  assert.equal(parsedV2.data.bests.arenaDaily.runs["2027-01-02"].grade, "S");
+  assert.equal(parsedV2.data.slowStats.chars["龍"].slowCount, 2);
+  assert.deepEqual(parsedV2.data.customPhrases, ["跨部門", "時程表"]);
+
+  // Legacy v1 backup without v2.0 fields parses cleanly
+  const legacyParsed = H.parseBackup(JSON.stringify({
+    version: 1,
+    exportedAt: "2026-12-01T00:00:00.000Z",
+    stats: { ok: 3, tried: 5, streak: 1, missChars: {}, missRoots: {} },
+    history: { days: {} },
+    settings: { autoNext: false },
+  }));
+  assert.equal(legacyParsed.ok, true);
+  assert.equal(legacyParsed.data.slowStats, undefined);
+  assert.equal(legacyParsed.data.customPhrases, undefined);
 }
 
 console.log("ALL OK");

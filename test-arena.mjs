@@ -47,9 +47,10 @@ const {
 } = mod;
 
 // Extract real CHARS from App.tsx and load real liu-table.json
-const appSrc = fs.readFileSync(path.resolve("src/App.tsx"), "utf8");
+const appSrc = fs.readFileSync(path.resolve("src/charData.ts"), "utf8");
+const rootSrc = fs.readFileSync(path.resolve("src/rootData.ts"), "utf8");
 const charsMatch = appSrc.match(/const CHARS: CharItem\[\] = (\[[^\n]+\]);/);
-assert.ok(charsMatch, "Could not locate CHARS in src/App.tsx");
+assert.ok(charsMatch, "Could not locate CHARS in src/charData.ts");
 const chars = JSON.parse(charsMatch[1]);
 const liuTable = JSON.parse(fs.readFileSync(path.resolve("public/liu-table.json"), "utf8"));
 const reps = { a: "人", b: "八", c: "七", d: "日", e: "一", i: "口", n: "十", x: "又" };
@@ -59,8 +60,8 @@ const roots = [
   { key: "x", glyph: "又", cat: "形", memo: "右手" },
 ];
 
-// 1. All 6 tracks build non-empty pools (fallback phrases & full liu-table phrases)
-assert.equal(ARENA_TRACKS.length, 6);
+// 1. All 7 tracks build non-empty pools (fallback phrases & full liu-table phrases)
+assert.equal(ARENA_TRACKS.length, 7);
 for (const track of ["roots", "chars", "short", "phrases", "weak", "raid"]) {
   const pool = buildArenaPool({
     roots,
@@ -423,6 +424,7 @@ assert.deepEqual(prefs, {
   track: "chars",
   rootFocus: "all",
   shortFocus: "all",
+  phraseFocus: "all",
   ruleMode: "zen",
 });
 
@@ -452,6 +454,7 @@ assert.deepEqual(badHeroPrefs, {
   track: "chars",
   rootFocus: "all",
   shortFocus: "all",
+  phraseFocus: "all",
   ruleMode: "arcade",
 });
 assert.equal(mod.FANTASY_HEROES.length, 4);
@@ -995,8 +998,8 @@ console.log("20. arena weakness sync, out-of-top resolution & miss weighting ok"
 
 // 21. Issue 6E: rootFocus & shortFocus sub-filters and prefs persistence
 {
-  const realRootsMatch = appSrc.match(/const ROOTS: RootItem\[\] = (\[[\s\S]*?\]);/);
-  assert.ok(realRootsMatch, "Could not locate ROOTS in src/App.tsx");
+  const realRootsMatch = rootSrc.match(/export const ROOTS: RootItem\[\] = (\[[\s\S]*?\]);/);
+  assert.ok(realRootsMatch, "Could not locate ROOTS in src/rootData.ts");
   const realRoots = new Function("return " + realRootsMatch[1])();
 
   const jiansuPool = buildArenaPool({ roots: realRoots, chars, reps, track: "roots", rootFocus: "簡速" });

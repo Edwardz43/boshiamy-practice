@@ -13,9 +13,9 @@ await build({
 
 const F = await import("/tmp/rootFilterLogic.mjs");
 
-// Parse ROOTS from src/App.tsx to test against real dataset
-const appSrc = fs.readFileSync("src/App.tsx", "utf8");
-const m = appSrc.match(/const ROOTS: RootItem\[\] = (\[[\s\S]*?\]);/);
+// Parse ROOTS from src/rootData.ts to test against real dataset
+const appSrc = fs.readFileSync("src/rootData.ts", "utf8");
+const m = appSrc.match(/export const ROOTS: RootItem\[\] = (\[[\s\S]*?\]);/);
 assert.ok(m, "must locate ROOTS in src/App.tsx");
 const ROOTS = new Function("return " + m[1])();
 assert.ok(ROOTS.length >= 150, "expected real ROOTS dataset");

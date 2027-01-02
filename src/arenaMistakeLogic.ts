@@ -19,7 +19,7 @@ const MAX_CODE_LEN = 8;
 const MAX_TEXT_LEN = 80;
 const MAX_ID_LEN = 64;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const VALID_TRACKS = new Set<ArenaTrack>(["roots", "chars", "short", "phrases", "weak"]);
+const VALID_TRACKS = new Set<ArenaTrack>(["roots", "chars", "short", "phrases", "weak", "raid", "daily"]);
 const VALID_REASONS = new Set<ArenaMistakeReason>(["wrong", "timeout", "skip"]);
 
 export type ArenaMistakeReason = "wrong" | "timeout" | "skip";

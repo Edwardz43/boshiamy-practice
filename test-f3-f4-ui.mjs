@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 
 const BASE = "http://127.0.0.1:4180/";
 
-const appSrc = fs.readFileSync("src/App.tsx", "utf8");
+const appSrc = fs.readFileSync("src/charData.ts", "utf8");
 const charsMatch = appSrc.match(/const CHARS: CharItem\[\] = (\[[^\n]+\]);/);
-assert.ok(charsMatch, "Could not locate CHARS in src/App.tsx");
+assert.ok(charsMatch, "Could not locate CHARS in src/charData.ts");
 const CHARS = JSON.parse(charsMatch[1]);
 const charCodeMap = new Map(CHARS.map((item) => [item.c, item.k[0]]));
 

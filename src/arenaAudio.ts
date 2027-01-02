@@ -206,6 +206,15 @@ export function playArenaShieldBlockSound(): void {
   });
 }
 
+export function playArenaAchievementSound(): void {
+  withAudioContext((ac) => {
+    const notes = [659.25, 783.99, 987.77, 1318.51];
+    notes.forEach((n, idx) => {
+      synthTone(ac, n, 0.24 + idx * 0.04, idx === 3 ? "sine" : "triangle", 0.1, idx * 0.055);
+    });
+  });
+}
+
 export function playArenaUltimateSound(_skin: ArenaSkin = "fantasy"): void {
   withAudioContext((ac) => {
     // Charge swell
